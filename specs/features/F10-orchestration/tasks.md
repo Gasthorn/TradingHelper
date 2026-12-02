@@ -160,7 +160,7 @@
 
 ## Vérification réelle
 
-- [ ] **T13** Runs réels sur GitHub (après fusion de la PR dans `main`, réseau) — R1, R2, R6–R9, R12, R14
+- [x] **T13** Runs réels sur GitHub (après fusion de la PR dans `main`, réseau) — R1, R2, R6–R9, R12, R14
   - Préalable : Pages réglé sur « GitHub Actions » ; « Workflow permissions » laissé sur « Read repository contents ».
   - Étapes et preuves (liens des runs notés dans la vérification) :
     1. `workflow_dispatch` du daily sur `main` : vert, commit `data: daily update S` ou absence de commit selon les
@@ -206,10 +206,19 @@
        commit `b509c3f` de la seule entrée `validate`, contre R9 → correctif Q15, T14–T16),
        [46105960208](https://github.com/Gasthorn/TradingHelper/actions/runs/46105960208) 1 min 03 s,
        [46633103493](https://github.com/Gasthorn/TradingHelper/actions/runs/46633103493) 2 min 27 s ;
-       ⏳ le 5e (cron du 2026-12-01) n'avait pas démarré le 2026-12-02 à 16 h 40 UTC.
-    7. Après fusion de T14–T16 : 2e `workflow_dispatch` du daily pour une séance déjà publiée → aucun commit (R3, R9).
+       [46934401331](https://github.com/Gasthorn/TradingHelper/actions/runs/46934401331) 25 s : cron du 2026-12-01
+       démarré le 2026-12-02 à 17 h 44 UTC (19 h de retard, limite R15), après les runs manuels de l'étape 7 → aucune
+       ingestion, « rien à publier, pas de commit », deploy sauté (R9 pour un run planifié sans nouvelle donnée).
+       5 daily planifiés, tous verts, tous < 15 min (R12).
+    7. ✅ Après fusion de T14–T16 (PR #11) :
+       [46933905703](https://github.com/Gasthorn/TradingHelper/actions/runs/46933905703) rattrape la séance du
+       2026-12-01 (21 mis à jour) → commit `f884771` `data: daily update 2026-12-01 (history rewrite: KO)`, deploy,
+       1 min 19 s ; puis [46934014742](https://github.com/Gasthorn/TradingHelper/actions/runs/46934014742) pour la même
+       séance (21 inchangés, `th validate` ajoute son entrée au rapport) → « Aucune ingestion depuis le début du run :
+       rien à publier, pas de commit », `main` inchangé (`f884771`), run vert ; deploy exécuté car lancement manuel sur
+       `main` (R9).
 
-- [ ] **T_final** Vérification : tous les critères d'acceptation M1 de la spec, et le critère ajouté à F08 (`git_sha`)
+- [x] **T_final** Vérification : tous les critères d'acceptation M1 de la spec, et le critère ajouté à F08 (`git_sha`)
   (→ `/spec-verify F10`)
 
 ## Couverture des exigences
