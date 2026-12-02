@@ -218,7 +218,7 @@
        rien à publier, pas de commit », `main` inchangé (`f884771`), run vert ; deploy exécuté car lancement manuel sur
        `main` (R9).
 
-- [ ] **T_final** Vérification : tous les critères d'acceptation M1 de la spec, et le critère ajouté à F08 (`git_sha`)
+- [x] **T_final** Vérification : tous les critères d'acceptation M1 de la spec, et le critère ajouté à F08 (`git_sha`)
   (→ `/spec-verify F10`)
 
 ## Couverture des exigences
