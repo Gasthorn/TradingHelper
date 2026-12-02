@@ -135,7 +135,7 @@
 
 ## Correctif Q15 : pas de commit sans ingestion (2026-12-02)
 
-- [ ] **T14** `th commit-message` : ligne vide sans entrée `ingest` depuis `T0` (`daily`, `backfill`) — R5
+- [x] **T14** `th commit-message` : ligne vide sans entrée `ingest` depuis `T0` (`daily`, `backfill`) — R5
   - Tests : `tests/orchestration/test_commit_message.py::test_nothing_to_publish_without_recent_ingest[daily|backfill]`
     (aucun rapport ; rapport avec seulement une entrée `validate` ; entrée `ingest` antérieure à `T0`),
     `::test_model_falls_back_to_session` (remplace `test_fallback_session_without_recent_entry`) ;

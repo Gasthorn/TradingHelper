@@ -100,14 +100,29 @@ def test_backfill_and_model_prefixes(kind: str, expected: str) -> None:
     assert _message(kind, report) == expected
 
 
-def test_fallback_session_without_recent_entry() -> None:
-    old = _report(SESSION, _run(T0.replace(minute=0), _ticker("AAPL", rewritten=True)))
-    no_ingest = RunReport.model_validate(
-        {"schema_version": 1, "session_date": "2026-11-24", "validate": []}
-    )
+def _validate_only(session: str) -> RunReport:
+    """Rapport sans exécution `ingest` : seule `th validate` y a écrit (F02 R7, jour férié)."""
+    return RunReport.model_validate({"schema_version": 1, "session_date": session, "validate": []})
 
-    assert _message("daily") == "data: daily update 2026-11-24"
-    assert _message("daily", old, no_ingest) == "data: daily update 2026-11-24"
+
+@pytest.mark.parametrize("kind", ["daily", "backfill"])
+def test_nothing_to_publish_without_recent_ingest(kind: str) -> None:
+    """Q15 (R3, R5) : sans exécution `th ingest` depuis T0, rien à publier → ligne vide."""
+    old = _report(SESSION, _run(T0.replace(minute=0), _ticker("AAPL", rewritten=True)))
+
+    assert _message(kind) == ""
+    assert _message(kind, _validate_only("2026-11-24")) == ""
+    assert _message(kind, old, _validate_only("2026-11-24")) == ""
+
+
+def test_model_falls_back_to_session() -> None:
+    """Le weekly n'ingère pas : `model` garde le repli sur S."""
+    old = _report(SESSION, _run(T0.replace(minute=0), _ticker("AAPL", rewritten=True)))
+
+    assert _message("model") == "model: weekly training 2026-11-24"
+    assert _message("model", old, _validate_only("2026-11-24")) == (
+        "model: weekly training 2026-11-24"
+    )
 
 
 def test_session_of_most_recent_entry() -> None:

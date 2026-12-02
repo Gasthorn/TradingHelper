@@ -408,7 +408,8 @@ def commit_message(
     """Affiche le message de commit des données du run démarré à --since (F10 R5).
 
     Journalise les réécritures d'historique des exécutions `th ingest` démarrées depuis T0
-    (P5). Lecture seule, sans réseau ni configuration. Code 1 si un rapport de run est
+    (P5). Ligne vide pour daily et backfill si aucune ingestion n'a écrit depuis T0 (rien à
+    publier). Lecture seule, sans réseau ni configuration. Code 1 si un rapport de run est
     illisible ou hors contrat, 2 si un argument est invalide.
     """
     commit_kind = _parse_kind(kind)
