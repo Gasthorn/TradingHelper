@@ -152,7 +152,7 @@
   - Fichiers : `scripts/ci/commit-and-push.sh`, `tests/test_commit_and_push.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T16** README : jour férié et relance sans commit — R3, R15
+- [x] **T16** README : jour férié et relance sans commit — R3, R15
   - Tests : `tests/test_repo_hygiene.py::test_readme_documents_actions_limits` étendu (« aucun commit » pour un jour
     férié ou une relance de la séance).
   - Fichiers : `README.md`, `tests/test_repo_hygiene.py`.
