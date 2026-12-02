@@ -131,6 +131,22 @@ def test_no_change_no_commit_empty_pushed_sha(repo: _Repo) -> None:
     assert repo.outputs() == {"pushed_sha": "", "head_sha": before}
 
 
+def test_empty_message_commits_nothing(repo: _Repo) -> None:
+    """Q15 (R3, R9) : message vide (aucune ingestion depuis T0) → rien n'est commité, même si
+    `th validate` a modifié le rapport de run (jour férié, 2e run de la séance)."""
+    repo.write("data/runs/2026-11-25.json", '{"validate": []}\n')
+    before = repo.remote_head()
+
+    result = repo.run_script("", "data/")
+
+    assert result.returncode == 0, result.stderr
+    assert repo.remote_head() == before
+    assert repo.git("rev-parse", "HEAD") == before
+    assert repo.outputs() == {"pushed_sha": "", "head_sha": before}
+    assert "?? data/runs/2026-11-25.json" in repo.git("status", "--porcelain", "-uall").splitlines()
+    assert "rien à publier" in result.stdout
+
+
 def test_only_given_paths_are_committed(repo: _Repo) -> None:
     repo.write("data/raw/prices/AAPL.json", '{"a": 1}\n')
     repo.write("README.md", "modifié\n")

@@ -233,6 +233,10 @@ liste des historiques réécrits le cas échéant). Une violation détectée par
 rien n'est commité ni publié, et le rapport de run reste téléchargeable dans l'artefact `run-report-…`
 du run.
 
+Un run qui n'ingère rien de nouveau, un jour férié ou lors d'une relance de la même séance, ne crée
+aucun commit et (s'il est planifié) ne republie pas le site : l'entrée que `th validate` ajoute alors au
+rapport de run reste dans l'artefact du run.
+
 ### Réglages à faire une fois
 
 - **Settings → Pages → Build and deployment → Source** : « GitHub Actions ». Sans ce réglage, le
@@ -257,8 +261,9 @@ Lancé sur une autre branche, `daily` ou `backfill` s'arrête avant le commit et
 - Les workflows qui écrivent des données s'exécutent l'un après l'autre, mais GitHub ne garde qu'un
   seul run en attente par groupe : un troisième lancement annule celui qui attend. Un `daily` annulé
   est rattrapé par le suivant ; un `backfill` annulé est à relancer.
-- Les runs planifiés peuvent être retardés ou sautés par GitHub : le run suivant rattrape les séances
-  manquantes, et la séance traitée ne dépend pas de l'heure (passage de minuit compris).
+- Les runs planifiés peuvent être retardés ou sautés par GitHub (retards de plusieurs heures observés :
+  le site est souvent mis à jour le lendemain matin) : le run suivant rattrape les séances manquantes, et
+  la séance traitée ne dépend pas de l'heure (passage de minuit compris).
 - Si un commit de données est poussé mais que le déploiement échoue, le site garde l'export
   précédent jusqu'au prochain déploiement ou à une relance de `deploy-pages`.
 - Les notifications d'échec d'un run planifié vont à la dernière personne qui a modifié le cron du

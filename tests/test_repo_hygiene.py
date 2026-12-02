@@ -416,6 +416,10 @@ def test_readme_documents_actions_limits() -> None:
     assert "retardés ou sautés" in section  # cron
     assert "déploiement échoue" in section
     assert "notifications" in section
+    # F10 Q15 (R3) : un run sans ingestion (jour férié, relance de la séance) ne commite rien.
+    assert "jour férié" in section
+    assert "relance" in section
+    assert "aucun commit" in section
 
 
 def test_license_is_mit() -> None:

@@ -15,6 +15,9 @@ from tradinghelper.schemas import IngestRun, RunReport
 
 type CommitKind = Literal["daily", "backfill", "model"]
 
+#: Workflows qui ne publient que si `th ingest` a écrit dans un rapport depuis T0 (Q15).
+NEEDS_INGEST: Final[frozenset[CommitKind]] = frozenset({"daily", "backfill"})
+
 PREFIX: Final[dict[CommitKind, str]] = {
     "daily": "data: daily update",
     "backfill": "data: backfill",
@@ -29,11 +32,15 @@ def build_commit_message(
     since: datetime,
     fallback_session: date,
 ) -> str:
-    """Message `<préfixe> <D>[ (history rewrite: A, B)]`.
+    """Message `<préfixe> <D>[ (history rewrite: A, B)]`, ou `""` s'il n'y a rien à publier.
 
     Seules comptent les entrées `ingest` démarrées à `since` (T0, UTC) ou après : celles d'un run
     antérieur de la même séance sont ignorées. `D` est la séance du rapport contenant l'entrée
     retenue la plus récente ; sans entrée retenue, `fallback_session`.
+
+    Pour `daily` et `backfill`, sans entrée retenue, renvoie `""` : aucune ingestion n'a écrit
+    depuis T0 (jour férié, 2e run de la séance), l'éventuelle entrée `th validate` ajoutée au
+    rapport n'est pas à commiter (F10 R3, R5, Q15). `model` (le weekly n'ingère pas) garde le repli.
     """
     if kind not in get_args(CommitKind.__value__):
         raise ValueError(f"kind inconnu : {kind!r}")
@@ -47,6 +54,8 @@ def build_commit_message(
         if run.started_at >= since
     ]
     latest = max(recent, key=lambda item: item[0].started_at, default=None)
+    if latest is None and kind in NEEDS_INGEST:
+        return ""
     session = latest[1] if latest is not None else fallback_session
     rewritten = sorted(
         {ticker.symbol for run, _ in recent for ticker in run.tickers if ticker.history_rewritten}

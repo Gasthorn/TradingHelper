@@ -1,6 +1,6 @@
 # F10 — Orchestration GitHub Actions
 
-- **Statut** : 🚧 In progress (M1, 2026-11-25) — M3 : ✅ Approved, plan à compléter
+- **Statut** : 🚧 In progress (M1, 2026-11-25 ; R3, R5, R9 modifiés le 2026-12-02, Q15) — M3 : ✅ Approved, plan à compléter
 - **Milestone** : M1 (exigences et critères `[M1]` : daily sans signaux, deploy, backfill) puis M3 (`[M3]` : étapes signal/paper du daily, weekly-train)
 - **Dépend de** : F00, F01, F02, F08 (M1) ; F05, F06, F07 pour les éléments `[M3]`
 - **Contrats** : `03-data-contracts.md` §6 (lecture du rapport de run), §7 (`git_sha` du manifest)
@@ -82,7 +82,10 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
 ### Commit et push
 - **R3** `[M1]` Le commit DOIT être fait par `github-actions[bot]`
   (`41898282+github-actions[bot]@users.noreply.github.com`), seulement si `git status --porcelain -- <chemins>` n'est
-  pas vide (fichiers modifiés **ou non suivis**), en n'ajoutant que ces chemins : `data/` pour `daily` et `backfill`,
+  pas vide (fichiers modifiés **ou non suivis**) **et**, pour `daily` et `backfill`, si une exécution `th ingest`
+  démarrée à `T0` ou après figure dans un rapport de run (F01 R15 : un fichier de prix a changé ou un ticker a échoué).
+  Sans elle, rien n'est commité, même si `th validate` a ajouté une entrée au rapport existant (F02 R7 : jour férié,
+  2e run de la séance) ; cette entrée reste dans l'artefact du run. Le commit n'ajoute que ces chemins : `data/` pour `daily` et `backfill`,
   `models/registry/` et le chemin F05 pour `weekly-train`. Il NE DOIT jamais inclure `dashboard/public/data/`.
 - **R4** `[M1]` Le push DOIT faire `git pull --rebase` avant, avec 3 tentatives au plus. Il DOIT être exécuté seulement
   si `github.ref == 'refs/heads/main'` ; sur une autre branche, le job s'arrête avant le commit sans échouer.
@@ -95,6 +98,10 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
   `D` = `session_date` des rapports `data/runs/*.json` ayant une entrée `ingest` démarrée à `T0` ou après (la plus
   récente) ; à défaut, `S` calculée à l'exécution. Seules les entrées démarrées à `T0` ou après sont prises en compte,
   pour ne pas reprendre les réécritures d'un run antérieur de la même séance.
+
+  QUAND `--kind` vaut `daily` ou `backfill` et qu'aucune entrée `ingest` n'a démarré à `T0` ou après, la commande DOIT
+  afficher une ligne vide (« rien à publier », code 0) ; `commit-and-push.sh` DOIT traiter un message vide comme
+  « rien à commiter » (R3), sans commit et avec `pushed_sha` vide.
 
 ### Échecs et rapport
 - **R6** `[M1]` QUAND une étape échoue, le workflow DOIT quand même téléverser `data/runs/` comme artefact
@@ -113,7 +120,8 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
   qui désigne le commit déclencheur d'un run `schedule` et non le commit de données, n'est pas utilisé pour cela.
 - **R9** `[M1]` Le job `deploy` de `daily`, `backfill` et `weekly-train` DOIT s'exécuter SSI un commit a été poussé
   (`pushed_sha` non vide) **ou** le run est un `workflow_dispatch` sur `main` ; dans ce dernier cas sans commit,
-  `ref` = SHA courant de `main`. Un `workflow_dispatch` sur une autre branche ne déploie jamais (R4). Un run sans nouvelle donnée (jour férié, 2e run) ne déploie pas.
+  `ref` = SHA courant de `main`. Un `workflow_dispatch` sur une autre branche ne déploie jamais (R4). Un run planifié
+  sans nouvelle donnée (jour férié, 2e run de la séance) ne commite rien (R3) et ne déploie donc pas.
 - **R10** `[M1]` `deploy-pages` DOIT se déclencher sur un `push` vers `main` touchant `dashboard/**`, `src/**`,
   `config/**`, `data/**`, `models/**`, `pyproject.toml` ou `uv.lock` (les pushes du bot ne déclenchent rien :
   `GITHUB_TOKEN`, d'où l'appel explicite par R9).
@@ -148,7 +156,12 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
   chaque job, aucun `${{ inputs.* }}` ni `${{ github.event.inputs.* }}` dans un `run:`. (R1, R2, R11, R12, R14)
 - [ ] `th commit-message` : sans réécriture → `data: daily update 2026-11-23` ; avec réécritures AAPL et MSFT dans une
   entrée postérieure à `T0` → `… (history rewrite: AAPL, MSFT)` ; réécriture dans une entrée antérieure à `T0` ignorée ;
-  `--kind backfill` et `--kind model` ; aucun rapport récent → `D = S`. (R5)
+  `--kind backfill` et `--kind model` ; aucune entrée `ingest` à partir de `T0` → ligne vide pour `daily` et
+  `backfill`, `model: weekly training S` pour `model`. (R5)
+- [ ] Rapport existant avec une entrée `validate` ajoutée mais aucune entrée `ingest` à partir de `T0` (jour férié,
+  2e run) → `th commit-message` affiche une ligne vide et `commit-and-push.sh` ne commite rien (`pushed_sha` vide),
+  bien que `git status` voie le rapport modifié ; en réel, un 2e `workflow_dispatch` du daily pour la même séance ne
+  crée aucun commit. (R3, R5, R9)
 - [ ] Un nouveau fichier non suivi sous `data/` (ex. `data/runs/{S}.json`) est commité ; aucun diff → aucun commit,
   `pushed_sha` vide, pas de deploy. (R3, R9)
 - [ ] Un `workflow_dispatch` du daily sur `main` réussit de bout en bout ; un `workflow_dispatch` sur une autre branche
@@ -198,6 +211,12 @@ Aucune (PyYAML, déjà présent, sert au test des workflows).
   gardent le défaut en lecture seule (R1, R13).
 - **Q14** File d'attente `concurrency`, retards du cron, déploiement en échec et notifications : limites acceptées et
   documentées, sans mécanisme supplémentaire (R15).
+
+### Décision du 2026-12-02 (vérification T13)
+- **Q15** Le run planifié de Thanksgiving a commité et déployé l'entrée ajoutée par `th validate` au rapport existant
+  (commit `b509c3f`), contrairement à R9. Correction dans F10 seule (F02 inchangée) : `daily` et `backfill` ne commitent
+  que si une exécution `th ingest` a écrit dans le rapport depuis `T0` ; sinon `th commit-message` affiche une ligne vide
+  et `commit-and-push.sh` ne commite rien (R3, R5, R9).
 
 ## Questions ouvertes
 Aucune.

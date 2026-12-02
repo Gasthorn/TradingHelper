@@ -74,10 +74,33 @@ def test_prints_message_from_reports(data: Path) -> None:
 
 
 def test_no_runs_dir_uses_current_session(data: Path) -> None:
-    result = _invoke("--kind", "backfill", "--since", T0)
+    result = _invoke("--kind", "model", "--since", T0)
 
     assert result.exit_code == 0, result.output
-    assert result.stdout == "data: backfill 2026-11-24\n"
+    assert result.stdout == "model: weekly training 2026-11-24\n"
+
+
+@pytest.mark.parametrize("kind", ["daily", "backfill"])
+def test_validate_only_report_prints_empty_line(data: Path, kind: str) -> None:
+    """Q15 : rapport existant, ingestion antérieure à T0, seule `th validate` a écrit depuis →
+    ligne vide (rien à publier), code 0."""
+    earlier = datetime(2026, 11, 24, 22, 0, 0, tzinfo=UTC)
+    update_run_report(
+        run_report_path(data, SESSION), SESSION, _run(earlier, "AAPL", rewritten=True)
+    )
+
+    result = _invoke("--kind", kind, "--since", T0)
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "\n"
+
+
+@pytest.mark.parametrize("kind", ["daily", "backfill"])
+def test_no_runs_dir_prints_empty_line(data: Path, kind: str) -> None:
+    result = _invoke("--kind", kind, "--since", T0)
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "\n"
 
 
 def test_since_with_offset_is_converted_to_utc(data: Path) -> None:

@@ -5,6 +5,8 @@
 #
 # - Ne commite que les chemins donnés (fichiers modifiés ET non suivis : `git status --porcelain`,
 #   que `git diff --quiet` ne voit pas). Rien à commiter : aucun commit, sortie 0.
+# - Message vide : rien à publier (aucune ingestion depuis T0, `th commit-message`, Q15) ;
+#   aucun commit même si `th validate` a modifié le rapport de run, sortie 0.
 # - Auteur et committer : github-actions[bot], sans toucher à la configuration git.
 # - Push : `git pull --rebase` puis `git push`, 3 tentatives au plus, attentes de
 #   TH_PUSH_SLEEP × 1 puis × 2 secondes (défaut 5 : 5 s puis 10 s). Les fichiers modifiés hors
@@ -36,7 +38,9 @@ output() {
 }
 
 pushed_sha=""
-if [ -n "$(git status --porcelain -- "$@")" ]; then
+if [ -z "$message" ]; then
+  echo "Aucune ingestion depuis le début du run : rien à publier, pas de commit."
+elif [ -n "$(git status --porcelain -- "$@")" ]; then
   branch=$(git symbolic-ref --short HEAD)
   git add -A -- "$@"
   git commit -q -m "$message" -- "$@"
