@@ -206,8 +206,15 @@
        commit `b509c3f` de la seule entrée `validate`, contre R9 → correctif Q15, T14–T16),
        [46105960208](https://github.com/Gasthorn/TradingHelper/actions/runs/46105960208) 1 min 03 s,
        [46633103493](https://github.com/Gasthorn/TradingHelper/actions/runs/46633103493) 2 min 27 s ;
-       ⏳ le 5e (cron du 2026-12-01) n'avait pas démarré le 2026-12-02 à 16 h 40 UTC.
-    7. Après fusion de T14–T16 : 2e `workflow_dispatch` du daily pour une séance déjà publiée → aucun commit (R3, R9).
+       le cron du 2026-12-01 n'a jamais démarré (sauté par GitHub, limite R15) ; ⏳ le 5e daily planifié sera celui du
+       cron du 2026-12-02.
+    7. ✅ Après fusion de T14–T16 (PR #11) :
+       [46933905703](https://github.com/Gasthorn/TradingHelper/actions/runs/46933905703) rattrape la séance du
+       2026-12-01 (21 mis à jour) → commit `f884771` `data: daily update 2026-12-01 (history rewrite: KO)`, deploy,
+       1 min 19 s ; puis [46934014742](https://github.com/Gasthorn/TradingHelper/actions/runs/46934014742) pour la même
+       séance (21 inchangés, `th validate` ajoute son entrée au rapport) → « Aucune ingestion depuis le début du run :
+       rien à publier, pas de commit », `main` inchangé (`f884771`), run vert ; deploy exécuté car lancement manuel sur
+       `main` (R9).
 
 - [ ] **T_final** Vérification : tous les critères d'acceptation M1 de la spec, et le critère ajouté à F08 (`git_sha`)
   (→ `/spec-verify F10`)
