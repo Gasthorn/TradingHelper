@@ -1,6 +1,6 @@
 # F10 — Orchestration GitHub Actions
 
-- **Statut** : 🚧 In progress (M1, 2026-11-25 ; R3, R5, R9 modifiés le 2026-12-02, Q15) — M3 : ✅ Approved, plan à compléter
+- **Statut** : 🔍 Verifying (M1, 2026-12-02 : 11/11 critères prouvés ; R3, R5, R9 modifiés le 2026-12-02, Q15) — M3 : ✅ Approved, plan à compléter
 - **Milestone** : M1 (exigences et critères `[M1]` : daily sans signaux, deploy, backfill) puis M3 (`[M3]` : étapes signal/paper du daily, weekly-train)
 - **Dépend de** : F00, F01, F02, F08 (M1) ; F05, F06, F07 pour les éléments `[M3]`
 - **Contrats** : `03-data-contracts.md` §6 (lecture du rapport de run), §7 (`git_sha` du manifest)
@@ -151,32 +151,32 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
 ## Critères d'acceptation
 
 ### M1
-- [ ] Test sur `.github/workflows/*.yml` (PyYAML) : permissions du tableau R1 au niveau workflow et job, groupes
+- [x] Test sur `.github/workflows/*.yml` (PyYAML) : permissions du tableau R1 au niveau workflow et job, groupes
   `concurrency` de R2, aucune action tierce non épinglée par un SHA de 40 caractères, `timeout-minutes` de R12 sur
-  chaque job, aucun `${{ inputs.* }}` ni `${{ github.event.inputs.* }}` dans un `run:`. (R1, R2, R11, R12, R14)
-- [ ] `th commit-message` : sans réécriture → `data: daily update 2026-11-23` ; avec réécritures AAPL et MSFT dans une
+  chaque job, aucun `${{ inputs.* }}` ni `${{ github.event.inputs.* }}` dans un `run:`. (R1, R2, R11, R12, R14) — Preuve : `tests/test_workflows.py` (82 tests : `test_workflow_level_permissions`, `test_deploy_pages_job_permissions`, `test_pipeline_job_permissions`, `test_caller_job_grants_pages_permissions`, `test_data_writers_share_group`, `test_deploy_pages_uses_own_group`, `test_actions_pinned_by_sha`, `test_job_timeouts`, `test_no_user_input_interpolated_in_run`, `test_backfill_input_is_never_executed`).
+- [x] `th commit-message` : sans réécriture → `data: daily update 2026-11-23` ; avec réécritures AAPL et MSFT dans une
   entrée postérieure à `T0` → `… (history rewrite: AAPL, MSFT)` ; réécriture dans une entrée antérieure à `T0` ignorée ;
   `--kind backfill` et `--kind model` ; aucune entrée `ingest` à partir de `T0` → ligne vide pour `daily` et
-  `backfill`, `model: weekly training S` pour `model`. (R5)
-- [ ] Rapport existant avec une entrée `validate` ajoutée mais aucune entrée `ingest` à partir de `T0` (jour férié,
+  `backfill`, `model: weekly training S` pour `model`. (R5) — Preuve : `tests/orchestration/test_commit_message.py` (`test_daily_without_rewrite`, `test_rewrite_symbols_sorted_deduplicated`, `test_entries_before_since_ignored`, `test_backfill_and_model_prefixes`, `test_nothing_to_publish_without_recent_ingest`, `test_model_falls_back_to_session`), `tests/test_cli_commit_message.py` (26 tests au total).
+- [x] Rapport existant avec une entrée `validate` ajoutée mais aucune entrée `ingest` à partir de `T0` (jour férié,
   2e run) → `th commit-message` affiche une ligne vide et `commit-and-push.sh` ne commite rien (`pushed_sha` vide),
   bien que `git status` voie le rapport modifié ; en réel, un 2e `workflow_dispatch` du daily pour la même séance ne
-  crée aucun commit. (R3, R5, R9)
-- [ ] Un nouveau fichier non suivi sous `data/` (ex. `data/runs/{S}.json`) est commité ; aucun diff → aucun commit,
-  `pushed_sha` vide, pas de deploy. (R3, R9)
-- [ ] Un `workflow_dispatch` du daily sur `main` réussit de bout en bout ; un `workflow_dispatch` sur une autre branche
-  s'arrête avant le commit, sans échec. (R4, R9)
-- [ ] Deux runs `data-writer` lancés simultanément s'exécutent l'un après l'autre sans conflit ; le deploy appelé ne se
-  bloque pas. (R2)
-- [ ] Fixture de prix corrompue sur `main` puis daily : job rouge, artefact `data/runs/` présent, aucun commit, aucun
-  deploy. (R6, R7)
-- [ ] Après un daily, `https://<owner>.github.io/TradingHelper/data/manifest.json` contient `data_as_of = S` et
-  `git_sha` = SHA du commit `data:` poussé. (R8)
-- [ ] Les 5 premiers daily réels en régime normal durent chacun < 15 min (durées relevées dans la vérification). (R12)
-- [ ] `workflow_dispatch` du backfill avec `start` et sans `full` → job en échec sur le code 2 de `th ingest`, aucun
-  commit ; avec `symbols: AAPL`, `full: true` → commit `data: backfill … (history rewrite: AAPL)` et deploy. (R5, R7, R14)
-- [ ] Les daily et deploy réussissent avec le réglage « Read repository contents » ; le README contient la section
-  « Mise en service » avec les points de R13 et R15 (grep). (R1, R13, R15)
+  crée aucun commit. (R3, R5, R9) — Preuve : `test_validate_only_report_prints_empty_line`, `test_commit_and_push.py::test_empty_message_commits_nothing` ; réel : [46934014742](https://github.com/Gasthorn/TradingHelper/actions/runs/46934014742) (2e run manuel de la séance du 2026-12-01, « rien à publier », `main` inchangé) et [46934401331](https://github.com/Gasthorn/TradingHelper/actions/runs/46934401331) (run planifié sans nouvelle donnée : aucun commit, deploy sauté).
+- [x] Un nouveau fichier non suivi sous `data/` (ex. `data/runs/{S}.json`) est commité ; aucun diff → aucun commit,
+  `pushed_sha` vide, pas de deploy. (R3, R9) — Preuve : `test_commit_and_push.py::test_untracked_file_is_committed`, `::test_no_change_no_commit_empty_pushed_sha`, `test_workflows.py::test_deploy_condition` ; réel : [46934401331](https://github.com/Gasthorn/TradingHelper/actions/runs/46934401331) (deploy sauté sans commit).
+- [x] Un `workflow_dispatch` du daily sur `main` réussit de bout en bout ; un `workflow_dispatch` sur une autre branche
+  s'arrête avant le commit, sans échec. (R4, R9) — Preuve : réel : [45669168355](https://github.com/Gasthorn/TradingHelper/actions/runs/45669168355) (vert, commit `0586a75`, deploy), [45669886773](https://github.com/Gasthorn/TradingHelper/actions/runs/45669886773) (branche de test : commit et deploy sautés, vert) ; `test_commit_step_only_on_main`.
+- [x] Deux runs `data-writer` lancés simultanément s'exécutent l'un après l'autre sans conflit ; le deploy appelé ne se
+  bloque pas. (R2) — Preuve : réel après correctif (PR #9) : [45671867859](https://github.com/Gasthorn/TradingHelper/actions/runs/45671867859) puis [45671872427](https://github.com/Gasthorn/TradingHelper/actions/runs/45671872427), déclenchés sur `bd2aeba`, exécutés l'un après l'autre, commits `4c4b2a1` puis `d876598` poussés à la 1re tentative, deux deploys verts ; `test_pipeline_checks_out_branch_tip`, `test_commit_and_push.py::test_rebases_over_concurrent_push`.
+- [x] Fixture de prix corrompue sur `main` puis daily : job rouge, artefact `data/runs/` présent, aucun commit, aucun
+  deploy. (R6, R7) — Preuve : réel : [45670036615](https://github.com/Gasthorn/TradingHelper/actions/runs/45670036615), sur une branche jetable (pas `main` : `data/raw/` ne se modifie pas à la main ; l'arrêt a lieu avant l'étape de commit) : `AAPL 2026-11-20 ohlc_inconsistent`, run rouge, deploy sauté, artefact `run-report-45670036615` ; `test_ingest_exit_2_stops_and_1_continues`, `test_conclude_outcome`.
+- [x] Après un daily, `https://<owner>.github.io/TradingHelper/data/manifest.json` contient `data_as_of = S` et
+  `git_sha` = SHA du commit `data:` poussé. (R8) — Preuve : réel : après [46933905703](https://github.com/Gasthorn/TradingHelper/actions/runs/46933905703), `manifest.json` publié : `data_as_of` 2026-12-01, `git_sha` `f8847716…` = commit `f884771` (vérifié le 2026-12-02) ; de même `0586a75` (run [45669168355](https://github.com/Gasthorn/TradingHelper/actions/runs/45669168355)) et `2120e06` (backfill) ; `test_git_sha_*` (8 tests).
+- [x] Les 5 premiers daily réels en régime normal durent chacun < 15 min (durées relevées dans la vérification). (R12) — Preuve : [45754174663](https://github.com/Gasthorn/TradingHelper/actions/runs/45754174663) 1 min 11 s, [45939918065](https://github.com/Gasthorn/TradingHelper/actions/runs/45939918065) 1 min 02 s, [46105960208](https://github.com/Gasthorn/TradingHelper/actions/runs/46105960208) 1 min 03 s, [46633103493](https://github.com/Gasthorn/TradingHelper/actions/runs/46633103493) 2 min 27 s, [46934401331](https://github.com/Gasthorn/TradingHelper/actions/runs/46934401331) 25 s (retards de GitHub de 5 h 30 à 19 h, R15) ; `test_job_timeouts`.
+- [x] `workflow_dispatch` du backfill avec `start` et sans `full` → job en échec sur le code 2 de `th ingest`, aucun
+  commit ; avec `symbols: AAPL`, `full: true` → commit `data: backfill … (history rewrite: AAPL)` et deploy. (R5, R7, R14) — Preuve : réel : [45670168209](https://github.com/Gasthorn/TradingHelper/actions/runs/45670168209) (« --start n'a de sens qu'avec --full », rouge, aucun commit), [45670325252](https://github.com/Gasthorn/TradingHelper/actions/runs/45670325252) (commit `2120e06` `data: backfill 2026-11-24 (history rewrite: AAPL)`, deploy) ; `test_backfill_ingest_arguments`.
+- [x] Les daily et deploy réussissent avec le réglage « Read repository contents » ; le README contient la section
+  « Mise en service » avec les points de R13 et R15 (grep). (R1, R13, R15) — Preuve : réglage passé en lecture seule le 2026-11-25 (`gh api …/actions/permissions/workflow` → `"default_workflow_permissions":"read"`), tous les runs réels ci-dessus verts dans ce réglage ; `test_readme_has_mise_en_service_section`, `test_readme_documents_actions_limits`, `test_readme_mentions_dashboard_url_and_github_settings`.
 
 ### M3
 - [ ] Un `workflow_dispatch` de `weekly-train` commite le registre et déploie. (Workflows)
