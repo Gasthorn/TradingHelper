@@ -253,6 +253,27 @@ jobs:
 - **SHA des nouvelles actions** : récupérés à l'implémentation depuis les releases officielles (`gh api`), commentaire
   `# vX.Y.Z` comme dans `ci.yml`.
 
+## Modification du 2026-12-02 (Q15 : pas de commit sans ingestion)
+Constat de T13 : le run planifié de Thanksgiving n'a rien ingéré, mais `th validate` a ajouté une entrée au rapport
+existant (F02 R7) ; `git status` a vu ce changement, le bot l'a commité (`b509c3f`) et le site a été redéployé, contre R9.
+
+Correctif (F10 seule, F02 inchangée) :
+- `build_commit_message` renvoie `""` pour `daily` et `backfill` quand aucune entrée `ingest` n'a démarré à `since` ou
+  après (« rien à publier ») ; `model` garde le repli sur `S` (le weekly n'ingère pas). La commande `th commit-message`
+  affiche alors une ligne vide, code 0.
+- `commit-and-push.sh` : un message vide vaut « rien à commiter » (aucun `git add`, `pushed_sha` vide, `head_sha` écrit),
+  avant même le test `git status`. Le workflow est inchangé (`"$MSG"` est déjà transmis tel quel).
+- README : la section « Mise en service » précise qu'un jour férié ou une relance de la séance ne crée aucun commit.
+
+| Exigence | Élément de design | Test(s) prévu(s) |
+|---|---|---|
+| R5 | `build_commit_message` : `""` sans entrée `ingest` récente (`daily`, `backfill`) | `tests/orchestration/test_commit_message.py::test_nothing_to_publish_without_recent_ingest[daily\|backfill]`, `::test_model_falls_back_to_session` (remplace `test_fallback_session_without_recent_entry`) ; `tests/test_cli_commit_message.py::test_validate_only_report_prints_empty_line`, `test_no_runs_dir_uses_current_session` adapté |
+| R3, R9 | `commit-and-push.sh` : message vide → aucun commit | `tests/test_commit_and_push.py::test_empty_message_commits_nothing` (rapport modifié, `git status` non vide, `pushed_sha` vide, distant inchangé) |
+| R3, R15 | README | `tests/test_repo_hygiene.py::test_readme_documents_actions_limits` étendu |
+
+Risque : un `backfill` dont le re-téléchargement ne change aucun octet n'écrit pas d'entrée `ingest` (F01 R15) et ne
+commite donc rien, ce qui est le comportement voulu (rien de neuf à publier).
+
 ## Questions pour l'humain
 1. **Commit et push en bash** (`scripts/ci/commit-and-push.sh`, testé par pytest contre un dépôt local) plutôt qu'une
    commande Python `th publish` : d'accord ? Le bash est plus court et plus lisible dans un workflow ; le Python serait

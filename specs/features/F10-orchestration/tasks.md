@@ -133,6 +133,31 @@
   - Fichiers : `README.md`, `CLAUDE.md`, `specs/02-architecture.md`, `tests/test_repo_hygiene.py`.
   - Fini quand : tests verts ; qualité verte.
 
+## Correctif Q15 : pas de commit sans ingestion (2026-12-02)
+
+- [ ] **T14** `th commit-message` : ligne vide sans entrée `ingest` depuis `T0` (`daily`, `backfill`) — R5
+  - Tests : `tests/orchestration/test_commit_message.py::test_nothing_to_publish_without_recent_ingest[daily|backfill]`
+    (aucun rapport ; rapport avec seulement une entrée `validate` ; entrée `ingest` antérieure à `T0`),
+    `::test_model_falls_back_to_session` (remplace `test_fallback_session_without_recent_entry`) ;
+    `tests/test_cli_commit_message.py::test_validate_only_report_prints_empty_line` (stdout `"
+"`, code 0),
+    `::test_no_runs_dir_uses_current_session` adapté (`--kind model`).
+  - Fichiers : `src/tradinghelper/orchestration/commit_message.py`, `src/tradinghelper/cli.py` (docstring),
+    `tests/orchestration/test_commit_message.py`, `tests/test_cli_commit_message.py`.
+  - Fini quand : tests verts ; qualité verte.
+
+- [ ] **T15** `commit-and-push.sh` : message vide → aucun commit — R3, R9
+  - Tests : `tests/test_commit_and_push.py::test_empty_message_commits_nothing` (rapport de run modifié dans `data/`,
+    message `""` → code 0, distant inchangé, `pushed_sha` vide, `head_sha` = HEAD).
+  - Fichiers : `scripts/ci/commit-and-push.sh`, `tests/test_commit_and_push.py`.
+  - Fini quand : tests verts ; qualité verte.
+
+- [ ] **T16** README : jour férié et relance sans commit — R3, R15
+  - Tests : `tests/test_repo_hygiene.py::test_readme_documents_actions_limits` étendu (« aucun commit » pour un jour
+    férié ou une relance de la séance).
+  - Fichiers : `README.md`, `tests/test_repo_hygiene.py`.
+  - Fini quand : tests verts ; qualité verte.
+
 ## Vérification réelle
 
 - [ ] **T13** Runs réels sur GitHub (après fusion de la PR dans `main`, réseau) — R1, R2, R6–R9, R12, R14
@@ -175,7 +200,14 @@
        `data: backfill 2026-11-24 (history rewrite: AAPL)`, deploy, manifest au SHA `2120e06…`.
     5. ✅ [45670036615](https://github.com/Gasthorn/TradingHelper/actions/runs/45670036615) : `AAPL 2026-11-20
        ohlc_inconsistent`, run rouge, deploy sauté, artefact `run-report-45670036615` ; branche supprimée.
-    6. ⏳ Premier daily planifié le 2026-11-25 à 22 h 30 UTC.
+    6. Daily planifiés (tous verts, retards de GitHub de 5 h 30 à 12 h 30) :
+       [45754174663](https://github.com/Gasthorn/TradingHelper/actions/runs/45754174663) 1 min 11 s,
+       [45939918065](https://github.com/Gasthorn/TradingHelper/actions/runs/45939918065) 1 min 02 s (Thanksgiving :
+       commit `b509c3f` de la seule entrée `validate`, contre R9 → correctif Q15, T14–T16),
+       [46105960208](https://github.com/Gasthorn/TradingHelper/actions/runs/46105960208) 1 min 03 s,
+       [46633103493](https://github.com/Gasthorn/TradingHelper/actions/runs/46633103493) 2 min 27 s ;
+       ⏳ le 5e (cron du 2026-12-01) n'avait pas démarré le 2026-12-02 à 16 h 40 UTC.
+    7. Après fusion de T14–T16 : 2e `workflow_dispatch` du daily pour une séance déjà publiée → aucun commit (R3, R9).
 
 - [ ] **T_final** Vérification : tous les critères d'acceptation M1 de la spec, et le critère ajouté à F08 (`git_sha`)
   (→ `/spec-verify F10`)
@@ -186,19 +218,19 @@
 |---|---|
 | R1 | T7, T8, T9, T10, T13 |
 | R2 | T7, T8, T10, T13 |
-| R3 | T5 |
+| R3 | T5, T15, T16 |
 | R4 | T6, T8, T13 |
-| R5 | T2, T3, T4, T8, T10, T12, T13 |
+| R5 | T2, T3, T4, T8, T10, T12, T13, T14 |
 | R6 | T8, T13 |
 | R7 | T8, T9, T10, T13 |
 | R8 | T1, T7, T13 |
-| R9 | T9, T10, T13 |
+| R9 | T9, T10, T13, T15 |
 | R10 | T7 |
 | R11 | T7, T8, T10 |
 | R12 | T7, T8, T10, T13 |
 | R13 | T11 |
 | R14 | T10, T13 |
-| R15 | T11 |
+| R15 | T11, T16 |
 
 Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : éléments `[M3]` (étapes signal/paper du daily,
 `weekly-train.yml`).
