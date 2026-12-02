@@ -146,7 +146,7 @@
     `tests/orchestration/test_commit_message.py`, `tests/test_cli_commit_message.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T15** `commit-and-push.sh` : message vide → aucun commit — R3, R9
+- [x] **T15** `commit-and-push.sh` : message vide → aucun commit — R3, R9
   - Tests : `tests/test_commit_and_push.py::test_empty_message_commits_nothing` (rapport de run modifié dans `data/`,
     message `""` → code 0, distant inchangé, `pushed_sha` vide, `head_sha` = HEAD).
   - Fichiers : `scripts/ci/commit-and-push.sh`, `tests/test_commit_and_push.py`.
