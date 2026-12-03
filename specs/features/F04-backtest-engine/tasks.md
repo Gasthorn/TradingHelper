@@ -27,7 +27,7 @@
     `config/backtest.yaml` (clés commentées).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T3** Contrat `PortfolioFile` (§3) et schémas générés — R15
+- [x] **T3** Contrat `PortfolioFile` (§3) et schémas générés — R15
   - Tests : `tests/test_schemas.py` :
     - `::test_portfolio_contract_example_valid` (exemple du §3) ;
     - `::test_portfolio_rules[...]`, paramétré sur :

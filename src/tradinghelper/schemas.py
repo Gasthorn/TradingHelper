@@ -100,6 +100,135 @@ class PricesFile(_Contract):
         return bars
 
 
+# --- Portefeuille fictif — `data/portfolios/{strategy_id}.json` (contrat §3, F04 R15) -----------
+# Écrit par le paper trading (F07) à partir de `backtest.state.PortfolioState` (F04).
+# Prix ajustés des splits (§2) ; montants au centime ; invariants vérifiés à 1e-6 près.
+
+#: Tolérance des invariants du portefeuille (contrat §3).
+PORTFOLIO_TOLERANCE: Final = 1e-6
+
+Side = Literal["BUY", "SELL"]
+PortfolioEventType = Literal["dividend", "split", "order_cancelled", "model_switch"]
+
+#: Flottant fini (montant, PnL) ; jamais NaN ni infini.
+Finite = Annotated[float, Field(allow_inf_nan=False)]
+#: Montant fini et positif ou nul (cash, frais, equity).
+NonNegativeFinite = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+#: Ligne de courbe d'equity : (séance, equity, cash) à la clôture.
+EquityPoint = tuple[date, NonNegativeFinite, NonNegativeFinite]
+
+
+class PortfolioPosition(_Contract):
+    """Position détenue à `as_of` ; `last_close` = clôture de référence (détection des splits)."""
+
+    symbol: Symbol
+    qty: PositiveInt
+    avg_cost: Price
+    last_close: Price
+
+
+class PortfolioTrade(_Contract):
+    """Exécution à l'ouverture (slippage inclus dans `price`) ; `realized_pnl` pour une vente."""
+
+    date: date
+    symbol: Symbol
+    side: Side
+    qty: PositiveInt
+    price: Price
+    fees: NonNegativeFinite
+    reason: str
+    realized_pnl: Finite | None
+
+    @model_validator(mode="after")
+    def _pnl_only_on_sell(self) -> Self:
+        if self.side == "BUY" and self.realized_pnl is not None:
+            raise ValueError("`realized_pnl` doit être null pour un achat")
+        if self.side == "SELL" and self.realized_pnl is None:
+            raise ValueError("`realized_pnl` est obligatoire pour une vente")
+        return self
+
+
+class PendingOrderModel(_Contract):
+    """Ordre décidé à `as_of`, exécuté à l'ouverture de la séance suivante (P1)."""
+
+    decided_on: date
+    symbol: Symbol
+    side: Side
+    qty: PositiveInt
+    reason: str
+
+
+class PortfolioEvent(_Contract):
+    """Événement du portefeuille. `value` : montant (`dividend`) ou ratio (`split`)."""
+
+    date: date
+    type: PortfolioEventType
+    symbol: Symbol | None
+    value: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None
+    from_model_id: str | None
+    to_model_id: str | None
+
+    @model_validator(mode="after")
+    def _fields_match_type(self) -> Self:
+        is_switch = self.type == "model_switch"
+        if not is_switch and (self.from_model_id is not None or self.to_model_id is not None):
+            raise ValueError("`from_model_id` / `to_model_id` réservés à `model_switch`")
+        if is_switch and self.to_model_id is None:
+            raise ValueError("`model_switch` exige `to_model_id`")
+        if (self.symbol is None) != is_switch:
+            raise ValueError("`symbol` obligatoire sauf pour `model_switch` (alors null)")
+        if (self.value is None) != (self.type in ("order_cancelled", "model_switch")):
+            raise ValueError("`value` obligatoire pour `dividend` et `split`, null sinon")
+        return self
+
+
+class PortfolioFile(_Contract):
+    """Portefeuille fictif d'une stratégie — `data/portfolios/{strategy_id}.json` (contrat §3)."""
+
+    schema_version: Literal[1]
+    strategy_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.\-]+$")]  # nom de fichier
+    inception: date
+    initial_capital: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    seed: int | None
+    as_of: date | None  # None tant qu'aucune séance n'a été simulée
+    cash: NonNegativeFinite
+    positions: list[PortfolioPosition]
+    equity_curve: list[EquityPoint]
+    trades: list[PortfolioTrade]
+    pending_orders: list[PendingOrderModel]
+    events: list[PortfolioEvent]
+
+    @model_validator(mode="after")
+    def _invariants(self) -> Self:
+        symbols = [p.symbol for p in self.positions]
+        if symbols != sorted(set(symbols)):
+            raise ValueError("`positions` : symboles uniques, triés")
+        days = [point[0] for point in self.equity_curve]
+        if any(later <= earlier for earlier, later in pairwise(days)):
+            raise ValueError("`equity_curve` : dates strictement croissantes")
+        if days and days[0] < self.inception:
+            raise ValueError("`equity_curve` commence avant `inception`")
+        last = days[-1] if days else None
+        if self.as_of != last:
+            raise ValueError("`as_of` doit être la date de la dernière ligne d'`equity_curve`")
+        dated = [t.date for t in self.trades] + [e.date for e in self.events]
+        if any(last is None or day > last for day in dated):
+            raise ValueError("trade ou événement postérieur à `as_of`")
+        if any(order.decided_on != self.as_of for order in self.pending_orders):
+            raise ValueError("`pending_orders` : ordres décidés à `as_of` uniquement")
+        if self.equity_curve:
+            _, equity, cash = self.equity_curve[-1]
+            invested = sum(p.qty * p.last_close for p in self.positions)
+            if abs(cash - self.cash) > PORTFOLIO_TOLERANCE:
+                raise ValueError("`cash` différent du cash de la dernière ligne d'`equity_curve`")
+            if abs(self.cash + invested - equity) > PORTFOLIO_TOLERANCE:
+                raise ValueError("invariant : cash + somme(qty * last_close) != equity")
+        elif self.positions:
+            raise ValueError("positions sans séance simulée")
+        return self
+
+
 # --- Rapport de run — `data/runs/{YYYY-MM-DD}.json` (contrat §6) --------------------------------
 
 IngestStatus = Literal["ok", "unchanged", "failed"]
@@ -581,6 +710,7 @@ SCHEMA_MODELS: Final[dict[str, type[BaseModel]]] = {
     "prices": PricesFile,
     "run_report": RunReport,
     "signals": SignalsFile,
+    "portfolio": PortfolioFile,
     "export_manifest": ManifestFile,
     "export_ticker": TickerFile,
     "export_overview": OverviewFile,

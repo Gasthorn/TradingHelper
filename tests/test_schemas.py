@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ from tradinghelper.schemas import (
     IngestWarning,
     ManifestFile,
     OverviewFile,
+    PortfolioFile,
     PricesFile,
     RunReport,
     Signal,
@@ -514,6 +516,7 @@ EXPECTED_SCHEMA_FILES = [
     "export_manifest.schema.json",
     "export_overview.schema.json",
     "export_ticker.schema.json",
+    "portfolio.schema.json",
     "prices.schema.json",
     "run_report.schema.json",
     "signals.schema.json",
@@ -684,6 +687,141 @@ INVALID_SIGNALS: dict[str, dict[str, Any]] = {
 def test_signals_file_rules(data: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         SignalsFile.model_validate(data)
+
+
+# --- Portefeuille fictif — contrat §3 (F04 T3, R15) ----------------------------------------------
+
+
+def _portfolio_example() -> dict[str, Any]:
+    data: dict[str, Any] = _contract_example("3")
+    return data
+
+
+def _portfolio_with(**changes: Any) -> dict[str, Any]:
+    data = _portfolio_example()
+    data.update(copy.deepcopy(changes))
+    return data
+
+
+def _portfolio_item(key: str, index: int, **changes: Any) -> dict[str, Any]:
+    data = _portfolio_example()
+    data[key][index].update(copy.deepcopy(changes))
+    return data
+
+
+def _portfolio_empty() -> dict[str, Any]:
+    """Portefeuille tout juste créé (`PortfolioState.initial`) : aucune séance simulée."""
+    return _portfolio_with(
+        as_of=None, cash=10000.0, positions=[], equity_curve=[], trades=[],
+        pending_orders=[], events=[],
+    )  # fmt: skip
+
+
+def test_portfolio_contract_example_valid() -> None:
+    portfolio = PortfolioFile.model_validate(_portfolio_example())
+
+    (position,) = portfolio.positions
+    assert position.last_close == 223.34
+    assert portfolio.equity_curve[-1] == (date(2026, 12, 2), 10031.4, 7798.0)
+    (trade,) = portfolio.trades
+    assert trade.realized_pnl is None
+    (event,) = portfolio.events
+    assert event.type == "model_switch"
+    assert portfolio.seed is None
+
+
+def test_portfolio_contract_example_valid_json_schema() -> None:
+    schema = json.loads((REPO_ROOT / "schemas" / "portfolio.schema.json").read_text("utf-8"))
+    Draft202012Validator.check_schema(schema)
+
+    assert list(Draft202012Validator(schema).iter_errors(_portfolio_example())) == []
+
+
+def test_portfolio_empty_state_valid() -> None:
+    portfolio = PortfolioFile.model_validate(_portfolio_empty())
+
+    assert portfolio.as_of is None
+    assert portfolio.equity_curve == []
+
+
+def test_portfolio_accepts_sell_with_pnl_and_corporate_events() -> None:
+    data = _portfolio_with(
+        trades=[
+            {"date": "2026-12-02", "symbol": "AAPL", "side": "BUY", "qty": 10, "price": 220.1,
+             "fees": 1.0, "reason": "rebalance", "realized_pnl": None},
+            {"date": "2026-12-02", "symbol": "MSFT", "side": "SELL", "qty": 2, "price": 410.0,
+             "fees": 1.0, "reason": "rebalance", "realized_pnl": -12.5},
+        ],
+        events=[
+            {"date": "2026-12-02", "type": "dividend", "symbol": "AAPL", "value": 2.6,
+             "from_model_id": None, "to_model_id": None},
+            {"date": "2026-12-02", "type": "split", "symbol": "AAPL", "value": 4.0,
+             "from_model_id": None, "to_model_id": None},
+            {"date": "2026-12-02", "type": "order_cancelled", "symbol": "MSFT", "value": None,
+             "from_model_id": None, "to_model_id": None},
+        ],
+    )  # fmt: skip
+
+    portfolio = PortfolioFile.model_validate(data)
+
+    assert [t.realized_pnl for t in portfolio.trades] == [None, -12.5]
+    assert [e.type for e in portfolio.events] == ["dividend", "split", "order_cancelled"]
+
+
+def _event(**changes: Any) -> dict[str, Any]:
+    event: dict[str, Any] = {
+        "date": "2026-12-02", "type": "dividend", "symbol": "AAPL", "value": 2.6,
+        "from_model_id": None, "to_model_id": None,
+    }  # fmt: skip
+    event.update(changes)
+    return _portfolio_with(events=[event])
+
+
+INVALID_PORTFOLIOS: dict[str, dict[str, Any]] = {
+    "qty_negative": _portfolio_item("positions", 0, qty=-10),
+    "qty_fractionnaire": _portfolio_item("positions", 0, qty=10.5),
+    "qty_nulle": _portfolio_item("positions", 0, qty=0),
+    "cash_negatif": _portfolio_with(cash=-1.0),
+    "cash_nan": _portfolio_with(cash=float("nan")),
+    "courbe_2_colonnes": _portfolio_with(equity_curve=[["2026-12-01", 10000.0]]),
+    "courbe_dates_non_croissantes": _portfolio_with(
+        equity_curve=[["2026-12-02", 10031.4, 7798.0], ["2026-12-02", 10031.4, 7798.0]]
+    ),
+    "as_of_different_derniere_ligne": _portfolio_with(as_of="2026-12-01"),
+    "as_of_null_avec_courbe": _portfolio_with(as_of=None),
+    "courbe_avant_inception": _portfolio_with(inception="2026-12-02"),
+    "cash_different_derniere_ligne": _portfolio_with(cash=7797.0),
+    "invariant_equity": _portfolio_item("positions", 0, last_close=230.0),
+    "positions_dupliquees": _portfolio_with(
+        positions=[
+            {"symbol": "AAPL", "qty": 5, "avg_cost": 220.1, "last_close": 223.34},
+            {"symbol": "AAPL", "qty": 5, "avg_cost": 220.1, "last_close": 223.34},
+        ]
+    ),
+    "realized_pnl_sur_buy": _portfolio_item("trades", 0, realized_pnl=3.0),
+    "realized_pnl_absent_sur_sell": _portfolio_item("trades", 0, side="SELL"),
+    "trade_apres_as_of": _portfolio_item("trades", 0, date="2026-12-03"),
+    "trade_qty_nulle": _portfolio_item("trades", 0, qty=0),
+    "pending_pas_decide_a_as_of": _portfolio_item("pending_orders", 0, decided_on="2026-12-01"),
+    "type_evenement_inconnu": _event(type="merger"),
+    "from_model_id_hors_model_switch": _event(from_model_id="lgbm_dir5_20261115_9f8e7d"),
+    "model_switch_sans_to_model_id": _portfolio_item("events", 0, to_model_id=None),
+    "dividende_sans_montant": _event(value=None),
+    "split_sans_symbole": _event(type="split", symbol=None, value=4.0),
+    "order_cancelled_avec_valeur": _event(type="order_cancelled", value=1.0),
+    "cle_inconnue": _portfolio_with(extra=1),
+    "schema_version_2": _portfolio_with(schema_version=2),
+}
+
+
+@pytest.mark.parametrize("data", list(INVALID_PORTFOLIOS.values()), ids=list(INVALID_PORTFOLIOS))
+def test_portfolio_rules(data: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        PortfolioFile.model_validate(data)
+
+
+def test_portfolio_model_registered() -> None:
+    assert SCHEMA_MODELS["portfolio"] is PortfolioFile
 
 
 # --- Export dashboard : fiche ticker et accueil — contrat §7 (F08 T6) ----------------------------
