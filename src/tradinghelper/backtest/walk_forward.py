@@ -5,6 +5,10 @@ calendaires. Le premier commence à la première séance `>= max(start, premièr
 train_years ans)` ; les frontières sont comptées depuis ce début (`add_months`), pour éviter la
 dérive des fins de mois. Le dernier segment est tronqué à `end`. Chaque segment est entraîné sur
 `[test_start - train_years ans, dernière séance < test_start]`.
+
+`run` instancie une stratégie neuve par segment (`strategy_factory()`), l'entraîne sur une vue
+bornée des deux côtés (R3), puis simule le segment avec `engine.run` en reprenant l'état du
+segment précédent (R13) : le résultat est une seule courbe out-of-sample continue.
 """
 
 from __future__ import annotations
@@ -14,10 +18,16 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from collections.abc import Iterator
+from tradinghelper.backtest import engine
+from tradinghelper.data.calendar import NyseCalendar
 
-    from tradinghelper.data.calendar import NyseCalendar
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+    from tradinghelper.backtest.state import PortfolioState
+    from tradinghelper.config import BacktestConfig
+    from tradinghelper.data.market import MarketData
+    from tradinghelper.strategies.base import Strategy
 
 
 class WalkForwardError(ValueError):
@@ -97,3 +107,64 @@ def _segments(
         )
         k += 1
         test_start = calendar.shift(window[-1], 1)
+
+
+@dataclass(frozen=True)
+class WalkForwardResult:
+    """État final (courbe out-of-sample continue) et segments simulés."""
+
+    state: PortfolioState
+    segments: tuple[Segment, ...]
+
+
+def _first_data_date(market_data: MarketData) -> date:
+    firsts = [market_data.dates(s)[0] for s in market_data.symbols if market_data.dates(s).size]
+    if not firsts:
+        raise WalkForwardError("données de marché vides")
+    first: date = min(firsts).astype(object)
+    return first
+
+
+def run(
+    strategy_factory: Callable[[], Strategy],
+    market_data: MarketData,
+    start: date,
+    end: date,
+    config: BacktestConfig,
+    train_years: int,
+    test_months: int,
+    step_months: int,
+    *,
+    calendar: NyseCalendar | None = None,
+) -> WalkForwardResult:
+    """Walk-forward de `[start, end]` (`end` borné par `market_data.last_date`), R20."""
+    calendar = calendar or NyseCalendar()
+    last = market_data.last_date
+    if last is None:
+        raise WalkForwardError("données de marché vides")
+    segments = tuple(
+        split_segments(
+            _first_data_date(market_data),
+            start,
+            min(end, last),
+            calendar,
+            train_years=train_years,
+            test_months=test_months,
+            step_months=step_months,
+        )
+    )
+    state: PortfolioState | None = None
+    for segment in segments:
+        strategy = strategy_factory()
+        strategy.fit(market_data.view(segment.train_end, segment.train_start), segment.train_end)
+        state = engine.run(
+            strategy,
+            market_data,
+            segment.test_start if state is None else None,
+            segment.test_end,
+            config,
+            state,
+            calendar=calendar,
+        )
+    assert state is not None  # au moins un segment (sinon WalkForwardError)
+    return WalkForwardResult(state=state, segments=segments)

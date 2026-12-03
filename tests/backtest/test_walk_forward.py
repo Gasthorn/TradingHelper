@@ -1,20 +1,28 @@
-"""F04 : walk-forward (R20) — T24 : arithmétique de dates et découpage en segments."""
+"""F04 : walk-forward (R20) — T24 : dates et segments ; T25 : ré-entraînement et run continu."""
 
 from __future__ import annotations
 
-from datetime import date
+from dataclasses import dataclass, field
+from datetime import date, timedelta
 from itertools import pairwise
 
 import pytest
 
+from market_fixtures import sessions, synthetic_market
+from tradinghelper.backtest import engine
 from tradinghelper.backtest.walk_forward import (
     Segment,
     WalkForwardError,
+    WalkForwardResult,
     add_months,
     add_years,
+    run,
     split_segments,
 )
+from tradinghelper.config import BacktestConfig
 from tradinghelper.data.calendar import NyseCalendar
+from tradinghelper.data.market import LookAheadError, MarketDataView
+from tradinghelper.strategies.base import DecisionContext, TargetWeights
 
 CALENDAR = NyseCalendar()
 FIRST_DATA = date(2015, 1, 2)
@@ -127,3 +135,140 @@ def test_no_test_session_raises() -> None:
     # Données insuffisantes : premier test possible en 2020, fin en 2019.
     with pytest.raises(WalkForwardError, match="aucune séance de test"):
         _split(FIRST_DATA, date(2019, 6, 28))
+
+
+# --- T25 : walk_forward.run ---------------------------------------------------------------------
+
+WF_DAYS = sessions(date(2022, 1, 3), 650)  # environ 2 ans et 7 mois
+WF_SYMBOLS = ("AAA", "BBB", "CCC")
+WF_MARKET = synthetic_market(list(WF_SYMBOLS), WF_DAYS, seed=3)
+WF_CONFIG = BacktestConfig(
+    initial_capital=10_000.0, commission_fixed=1.0, commission_pct=0.0, slippage_bps=5.0
+)
+WF_END = WF_DAYS[-1]
+
+
+@dataclass
+class FittedMomentum:
+    """Entraînement : moyenne des rendements sur la fenêtre ; décision : poids sur les symboles
+    dont le momentum 5 séances dépasse ce seuil appris. Enregistre ce que `fit` voit."""
+
+    id: str = "fitted_momentum"
+    seed: int | None = 1
+    fits: list[tuple[date, date, date]] = field(default_factory=list)
+    blocked: int = 0
+    threshold: dict[str, float] = field(default_factory=dict)
+
+    def fit(self, history: MarketDataView, until: date) -> None:
+        firsts, lasts = [], []
+        for symbol in WF_SYMBOLS:
+            dates = history.dates(symbol)
+            closes = history.column(symbol, "close")
+            firsts.append(dates[0].astype(object))
+            lasts.append(dates[-1].astype(object))
+            self.threshold[symbol] = float(closes[-1] / closes[0] - 1) / max(closes.size, 1) * 5
+        self.fits.append((until, min(firsts), max(lasts)))
+        assert history.since is not None
+        for probe in (until + timedelta(days=1), history.since - timedelta(days=1)):
+            try:
+                history.bar(WF_SYMBOLS[0], probe)
+            except LookAheadError:
+                self.blocked += 1
+
+    def decide(self, ctx: DecisionContext) -> TargetWeights | None:
+        chosen = []
+        for symbol in WF_SYMBOLS:
+            closes = ctx.data.column(symbol, "close")
+            if closes.size > 5 and closes[-1] / closes[-6] - 1 > self.threshold[symbol]:
+                chosen.append(symbol)
+        return TargetWeights({s: 0.9 / len(chosen) for s in chosen}) if chosen else None
+
+
+def _wf(factory: object = FittedMomentum) -> WalkForwardResult:
+    return run(
+        factory,  # type: ignore[arg-type]
+        WF_MARKET, WF_DAYS[0], WF_END, WF_CONFIG,
+        train_years=1, test_months=3, step_months=3,
+    )  # fmt: skip
+
+
+def _expected_segments() -> list[Segment]:
+    return list(
+        split_segments(
+            WF_DAYS[0], WF_DAYS[0], WF_END, CALENDAR, train_years=1, test_months=3, step_months=3
+        )
+    )
+
+
+def test_result_lists_segments() -> None:
+    result = _wf()
+
+    assert list(result.segments) == _expected_segments()
+    assert len(result.segments) >= 6
+    assert result.state.as_of == WF_END
+    days = [row[0] for row in result.state.equity_curve]
+    assert days == CALENDAR.sessions(result.segments[0].test_start, WF_END)  # courbe continue
+    assert result.state.trades  # le scénario passe des ordres
+    result.state.to_file()
+
+
+def test_new_strategy_per_segment() -> None:
+    created: list[FittedMomentum] = []
+
+    def factory() -> FittedMomentum:
+        created.append(FittedMomentum())
+        return created[-1]
+
+    result = _wf(factory)
+
+    assert len(created) == len(result.segments)
+    assert all(len(strategy.fits) == 1 for strategy in created)
+    assert [s.fits[0][0] for s in created] == [seg.train_end for seg in result.segments]
+
+
+def test_fit_view_bounded_both_sides() -> None:
+    created: list[FittedMomentum] = []
+
+    def factory() -> FittedMomentum:
+        created.append(FittedMomentum())
+        return created[-1]
+
+    result = _wf(factory)
+
+    for strategy, segment in zip(created, result.segments, strict=True):
+        ((until, first_seen, last_seen),) = strategy.fits
+        assert until == segment.train_end
+        assert first_seen >= segment.train_start
+        assert last_seen <= segment.train_end
+        assert strategy.blocked == 2  # au-delà de `until` et avant `train_start`
+
+
+def test_equals_manual_chained_runs() -> None:
+    state = None
+    for segment in _expected_segments():
+        strategy = FittedMomentum()
+        strategy.fit(WF_MARKET.view(segment.train_end, segment.train_start), segment.train_end)
+        state = engine.run(
+            strategy, WF_MARKET, segment.test_start if state is None else None,
+            segment.test_end, WF_CONFIG, state,
+        )  # fmt: skip
+
+    assert _wf().state == state
+
+
+def test_end_clipped_to_last_date() -> None:
+    result = run(
+        FittedMomentum, WF_MARKET, WF_DAYS[0], WF_END + timedelta(days=200), WF_CONFIG,
+        train_years=1, test_months=3, step_months=3,
+    )  # fmt: skip
+
+    assert result.segments[-1].test_end == WF_END
+    assert result.state == _wf().state
+
+
+def test_run_step_ne_test_raises() -> None:
+    with pytest.raises(WalkForwardError, match="step_months"):
+        run(
+            FittedMomentum, WF_MARKET, WF_DAYS[0], WF_END, WF_CONFIG,
+            train_years=1, test_months=3, step_months=6,
+        )  # fmt: skip

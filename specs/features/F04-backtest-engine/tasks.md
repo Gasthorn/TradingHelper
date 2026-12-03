@@ -300,7 +300,7 @@
     découpage).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T25** `walk_forward.run` : ré-entraînement et run continu — R20, R3
+- [x] **T25** `walk_forward.run` : ré-entraînement et run continu — R20, R3
   - Tests : `tests/backtest/test_walk_forward.py` :
     - `::test_fit_view_bounded_both_sides` (stratégie espionne : jamais de barre `> until` ni `< train_start`) ;
     - `::test_new_strategy_per_segment` ;
