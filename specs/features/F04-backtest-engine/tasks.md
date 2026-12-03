@@ -19,7 +19,7 @@
     - la décision : dividendes dérivés de `adj_close / close`, splits détectés par `last_close` avec le seuil de 1 % ;
     - les conséquences : bruit d'arrondi des cours faibles, split inférieur à 1 % confondu avec une révision.
 
-- [ ] **T2** [P] Clés `min_rebalance` et `risk_free_rate` — R17
+- [x] **T2** [P] Clés `min_rebalance` et `risk_free_rate` — R17
   - Tests : `tests/test_config.py::test_backtest_new_keys_defaults` (clés absentes → 0.02 et 0.0),
     `::test_min_rebalance_bounds[1.0|-0.1]` (refusés), `::test_risk_free_rate_finite[nan|inf]` (refusés),
     `::test_repo_backtest_yaml_loads` (fichier du dépôt avec les nouvelles clés).
