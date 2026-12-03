@@ -103,7 +103,7 @@
 
 ## Stratégie
 
-- [ ] **T8** [P] `TargetWeights` et `validate_weights` — R5
+- [x] **T8** [P] `TargetWeights` et `validate_weights` — R5
   - Tests : `tests/strategies/test_base.py` :
     - `::test_invalid_weights[negative|nan|inf|sum_gt_1|unknown_symbol]` (`InvalidTargetWeights`) ;
     - `::test_sum_equal_one_plus_tolerance_accepted` (`1 + 1e-10`) ;
