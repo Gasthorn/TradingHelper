@@ -112,7 +112,7 @@
   - Fichiers : `src/tradinghelper/strategies/__init__.py`, `src/tradinghelper/strategies/base.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T9** `DecisionContext` et protocole `Strategy` — R3, R4
+- [x] **T9** `DecisionContext` et protocole `Strategy` — R3, R4
   - Tests : `tests/strategies/test_base.py` :
     - `::test_context_has_exactly_six_attributes` (`dataclasses.fields`, `__slots__`, pas de `__dict__`) ;
     - `::test_context_exposes_no_labels_nor_full_data` (aucun attribut de type `MarketData` ni nommé `label*` /

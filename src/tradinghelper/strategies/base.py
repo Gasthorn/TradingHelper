@@ -10,8 +10,11 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from types import MappingProxyType
-from typing import Final
+from typing import Final, Protocol, runtime_checkable
+
+from tradinghelper.data.market import MarketDataView
 
 #: Tolérance sur la somme des poids (erreurs d'arrondi des stratégies), R5.
 WEIGHT_SUM_TOLERANCE: Final = 1e-9
@@ -52,3 +55,44 @@ def validate_weights(target: TargetWeights, tradable: frozenset[str]) -> None:
     total = math.fsum(target.weights.values())
     if total > 1 + WEIGHT_SUM_TOLERANCE:
         raise InvalidTargetWeights(f"somme des poids {total!r} > 1")
+
+
+@dataclass(frozen=True, slots=True)
+class DecisionContext:
+    """Ce qu'une stratégie voit à la séance `date` (R4) — exactement ces six attributs.
+
+    `data` : vue des prix limitée à `date` (toute lecture au-delà lève `LookAheadError`, P1).
+    `positions` (`symbol → quantité`), `weights` (poids courants à la clôture de `date`), `cash`
+    et `equity` décrivent le portefeuille. Aucun label (F03 R7), aucune donnée non tronquée.
+    """
+
+    date: date
+    data: MarketDataView
+    cash: float
+    positions: Mapping[str, int]
+    weights: Mapping[str, float]
+    equity: float
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.data, MarketDataView):
+            raise TypeError(f"`data` doit être une MarketDataView, reçu {type(self.data).__name__}")
+        if self.data.until != self.date or self.data.since is not None:
+            raise ValueError(
+                f"la vue doit couvrir tout l'historique jusqu'à {self.date.isoformat()} "
+                f"(reçu since={self.data.since}, until={self.data.until.isoformat()})"
+            )
+        object.__setattr__(self, "positions", MappingProxyType(dict(self.positions)))
+        object.__setattr__(self, "weights", MappingProxyType(dict(self.weights)))
+
+
+@runtime_checkable
+class Strategy(Protocol):
+    """Stratégie de trading (R3). `fit` reçoit une vue limitée à `until` (jamais les données
+    complètes) ; `decide` renvoie des poids cibles, ou `None` pour ne passer aucun ordre."""
+
+    id: str
+    seed: int | None
+
+    def fit(self, history: MarketDataView, until: date) -> None: ...
+
+    def decide(self, ctx: DecisionContext) -> TargetWeights | None: ...
