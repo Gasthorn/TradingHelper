@@ -225,15 +225,8 @@ def test_indicators_module_is_pure() -> None:
     assert opens == []
 
 
-#: F04 (plan) : `data/market.py` est pur (numpy, contrats) : ni E/S, ni pandas, ni calendrier.
-MARKET_ALLOWED_IMPORTS = frozenset(
-    {"__future__", "typing", "collections", "dataclasses", "datetime", "types", "numpy",
-     "tradinghelper.schemas"}
-)  # fmt: skip
-
-
-def test_market_module_is_pure() -> None:
-    path = REPO_ROOT / "src" / "tradinghelper" / "data" / "market.py"
+def _module_imports_and_opens(path: Path) -> tuple[set[str], list[int]]:
+    """Modules importés (racine, sauf `tradinghelper.*` gardé en entier) et appels à `open`."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     modules: set[str] = set()
     for node in ast.walk(tree):
@@ -247,8 +240,29 @@ def test_market_module_is_pure() -> None:
         for node in ast.walk(tree)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "open"
     ]
+    return roots, opens
 
-    assert roots <= MARKET_ALLOWED_IMPORTS, roots - MARKET_ALLOWED_IMPORTS
+
+#: F04 (plan) : modules purs du moteur — ni E/S, ni pandas, ni calendrier, ni aléa.
+PURE_F04_MODULES: dict[str, frozenset[str]] = {
+    "data/market.py": frozenset(
+        {"__future__", "typing", "collections", "dataclasses", "datetime", "types", "numpy",
+         "tradinghelper.schemas"}
+    ),
+    "backtest/costs.py": frozenset(
+        {"__future__", "typing", "collections", "math", "tradinghelper.config",
+         "tradinghelper.schemas"}
+    ),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("module", list(PURE_F04_MODULES))
+def test_f04_module_is_pure(module: str) -> None:
+    path = REPO_ROOT / "src" / "tradinghelper" / module
+    roots, opens = _module_imports_and_opens(path)
+
+    allowed = PURE_F04_MODULES[module]
+    assert roots <= allowed, roots - allowed
     assert opens == []
 
 

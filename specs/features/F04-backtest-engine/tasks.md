@@ -62,7 +62,7 @@
   - Fichiers : `src/tradinghelper/data/market.py` (`Column`, `PriceHistory`, `MarketData.from_prices`, accesseurs,
     `LookAheadError`, `MarketDataError`), `tests/market_fixtures.py` (constructeurs synthétiques : prix plats, trous,
     dividende, split, en s'appuyant sur `tests/synthetic.py`).
-  - Fini quand : tests verts ; `test_repo_hygiene.py::test_market_module_is_pure` est vert (aucun import de `pathlib`,
+  - Fini quand : tests verts ; `test_repo_hygiene.py::test_f04_module_is_pure[data/market.py]` est vert (aucun import de `pathlib`,
     `os`, `storage`, `pandas` ; pas d'`open`).
 
 - [x] **T5** `MarketDataView` et `truncated` — R1, R4
@@ -124,7 +124,7 @@
 
 ## Briques du moteur
 
-- [ ] **T10** `costs.py` : prix d'exécution, frais, réduction des achats — R9
+- [x] **T10** `costs.py` : prix d'exécution, frais, réduction des achats — R9
   - Tests : `tests/backtest/test_costs.py` :
     - `::test_execution_price_slippage[buy|sell]` (arrondi à 4 décimales) ;
     - `::test_fees_rounding` (commission fixe + proportionnelle, au centime) ;
@@ -133,7 +133,7 @@
     - `::test_fit_buys_zero_qty_dropped` ;
     - `::test_fit_buys_never_negative_cash` (hypothesis).
   - Fichiers : `src/tradinghelper/backtest/__init__.py`, `src/tradinghelper/backtest/costs.py`.
-  - Fini quand : tests verts ; `test_repo_hygiene.py::test_costs_module_is_pure` vert ; qualité verte.
+  - Fini quand : tests verts ; `test_repo_hygiene.py::test_f04_module_is_pure[backtest/costs.py]` vert ; qualité verte.
 
 - [ ] **T11** Seuil de couverture en CI — R22
   - Tests : `tests/test_repo_hygiene.py::test_ci_python_job_runs_quality_gates` (attend
@@ -268,7 +268,7 @@
     - `::test_degenerate[single_point|flat]` → `None`.
   - Fichiers : `src/tradinghelper/backtest/metrics.py` (`Metrics`, `compute`), `tests/fixtures/metrics/` si
     nécessaire.
-  - Fini quand : tests verts ; `test_repo_hygiene.py::test_metrics_module_is_pure` vert ; qualité verte.
+  - Fini quand : tests verts ; `test_repo_hygiene.py::test_f04_module_is_pure[backtest/metrics.py]` vert ; qualité verte.
 
 - [ ] **T22** Drawdown, Calmar, hit rate, turnover, exposition — R18, R19
   - Tests : `tests/backtest/test_metrics.py` :
