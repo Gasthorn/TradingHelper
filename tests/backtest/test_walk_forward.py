@@ -272,3 +272,43 @@ def test_run_step_ne_test_raises() -> None:
             FittedMomentum, WF_MARKET, WF_DAYS[0], WF_END, WF_CONFIG,
             train_years=1, test_months=3, step_months=6,
         )  # fmt: skip
+
+
+def test_eight_years_train5_test3_acceptance() -> None:
+    # Critère d'acceptation R20 tel qu'écrit : 8 ans de données synthétiques, 5 ans / 3 mois.
+    days = sessions(date(2015, 1, 2), 8 * 252)
+    market = synthetic_market(list(WF_SYMBOLS), days, seed=8)
+    created: list[FittedMomentum] = []
+
+    def factory() -> FittedMomentum:
+        created.append(FittedMomentum())
+        return created[-1]
+
+    result = run(
+        factory, market, days[0], days[-1], WF_CONFIG,
+        train_years=5, test_months=3, step_months=3,
+    )  # fmt: skip
+
+    segments = result.segments
+    assert len(segments) >= 11  # environ 3 ans de test en trimestres
+    assert segments[0].test_start == CALENDAR.sessions(add_years(days[0], 5), days[-1])[0]
+    for previous, current in pairwise(segments):
+        # ni trou ni chevauchement
+        assert current.test_start == CALENDAR.shift(previous.test_end, 1)
+    curve = [row[0] for row in result.state.equity_curve]
+    assert curve == CALENDAR.sessions(segments[0].test_start, days[-1])
+    for strategy, segment in zip(created, segments, strict=True):
+        ((until, first_seen, last_seen),) = strategy.fits
+        assert until == segment.train_end
+        assert first_seen >= segment.train_start
+        assert last_seen <= segment.train_end
+        assert strategy.blocked == 2
+    state = None
+    for segment in segments:
+        strategy = FittedMomentum()
+        strategy.fit(market.view(segment.train_end, segment.train_start), segment.train_end)
+        state = engine.run(
+            strategy, market, segment.test_start if state is None else None,
+            segment.test_end, WF_CONFIG, state,
+        )  # fmt: skip
+    assert result.state == state

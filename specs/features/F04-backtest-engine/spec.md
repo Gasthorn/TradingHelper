@@ -1,6 +1,6 @@
 # F04 — Moteur de backtest & métriques
 
-- **Statut** : 🚧 In progress
+- **Statut** : 🔍 Verifying
 - **Milestone** : M2
 - **Dépend de** : F01 (format des prix §2), F02 (règles de qualité bloquantes, `data/quality.py`)
 - **Contrats** : `03-data-contracts.md` §2 (lecture), §3 (portefeuille : F04 complète le contrat et crée le modèle
@@ -179,45 +179,45 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
   en CI (P9, F00).
 
 ## Critères d'acceptation
-- [ ] `load_market_data` : fichier en violation bloquante → `MarketDataError` listant fichier et règle ; fichier absent
+- [x] `load_market_data` : fichier en violation bloquante → `MarketDataError` listant fichier et règle ; fichier absent
   → listé dans `missing` ; benchmark absent → erreur ; `view` ne copie pas les tableaux. (R1, R2)
-- [ ] **Anti-look-ahead** : une `SpyStrategy` qui lit via `ctx` une barre de date `> ctx.date` (par date et par index)
+- [x] **Anti-look-ahead** : une `SpyStrategy` qui lit via `ctx` une barre de date `> ctx.date` (par date et par index)
   lève `LookAheadError` ; une stratégie espionne de `fit` vérifie qu'aucune vue reçue ne dépasse `until`. (R3, R4)
-- [ ] **Harnais réutilisable** `tests/support/look_ahead.py::assert_no_look_ahead(factory, market_data)` : décisions
+- [x] **Harnais réutilisable** `tests/support/look_ahead.py::assert_no_look_ahead(factory, market_data)` : décisions
   identiques à chaque date `t` échantillonnée avec `market_data` complet et avec `market_data.truncated(t)` (copie
   physiquement tronquée, qui détecte aussi une fuite par le tableau sous-jacent d'une vue) ; prouvé sur une stratégie
   de test et sur une stratégie fautive qui fuit (le harnais doit échouer). F05 et F06 l'appliquent à
   chaque stratégie de `strategies.REGISTRY` (P1). (R3, R4)
-- [ ] `DecisionContext` n'a aucun attribut donnant accès aux labels ni à un `MarketData` non tronqué (F03 R7). (R4)
-- [ ] `TargetWeights` invalides (négatif, `NaN`, somme > 1, symbole inconnu) → `InvalidTargetWeights` ; `None` → aucun
+- [x] `DecisionContext` n'a aucun attribut donnant accès aux labels ni à un `MarketData` non tronqué (F03 R7). (R4)
+- [x] `TargetWeights` invalides (négatif, `NaN`, somme > 1, symbole inconnu) → `InvalidTargetWeights` ; `None` → aucun
   ordre, même après dérive des poids. (R5)
-- [ ] Exemple construit : un ordre décidé en `t` est exécuté au prix `round(open_{t+1} × (1 ± s), 4)` avec les frais de
+- [x] Exemple construit : un ordre décidé en `t` est exécuté au prix `round(open_{t+1} × (1 ± s), 4)` avec les frais de
   R9 ; décision à la dernière séance → `pending_orders` ; `start > end` → erreur. (R6, R9)
-- [ ] Test de propriété (hypothesis, poids aléatoires, prix et trous aléatoires) : à chaque séance
+- [x] Test de propriété (hypothesis, poids aléatoires, prix et trous aléatoires) : à chaque séance
   `cash + Σ qty × c_s(t) == E_t` à 1e-6, `cash >= 0`, `qty` entiers `>= 0`. (R7, R9, R11)
-- [ ] Seuil `min_rebalance` : écart de 1 % ignoré ; sortie complète et entrée d'une petite position exécutées. (R8)
-- [ ] Achats dépassant le cash → réduction déterministe conforme à R9 ; ordre ramené à 0 non facturé ; symbole sans
+- [x] Seuil `min_rebalance` : écart de 1 % ignoré ; sortie complète et entrée d'une petite position exécutées. (R8)
+- [x] Achats dépassant le cash → réduction déterministe conforme à R9 ; ordre ramené à 0 non facturé ; symbole sans
   barre à l'ouverture → ordre annulé et événement `order_cancelled`. (R9)
-- [ ] Symbole détenu sans barre à `t` valorisé à son dernier `close` ; symbole détenu retiré de l'univers liquidé ;
+- [x] Symbole détenu sans barre à `t` valorisé à son dernier `close` ; symbole détenu retiré de l'univers liquidé ;
   symbole détenu absent de `MarketData` → erreur. (R7, R8)
-- [ ] `avg_cost` et `realized_pnl` vérifiés sur une séquence achat, achat, vente partielle, vente totale. (R10)
-- [ ] Buy & Hold d'un ticker, sans frais ni slippage, fixture sans dividende (`adj_close == close`) :
+- [x] `avg_cost` et `realized_pnl` vérifiés sur une séquence achat, achat, vente partielle, vente totale. (R10)
+- [x] Buy & Hold d'un ticker, sans frais ni slippage, fixture sans dividende (`adj_close == close`) :
   décision à la première séance `t0`, `qty = floor(capital / close_{t0})` achetée à `open_{t1}` (`t1` = séance
   suivante, fixture avec `open_{t1} <= close_{t0}`), puis `E_T == capital − qty × open_{t1} + qty × close_T` à 1e-9. (R6, R8, R9)
-- [ ] Fixture avec un dividende : cash crédité de `round(qty × D, 2)` à la date ex (valeur calculée à la main), événement
+- [x] Fixture avec un dividende : cash crédité de `round(qty × D, 2)` à la date ex (valeur calculée à la main), événement
   `dividend` ; bruit d'arrondi de `adj_close` (variation de `f` < `5e-4`) → aucun dividende. (R12)
-- [ ] `run(…, end=T)` puis reprise avec l'état sérialisé en JSON et relu jusqu'à `T+10` == `run(…, end=T+10)` en une
+- [x] `run(…, end=T)` puis reprise avec l'état sérialisé en JSON et relu jusqu'à `T+10` == `run(…, end=T+10)` en une
   fois, `PortfolioState` égaux, pour plusieurs points de coupure dont un avec ordres en attente (P2) ; `end == as_of` →
   état inchangé ; `end < as_of` ou `start` fourni avec `state` → erreur ; `state` reçu non modifié. (R13, R15)
-- [ ] Reprise après un split 4:1 réécrit dans les données : `qty × 4`, `avg_cost / 4`, ordres en attente ajustés,
+- [x] Reprise après un split 4:1 réécrit dans les données : `qty × 4`, `avg_cost / 4`, ordres en attente ajustés,
   événement `split`, equity inchangée à 1e-6 ; split inverse 1:3 avec reliquat crédité ; révision de 0,5 % → pas de
   split. (R14)
-- [ ] `PortfolioFile` valide son JSON Schema (`schemas/` régénéré) ; `from_file(to_file(s)) == s`. (R15)
-- [ ] Deux `run` identiques → états égaux ; `seed` de la stratégie présent dans l'état. (R16)
-- [ ] `BacktestConfig` accepte `min_rebalance` et `risk_free_rate` avec leurs défauts et refuse `min_rebalance = 1`. (R17)
-- [ ] Chaque métrique de R18 vérifiée sur une fixture de référence calculée à la main, à 1e-9 ; cas dégénérés → `None`,
+- [x] `PortfolioFile` valide son JSON Schema (`schemas/` régénéré) ; `from_file(to_file(s)) == s`. (R15)
+- [x] Deux `run` identiques → états égaux ; `seed` de la stratégie présent dans l'état. (R16)
+- [x] `BacktestConfig` accepte `min_rebalance` et `risk_free_rate` avec leurs défauts et refuse `min_rebalance = 1`. (R17)
+- [x] Chaque métrique de R18 vérifiée sur une fixture de référence calculée à la main, à 1e-9 ; cas dégénérés → `None`,
   jamais `NaN`. (R18, R19)
-- [ ] Walk-forward sur 8 ans de données synthétiques, `train_years=5`, `test_months=3` : segments contigus sans trou ni
+- [x] Walk-forward sur 8 ans de données synthétiques, `train_years=5`, `test_months=3` : segments contigus sans trou ni
   chevauchement, couvrant la période de test ; `fit` ne reçoit jamais de barre `> until` ni `< train_start` (stratégie
   espionne) ; `step_months ≠ test_months` → erreur ; résultat == runs enchaînés à la main. (R20)
 - [ ] Test de performance en CI sur données synthétiques (21 symboles × 2 520 séances, rééquilibrage quotidien) : < 2 s. (R21)
