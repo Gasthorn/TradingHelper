@@ -13,12 +13,13 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Final
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from tradinghelper.schemas import (
     PRICE_DECIMALS,
     Bar,
     BlockingRule,
+    PricesFile,
     ValidateViolation,
     ValidateWarning,
 )
@@ -175,6 +176,83 @@ def check_rows(
 
 
 # --- Avertissements (F02 R3) : sur des barres déjà conformes à R2 -------------------------------
+
+
+def _errors(exc: ValidationError) -> list[str]:
+    """Messages `champ: raison` d'une erreur pydantic, un par erreur."""
+    messages: list[str] = []
+    for error in exc.errors(include_url=False):
+        location = ".".join(str(part) for part in error["loc"]) or "fichier"
+        messages.append(f"{location}: {str(error['msg']).removeprefix('Value error, ')}")
+    return messages
+
+
+def _check_header(data: JsonValue) -> list[str]:
+    """Erreurs de l'en-tête (tout sauf le contenu de `bars`) au regard de `PricesFile`.
+
+    L'en-tête est validé avec `bars` vide : le contrat reste la seule définition des clés.
+    """
+    if not isinstance(data, dict):
+        return [f"fichier : objet JSON attendu, reçu {type(data).__name__}"]
+    header = dict(data)
+    if "bars" in header:
+        if not isinstance(header["bars"], list):
+            return [f"bars : liste attendue, reçu {type(header['bars']).__name__}"]
+        header["bars"] = []
+    try:
+        PricesFile.model_validate(header)
+    except ValidationError as exc:
+        return _errors(exc)
+    return []
+
+
+def check_file(
+    symbol: str,
+    data: JsonValue,
+    *,
+    last_session: date,
+    is_session: Callable[[date], bool],
+    row_checker: Callable[..., RowCheck] | None = None,
+) -> RowCheck:
+    """Règles bloquantes de F02 (R1, R2) sur le contenu JSON décodé d'un fichier de prix.
+
+    `symbol` : nom du fichier sans `.json`. Dans l'ordre : en-tête au regard de `PricesFile`
+    (`schema`), symbole déclaré (`symbol_mismatch`), lignes de `bars` (`check_rows`), puis, sans
+    violation, filet de sécurité `PricesFile.model_validate` (`schema`). Les barres ne sont
+    renvoyées que si le fichier n'a aucune violation. Partagé par `th validate` (F02) et le
+    chargement des données de marché (F04 R2). `row_checker` : point d'injection des tests.
+    """
+    check = check_rows if row_checker is None else row_checker
+    violations: list[ValidateViolation] = []
+
+    def report(rule: BlockingRule, detail: str) -> None:
+        violations.append(ValidateViolation(symbol=symbol, date=None, rule=rule, detail=detail))
+
+    for message in _check_header(data):
+        report("schema", message)
+    if not isinstance(data, dict):
+        return RowCheck(violations=violations)
+
+    declared = data.get("symbol")
+    if isinstance(declared, str) and declared != symbol:
+        report("symbol_mismatch", f"symbole {declared!r} dans le fichier {symbol + '.json'!r}")
+
+    rows = data.get("bars")
+    bars: list[Bar] = []
+    if isinstance(rows, list):
+        checked = check(symbol, rows, last_session=last_session, is_session=is_session)
+        violations += checked.violations
+        bars = checked.bars
+
+    if not violations:
+        # Filet de sécurité : le fichier doit être accepté par le contrat lui-même (R1).
+        try:
+            PricesFile.model_validate(data)
+        except ValidationError as exc:
+            for message in _errors(exc):
+                report("schema", message)
+
+    return RowCheck(bars=[] if violations else bars, violations=violations)
 
 
 def large_moves(symbol: str, bars: Sequence[Bar], *, since: date) -> list[ValidateWarning]:

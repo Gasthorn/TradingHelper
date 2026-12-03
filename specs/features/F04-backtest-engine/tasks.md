@@ -80,7 +80,7 @@
   - Fichiers : `src/tradinghelper/data/market.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T6** Extraire `quality.check_file` — R2
+- [x] **T6** Extraire `quality.check_file` — R2
   - Tests : `tests/data/test_quality.py::test_check_file_matches_validate_file[...]` (mêmes violations que
     `validate_file` sur chaque fixture de `tests/fixtures/validate/` et sur un fichier conforme) ; **tous les tests F02
     existants inchangés**.
