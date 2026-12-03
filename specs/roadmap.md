@@ -30,7 +30,7 @@ Pages Portfolios/Health complètes, e2e, Lighthouse, documentation.
 | F08 | Export dashboard (partiel, crée `features/indicators.py`) | M1 | F01, F02 | ✔️ Done |
 | F09 | Dashboard (Overview, Ticker) | M1 | F08 | ✔️ Done |
 | F10 | Orchestration (daily, deploy, backfill) | M1 | F01, F02, F08 | ✔️ Done |
-| F03 | Features & labels | M2 | F01 | 📝 Draft |
+| F03 | Features & labels | M2 | F01, F02, F04 | ✅ Approved |
 | F04 | Moteur de backtest & métriques | M2 | F01 | 📝 Draft |
 | F05 | Baselines | M2 | F04 | 📝 Draft |
 | F06 | Modèles IA & registre | M3 | F03, F04, F05 | 📝 Draft |
