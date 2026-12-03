@@ -327,7 +327,7 @@
     (section moteur de backtest : API, pas de CLI avant F05).
   - Fini quand : tests verts ; la couverture de `backtest/` et `strategies/` est ≥ 90 % ; qualité verte.
 
-- [ ] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F04`)
+- [x] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F04`)
   - Fini quand : chaque critère est coché avec sa preuve (test ou commande), la CI de la PR est verte et le statut passe
     à ✔️ Done dans la spec et dans `roadmap.md`.
 

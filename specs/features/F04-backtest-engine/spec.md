@@ -1,6 +1,6 @@
 # F04 — Moteur de backtest & métriques
 
-- **Statut** : 🔍 Verifying
+- **Statut** : ✔️ Done
 - **Milestone** : M2
 - **Dépend de** : F01 (format des prix §2), F02 (règles de qualité bloquantes, `data/quality.py`)
 - **Contrats** : `03-data-contracts.md` §2 (lecture), §3 (portefeuille : F04 complète le contrat et crée le modèle
@@ -220,8 +220,8 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
 - [x] Walk-forward sur 8 ans de données synthétiques, `train_years=5`, `test_months=3` : segments contigus sans trou ni
   chevauchement, couvrant la période de test ; `fit` ne reçoit jamais de barre `> until` ni `< train_start` (stratégie
   espionne) ; `step_months ≠ test_months` → erreur ; résultat == runs enchaînés à la main. (R20)
-- [ ] Test de performance en CI sur données synthétiques (21 symboles × 2 520 séances, rééquilibrage quotidien) : < 2 s. (R21)
-- [ ] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI. (R22)
+- [x] Test de performance en CI sur données synthétiques (21 symboles × 2 520 séances, rééquilibrage quotidien) : < 2 s. (R21)
+- [x] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI. (R22)
 
 ## Hors périmètre
 - Commande `th backtest` et stockage des résultats de backtest : F05 (R3), qui crée le registre de stratégies.
