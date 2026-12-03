@@ -344,6 +344,8 @@ dividendes et splits ingérée depuis yfinance) et conséquences (limites de la 
 9. **Ratio de split rapproché de `p/q`** (amendement A6, validé pendant T19) : `fractions.Fraction(r)
    .limit_denominator(100)` si l'écart relatif est `< 1e-4` ; quantités et reliquats en entiers. Événement `split` daté
    de la première séance reprise ; ordre en attente ramené à 0 supprimé.
+10. **Écart-type nul (R19)** (validée pendant T21) : il rend `sharpe` (et `sortino` sans rendement sous `rf`) indéfinis,
+    pas `volatility` : une courbe plate a une volatilité de 0.
 
 ## Questions pour l'humain
 Aucune.
