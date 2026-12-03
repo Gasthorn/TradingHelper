@@ -159,7 +159,7 @@
 
 ## Moteur
 
-- [ ] **T13** Boucle de séances, valorisation, `None` — R6, R7, R5
+- [x] **T13** Boucle de séances, valorisation, `None` — R6, R7, R5
   - Tests : `tests/backtest/test_engine.py` :
     - `::test_first_session_equity_is_capital` ;
     - `::test_equity_curve_has_cash_column` ;
