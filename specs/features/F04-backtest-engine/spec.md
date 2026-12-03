@@ -116,11 +116,13 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
   nouveau portefeuille (F07 R3). La config fournie s'applique aux séances simulées ; elle n'est pas stockée dans l'état.
 - **R14** À la reprise, pour chaque position, le moteur DOIT comparer `last_close` (clôture enregistrée à `as_of`) au
   `close` actuel de `MarketData` à `as_of` (barre manquante → erreur explicite). Avec `r = last_close / close_actuel` :
-  SI `|r − 1| <= 0,01` (révision), ALORS seule la valorisation change ; SINON (split, historique réécrit par F01 R4) la
-  position DOIT devenir `floor(qty × r)`, le reliquat être crédité en cash à `round(reste × close_actuel, 2)` sans frais,
-  `avg_cost` être divisé par `r`, les quantités des `pending_orders` du symbole être multipliées par `r` (arrondi par
-  défaut), et un événement `split` (`value` = `r`) être journalisé. `equity_curve` et `trades` passés ne sont pas
-  réécrits.
+  SI `|r − 1| <= 0,01` (révision), ALORS seule la valorisation change ; SINON (split, historique réécrit par F01 R4),
+  `r` DOIT être remplacé par la fraction `p/q` la plus proche avec `q <= 100` si `|r − p/q| / r < 1e-4` (prix stockés
+  à 4 décimales, amendement A6), puis la position DOIT devenir `floor(qty × r)` (calculé en entiers `(qty × p) // q`
+  quand `r = p/q`), le reliquat être crédité en cash à `round(reste × close_actuel, 2)` sans frais, `avg_cost` être
+  divisé par `r`, les quantités des `pending_orders` du symbole être multipliées par `r` (arrondi par défaut ; un ordre
+  ramené à 0 disparaît), et un événement `split` (`value` = `r`) être journalisé à la première séance reprise.
+  `equity_curve` et `trades` passés ne sont pas réécrits.
 - **R15** `PortfolioState` DOIT se convertir sans perte vers et depuis le modèle pydantic `PortfolioFile` du contrat §3
   (`schemas.py`, `th schemas`), complété par F04 de : `seed`, `positions[].last_close`, `trades[].realized_pnl`,
   `pending_orders`, `events` (`type ∈ {dividend, split, order_cancelled, model_switch}` ; `model_switch` est produit par
@@ -258,6 +260,13 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
 - **A4** `load_market_data` reçoit `calendar` et `last_session` (R2) ; `run` et `walk_forward.run` un `calendar`
   optionnel (défaut `NyseCalendar()`).
 - **A5** Seuil de couverture étendu à `strategies/` (P9, R22).
+
+## Amendements (implémentation, 2026-12-03)
+- **A6** Ratio de split rapproché d'une fraction simple (R14) : avec des prix à 4 décimales, `last_close / close_actuel`
+  n'est pas exact (100,07 $ divisé par 3 → 33,3567 $, `r = 2,999997`) et `floor(qty × r)` perdait une action (7 → 20 au
+  lieu de 21). `r` est remplacé par la fraction `p/q` la plus proche (`q <= 100`) si l'écart relatif est `< 1e-4` ;
+  sinon `r` brut est conservé. Précisions associées : événement `split` daté de la première séance reprise, ordre en
+  attente ramené à 0 supprimé.
 
 ## Questions ouvertes
 - Aucune.

@@ -341,6 +341,9 @@ dividendes et splits ingérée depuis yfinance) et conséquences (limites de la 
    Un poids cible positif inférieur au prix d'une action vaut donc sortie complète.
 8. **Vente dont les frais dépassent le produit** (validée pendant T15) : elle rendrait le cash négatif (R11). Elle est
    annulée et journalisée en `order_cancelled`, comme un ordre sans barre à l'ouverture (R9) ; la position est conservée.
+9. **Ratio de split rapproché de `p/q`** (amendement A6, validé pendant T19) : `fractions.Fraction(r)
+   .limit_denominator(100)` si l'écart relatif est `< 1e-4` ; quantités et reliquats en entiers. Événement `split` daté
+   de la première séance reprise ; ordre en attente ramené à 0 supprimé.
 
 ## Questions pour l'humain
 Aucune.
