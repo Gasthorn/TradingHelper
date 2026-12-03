@@ -29,6 +29,7 @@ Règles :
 uv sync                          # installer
 uv run th --help                 # CLI du pipeline
 uv run pytest                    # tests (aucun appel réseau autorisé)
+uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90  # couverture ≥ 90 % imposée en CI (F04 R22)
 uv run ruff check . && uv run ruff format --check . && uv run mypy --strict src/
 uv run th schemas                # régénérer schemas/ depuis schemas.py
 uv run th ingest                 # télécharger les cours (réseau) ; TH_DATA_DIR=<dossier> pour écrire ailleurs que data/
@@ -45,10 +46,11 @@ uv run python tests/dashboard_fixtures.py # régénérer dashboard/tests/fixture
 
 ## Conventions de code
 - Python 3.12, typage complet, `from __future__ import annotations`, dataclasses/pydantic plutôt que dicts.
-- Fonctions pures dans `features/`, `backtest/metrics.py`, `data/bars.py`, `data/quality.py` (règles de qualité), `export/build.py` (construction des fichiers du dashboard), `orchestration/commit_message.py` (message de commit des workflows), `dashboard/src/lib/` (formats, dates, routes, séries, marqueurs, thème) ; effets de bord (réseau, fichiers) isolés dans `data/source.py` (seul module qui importe yfinance ; pandas aussi autorisé dans `features/builder.py` et `features/labels.py`, F03), `data/storage.py`, `data/ingest.py`, `data/validate.py`, `export/dashboard.py`, `cli.py` ; côté dashboard, `dashboard/src/data/loader.ts` (seul module qui appelle `fetch`).
+- Fonctions pures dans `features/`, `data/market.py`, `backtest/costs.py`, `backtest/metrics.py` (modules purs du moteur F04, numpy seulement, vérifiés par `test_f04_module_is_pure`), `data/bars.py`, `data/quality.py` (règles de qualité), `export/build.py` (construction des fichiers du dashboard), `orchestration/commit_message.py` (message de commit des workflows), `dashboard/src/lib/` (formats, dates, routes, séries, marqueurs, thème) ; effets de bord (réseau, fichiers) isolés dans `data/source.py` (seul module qui importe yfinance ; pandas aussi autorisé dans `features/builder.py` et `features/labels.py`, F03), `data/storage.py`, `data/ingest.py`, `data/validate.py`, `export/dashboard.py`, `cli.py` ; côté dashboard, `dashboard/src/data/loader.ts` (seul module qui appelle `fetch`).
 - Workflows GitHub Actions : logique de décision hors du YAML (commandes `th`, `scripts/ci/commit-and-push.sh`), structure vérifiée par `tests/test_workflows.py` ; actions tierces épinglées par SHA.
 - Jamais d'appel réseau dans les tests : utiliser `FakePriceSource` et les fixtures de `tests/fixtures/`.
-- Toute stochasticité passe par un `numpy.random.Generator` seedé reçu en paramètre.
+- Toute stochasticité passe par un `numpy.random.Generator` seedé reçu en paramètre ; le moteur (`backtest/`) n'en a aucune (R16).
+- Toute stratégie DOIT passer le harnais anti-look-ahead `tests/support/look_ahead.py::assert_no_look_ahead` (P1 ; F05 et F06 l'appliquent à chaque stratégie du registre).
 - Écritures de fichiers de données : toujours atomiques via `storage` (`atomic_write_json` ; prix : `write_prices_if_changed`, sérialisation canonique `dumps_prices`).
 - Dates : `datetime.date` pour les séances, UTC ISO-8601 pour les timestamps.
 - Dashboard : TypeScript strict, types générés depuis `schemas/`, pas de framework lourd.

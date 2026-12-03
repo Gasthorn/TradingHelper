@@ -137,12 +137,20 @@ class UniverseConfig(_Strict):
 
 
 class BacktestConfig(_Strict):
-    """Clés minimales ; leur sémantique est définie par F04 (R3)."""
+    """Paramètres de simulation ; sémantique : F04 R9 (frais, slippage) et R17 (clés ajoutées).
+
+    `min_rebalance` et `risk_free_rate` ont une valeur par défaut : un `backtest.yaml` limité aux
+    clés de F00 reste valide.
+    """
 
     initial_capital: PositiveFloat
     commission_fixed: NonNegativeFloat  # USD par ordre
     commission_pct: NonNegativeFloat  # fraction du notionnel
     slippage_bps: NonNegativeFloat
+    # Écart de poids absolu en dessous duquel un ordre est ignoré (hors entrée / sortie complète).
+    min_rebalance: Annotated[float, Field(ge=0, lt=1, allow_inf_nan=False)] = 0.02
+    # Taux sans risque annuel simple (Sharpe, Sortino, alpha) ; peut être négatif.
+    risk_free_rate: Annotated[float, Field(allow_inf_nan=False)] = 0.0
 
 
 class StrategyEntry(_Strict):

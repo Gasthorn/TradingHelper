@@ -15,12 +15,25 @@ import tempfile
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import JsonValue, ValidationError
 
-from tradinghelper.config import find_repo_root
-from tradinghelper.schemas import PRICE_COLUMNS, Bar, IngestRun, PricesFile, RunReport, ValidateRun
+from tradinghelper.config import UniverseConfig, find_repo_root
+from tradinghelper.data.market import MarketData, MarketDataError
+from tradinghelper.data.quality import check_file
+from tradinghelper.schemas import (
+    PRICE_COLUMNS,
+    Bar,
+    IngestRun,
+    PricesFile,
+    RunReport,
+    ValidateRun,
+    ValidateViolation,
+)
+
+if TYPE_CHECKING:
+    from tradinghelper.data.calendar import NyseCalendar
 
 ENCODING = "utf-8"
 
@@ -197,6 +210,61 @@ def write_prices_if_changed(path: Path, symbol: str, bars: Sequence[Bar], now: d
     )
     atomic_write_text(path, dumps_prices(prices))
     return True
+
+
+# --- Données de marché (F04 R2) ---------------------------------------------------------------
+
+
+def load_market_data(
+    root: Path,
+    universe: UniverseConfig,
+    *,
+    calendar: NyseCalendar,
+    last_session: date,
+    extra_symbols: Sequence[str] = (),
+) -> MarketData:
+    """Charge les prix de l'univers, du benchmark et de `extra_symbols` (positions détenues hors
+    univers, F07) en `MarketData`, en lecture seule.
+
+    Chaque fichier passe les règles bloquantes de F02 (`quality.check_file`, `last_session` = `S`
+    pour `after_last_session`). Toute violation, y compris un fichier illisible ou un benchmark
+    absent, lève `MarketDataError` listant tous les problèmes, sans données partielles. Un fichier
+    absent pour un symbole de l'univers ou de `extra_symbols` est listé dans `missing`.
+    """
+    targets = [t.symbol for t in universe.tickers]
+    wanted = sorted({*targets, universe.benchmark, *extra_symbols})
+    prices: dict[str, list[Bar]] = {}
+    missing: list[str] = []
+    problems: list[ValidateViolation] = []
+    for symbol in wanted:
+        try:
+            data = read_json(prices_path(root, symbol))
+        except FileNotFoundError:
+            if symbol == universe.benchmark:
+                problems.append(
+                    ValidateViolation(
+                        symbol=symbol, date=None, rule="unreadable",
+                        detail="fichier introuvable (benchmark obligatoire)",
+                    )
+                )  # fmt: skip
+            else:
+                missing.append(symbol)
+            continue
+        except PricesFileError as exc:
+            problems.append(
+                ValidateViolation(symbol=symbol, date=None, rule="unreadable", detail=exc.reason)
+            )
+            continue
+        checked = check_file(
+            symbol, data, last_session=last_session, is_session=calendar.is_session
+        )
+        problems += checked.violations
+        prices[symbol] = checked.bars
+    if problems:
+        raise MarketDataError(problems)
+    return MarketData.from_prices(
+        prices, benchmark=universe.benchmark, universe=targets, missing=missing
+    )
 
 
 # --- Rapport de run ----------------------------------------------------------------------------

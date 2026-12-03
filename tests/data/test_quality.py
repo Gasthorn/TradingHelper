@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import math
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,13 +17,15 @@ from tradinghelper.data.quality import (
     RECENT_SESSIONS,
     STALE_SESSIONS,
     RowCheck,
+    check_file,
     check_rows,
     large_moves,
     missing_sessions,
     stale,
     zero_volumes,
 )
-from tradinghelper.schemas import Bar
+from tradinghelper.data.validate import validate_file
+from tradinghelper.schemas import Bar, PricesFile
 
 CAL = NyseCalendar()
 S = date(2026, 11, 24)  # dernière séance clôturée des tests (mardi)
@@ -400,3 +404,84 @@ def test_stale_boundary(last_date: date, sessions_late: int, expected: bool) -> 
 def test_window_constants() -> None:
     assert RECENT_SESSIONS == 10
     assert STALE_SESSIONS == 3
+
+
+# --- `check_file` : règles bloquantes d'un fichier décodé (F04 T6, R2) ---------------------------
+
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+_CANONICAL = _FIXTURES / "prices" / "canonical_AAPL.json"
+_VALIDATE = _FIXTURES / "validate"
+
+
+def _canonical(**changes: Any) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(_CANONICAL.read_text(encoding="utf-8"))
+    data.update(changes)
+    return data
+
+
+def _without(key: str) -> dict[str, Any]:
+    data = _canonical()
+    del data[key]
+    return data
+
+
+# Fichiers décodables (le JSON invalide relève de `unreadable`, détecté avant `check_file`).
+CHECK_FILE_CASES: dict[str, tuple[str, Any]] = {
+    "canonique": ("AAPL", _canonical()),
+    "doublon_et_high_lt_low": (
+        "AAPL",
+        json.loads((_VALIDATE / "duplicate_and_high_lt_low.json").read_text(encoding="utf-8")),
+    ),
+    "saut_60": ("AAPL", json.loads((_VALIDATE / "jump_plus_60.json").read_text(encoding="utf-8"))),
+    "symbole_different": (
+        "MSFT",
+        json.loads((_VALIDATE / "symbol_mismatch" / "MSFT.json").read_text(encoding="utf-8")),
+    ),
+    "cle_manquante": ("AAPL", _without("currency")),
+    "schema_version_2": ("AAPL", _canonical(schema_version=2)),
+    "en_tete_multiple": ("AAPL", _canonical(currency="EUR", source="x")),
+    "pas_un_objet": ("AAPL", [1, 2]),
+    "bars_pas_une_liste": ("AAPL", _canonical(bars={})),
+    "bars_vide": ("AAPL", _canonical(bars=[])),
+    "apres_S": ("AAPL", _canonical(bars=[["2026-11-25", 1.0, 1.0, 1.0, 1.0, 1.0, 1]])),
+}
+
+
+@pytest.mark.parametrize(
+    ("symbol", "data"), list(CHECK_FILE_CASES.values()), ids=list(CHECK_FILE_CASES)
+)
+def test_check_file_matches_validate_file(tmp_path: Path, symbol: str, data: Any) -> None:
+    """`check_file` produit exactement les violations de `validate_file` (F02 inchangé)."""
+    path = tmp_path / f"{symbol}.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    expected = validate_file(
+        symbol,
+        path,
+        session=S,
+        recent_start=CAL.shift(S, -(RECENT_SESSIONS - 1)),
+        calendar=CAL,
+        in_universe=False,
+        all_history=False,
+    )
+
+    checked = check_file(symbol, data, last_session=S, is_session=CAL.is_session)
+
+    assert checked.violations == expected.violations
+
+
+def test_check_file_returns_bars_of_clean_file() -> None:
+    data = _canonical()
+
+    checked = check_file("AAPL", data, last_session=S, is_session=CAL.is_session)
+
+    assert checked.violations == []
+    assert checked.bars == PricesFile.model_validate(data).bars
+
+
+def test_check_file_returns_no_bars_on_violation() -> None:
+    checked = check_file(
+        "MSFT", _canonical(), last_session=S, is_session=CAL.is_session
+    )  # symbole du fichier : AAPL
+
+    assert [v.rule for v in checked.violations] == ["symbol_mismatch"]
+    assert checked.bars == []

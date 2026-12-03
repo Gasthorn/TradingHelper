@@ -122,7 +122,8 @@ class MarketData:                                     # implémente PriceHistory
 class MarketDataView:                                 # implémente PriceHistory ; bornes [since, until]
     until: date
     since: date | None
-    # bar(d) avec d > until, bar_at(i) avec i >= len, i < 0 compris → LookAheadError
+    # bar(d) avec d > until, bar_at(i) avec i >= len → LookAheadError ; i < 0 compte depuis la fin
+    # de la vue (bar_at(-1) = dernière barre <= until), i < -len → IndexError (T5)
     # bar(d) avec d < since → LookAheadError (fenêtre d'entraînement du walk-forward)
 ```
 
@@ -272,7 +273,7 @@ def run(strategy_factory: Callable[[], Strategy], market_data: MarketData, start
 | R1 | `MarketData`, `view`, `PriceHistory` | `tests/data/test_market.py::test_columns_read_only`, `::test_view_shares_memory` (`np.shares_memory`), `::test_view_bounds_inclusive[until\|since]`, `::test_last_date_and_universe_sorted`, `::test_truncated_is_physical_copy` |
 | R2 | `load_market_data`, `quality.check_file` | `tests/data/test_storage.py::test_load_market_data_ok`, `::test_blocking_violation_raises_listing_all`, `::test_missing_universe_file_listed`, `::test_missing_benchmark_raises`, `::test_extra_symbols_loaded` ; `tests/data/test_quality.py::test_check_file_matches_validate_file` ; tests F02 existants inchangés |
 | R3 | `Strategy`, vue passée à `fit` | `tests/backtest/test_look_ahead.py::test_fit_spy_never_sees_beyond_until`, `tests/backtest/test_walk_forward.py::test_fit_view_bounded_both_sides` |
-| R4 | `DecisionContext`, `MarketDataView` | `tests/strategies/test_base.py::test_context_has_exactly_six_attributes`, `::test_context_exposes_no_labels_nor_full_data` (F03 R7) ; `tests/backtest/test_look_ahead.py::test_spy_strategy_raises[by_date\|by_index\|negative_index]`, `::test_harness_passes_on_honest_strategy`, `::test_harness_fails_on_leaky_strategy` (fuite par `ndarray.base`) |
+| R4 | `DecisionContext`, `MarketDataView` | `tests/strategies/test_base.py::test_context_has_exactly_six_attributes`, `::test_context_exposes_no_labels_nor_full_data` (F03 R7) ; `tests/backtest/test_look_ahead.py::test_spy_strategy_raises[by_date\|by_index]`, `::test_harness_passes_on_honest_strategy`, `::test_harness_fails_on_leaky_strategy` (fuite par `ndarray.base`) |
 | R5 | `TargetWeights`, `validate_weights` | `tests/strategies/test_base.py::test_invalid_weights[negative\|nan\|inf\|sum_gt_1\|unknown_symbol]`, `::test_weights_immutable` ; `tests/backtest/test_engine.py::test_none_keeps_positions_despite_drift` |
 | R6 | Boucle, ordre des étapes | `test_engine.py::test_order_decided_t_executed_open_t_plus_1`, `::test_first_session_equity_is_capital`, `::test_last_decision_left_pending`, `::test_start_after_end_raises`, `::test_no_session_raises`, `::test_holidays_not_simulated`, `::test_end_clipped_to_last_date` |
 | R7 | Matrice de clôture de référence | `test_engine.py::test_missing_bar_valued_at_last_close` ; `tests/backtest/test_engine_properties.py::test_invariants_hold_every_session` (hypothesis : poids, trous, prix aléatoires) |
@@ -335,6 +336,18 @@ dividendes et splits ingérée depuis yfinance) et conséquences (limites de la 
    `walk_forward.run` (amendement A4).
 5. **ADR 0002** écrit en première tâche.
 6. **Couverture** : ≥ 90 % sur `backtest/` et `strategies/` (R22, amendement A5).
+7. **« Cible » de R8 = quantité cible** (validée pendant T14) : l'exception à `min_rebalance` s'applique à une entrée
+   (position 0, quantité cible > 0) ou à une sortie complète (quantité cible `floor(w × E / c)` égale à 0, position > 0).
+   Un poids cible positif inférieur au prix d'une action vaut donc sortie complète.
+8. **Vente dont les frais dépassent le produit** (validée pendant T15) : elle rendrait le cash négatif (R11). Elle est
+   annulée et journalisée en `order_cancelled`, comme un ordre sans barre à l'ouverture (R9) ; la position est conservée.
+9. **Ratio de split rapproché de `p/q`** (amendement A6, validé pendant T19) : `fractions.Fraction(r)
+   .limit_denominator(100)` si l'écart relatif est `< 1e-4` ; quantités et reliquats en entiers. Événement `split` daté
+   de la première séance reprise ; ordre en attente ramené à 0 supprimé.
+10. **Écart-type nul (R19)** (validée pendant T21) : il rend `sharpe` (et `sortino` sans rendement sous `rf`) indéfinis,
+    pas `volatility` : une courbe plate a une volatilité de 0.
+11. **« Première date des données » du walk-forward (R20)** (validée pendant T25) : plus ancienne barre chargée, tous
+    symboles confondus (benchmark compris).
 
 ## Questions pour l'humain
 Aucune.

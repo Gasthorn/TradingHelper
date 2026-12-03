@@ -67,15 +67,16 @@ TradingHelper/
 │   ├── cli.py
 │   ├── config.py
 │   ├── schemas.py               # Modèles pydantic (source de vérité des contrats)
-│   ├── data/        ingest.py, source.py, bars.py, storage.py, validate.py, quality.py, calendar.py, market.py
+│   ├── data/        ingest.py, source.py, bars.py, storage.py, validate.py, quality.py, calendar.py, market.py (pur)
 │   ├── features/    indicators.py, builder.py, labels.py
 │   ├── strategies/  base.py, buy_hold.py, random_trader.py, sma_cross.py, ml_classifier.py
-│   ├── backtest/    engine.py, costs.py, metrics.py, walk_forward.py
+│   ├── backtest/    engine.py, state.py, costs.py (pur), metrics.py (pur), walk_forward.py
 │   ├── portfolio/   paper.py
 │   ├── models/      train.py, registry.py, evaluate.py
 │   ├── export/      build.py (pur), dashboard.py
 │   └── orchestration/ commit_message.py (pur, message de commit des workflows)
 ├── tests/                       # miroir de src/ + fixtures/ (données figées)
+│   └── support/look_ahead.py    # harnais anti-look-ahead réutilisable (F04, appliqué par F05/F06)
 ├── research/                    # Notebooks d'exploration (non importés)
 ├── dashboard/                   # App Vite + Preact (F09)
 │   ├── src/
@@ -115,6 +116,9 @@ class Strategy(Protocol):
   + raisons facultatives par symbole (champ `reason` des trades).
 - Le moteur (`backtest.engine`) convertit les poids cibles en ordres, applique frais/slippage, exécute à l'open `t+1` ;
   prix ajustés des splits, dividendes versés en cash (F04).
+- Modules purs du moteur : `data/market.py`, `backtest/costs.py`, `backtest/metrics.py` (F04, numpy seulement,
+  sans E/S ni aléa). Toute stratégie passe le harnais `tests/support/look_ahead.py::assert_no_look_ahead`, qui
+  compare ses décisions sur les données complètes et sur `MarketData.truncated(t)` (copie physiquement tronquée).
 - Les **signaux** affichés (BUY/HOLD/SELL + confiance) sont dérivés de la différence entre poids actuels et poids cibles
   et, pour les modèles ML, de la probabilité prédite.
 

@@ -6,10 +6,15 @@ import json
 import os
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pytest
 
+from synthetic import sample_universe, write_synthetic_prices
 from tradinghelper.data import storage
+from tradinghelper.data.calendar import NyseCalendar
+from tradinghelper.data.market import MarketData, MarketDataError
 from tradinghelper.data.storage import (
     PricesFileError,
     RunReportError,
@@ -18,6 +23,8 @@ from tradinghelper.data.storage import (
     atomic_write_text,
     data_dir,
     dumps_prices,
+    load_market_data,
+    prices_dir,
     prices_path,
     read_prices,
     read_run_reports,
@@ -690,3 +697,124 @@ def test_read_run_reports_ignores_non_dated_files(tmp_path: Path) -> None:
     (runs / "latest.json").write_text("{", encoding="utf-8")
 
     assert [report.session_date for report in read_run_reports(runs)] == [SESSION]
+
+
+# --- Chargement des données de marché (F04 T7, R2) -----------------------------------------------
+
+_CAL = NyseCalendar()
+_S = date(2026, 11, 24)
+_DAYS = _CAL.sessions(date(2026, 11, 2), _S)
+
+
+def _write_market(root: Path, symbols: list[str]) -> dict[str, Path]:
+    return write_synthetic_prices(prices_dir(root), symbols, _DAYS, np.random.default_rng(7))
+
+
+def _load(root: Path, extra: tuple[str, ...] = ()) -> MarketData:
+    return load_market_data(
+        root, sample_universe(), calendar=_CAL, last_session=_S, extra_symbols=extra
+    )
+
+
+def _corrupt(path: Path, row: int, values: list[Any]) -> None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["bars"][row] = values
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_load_market_data_ok(tmp_path: Path) -> None:
+    paths = _write_market(tmp_path, ["AAPL", "MSFT", "NVDA", "SPY"])
+
+    market = _load(tmp_path)
+
+    assert market.benchmark == "SPY"
+    assert market.universe == ("AAPL", "MSFT", "NVDA")
+    assert market.symbols == ("AAPL", "MSFT", "NVDA", "SPY")
+    assert market.missing == ()
+    for symbol, path in paths.items():
+        expected = read_prices(path)
+        assert expected is not None
+        assert [market.bar_at(symbol, i) for i in range(len(_DAYS))] == expected.bars
+
+
+def test_blocking_violation_raises_listing_all(tmp_path: Path) -> None:
+    paths = _write_market(tmp_path, ["AAPL", "MSFT", "NVDA", "SPY"])
+    _corrupt(paths["AAPL"], 3, ["2026-11-05", 10.0, 9.0, 9.5, 9.8, 9.8, 100])  # high < max
+    paths["NVDA"].write_text("{ pas du json", encoding="utf-8")
+
+    with pytest.raises(MarketDataError) as excinfo:
+        _load(tmp_path)
+
+    assert [(p.symbol, p.date, p.rule) for p in excinfo.value.problems] == [
+        ("AAPL", date(2026, 11, 5), "ohlc_inconsistent"),
+        ("NVDA", None, "unreadable"),
+    ]
+
+
+def test_after_last_session_uses_given_s(tmp_path: Path) -> None:
+    _write_market(tmp_path, ["AAPL", "MSFT", "NVDA", "SPY"])
+
+    with pytest.raises(MarketDataError) as excinfo:
+        load_market_data(
+            tmp_path, sample_universe(), calendar=_CAL, last_session=_CAL.shift(_S, -1)
+        )
+
+    rules = {(p.symbol, p.rule) for p in excinfo.value.problems}
+    assert rules == {(s, "after_last_session") for s in ("AAPL", "MSFT", "NVDA", "SPY")}
+
+
+def test_missing_universe_file_listed(tmp_path: Path) -> None:
+    _write_market(tmp_path, ["AAPL", "NVDA", "SPY"])
+
+    market = _load(tmp_path)
+
+    assert market.missing == ("MSFT",)
+    assert market.universe == ("AAPL", "NVDA")
+    assert "MSFT" in market.tradable
+
+
+def test_missing_benchmark_raises(tmp_path: Path) -> None:
+    _write_market(tmp_path, ["AAPL", "MSFT", "NVDA"])
+
+    with pytest.raises(MarketDataError) as excinfo:
+        _load(tmp_path)
+
+    (problem,) = excinfo.value.problems
+    assert (problem.symbol, problem.rule) == ("SPY", "unreadable")
+    assert "benchmark" in problem.detail
+
+
+def test_missing_prices_dir_raises_for_benchmark(tmp_path: Path) -> None:
+    with pytest.raises(MarketDataError):
+        _load(tmp_path)
+
+
+def test_extra_symbols_loaded_and_not_tradable(tmp_path: Path) -> None:
+    _write_market(tmp_path, ["AAPL", "MSFT", "NVDA", "SPY", "OLD"])
+
+    market = _load(tmp_path, extra=("OLD", "AAPL"))
+
+    assert market.symbols == ("AAPL", "MSFT", "NVDA", "OLD", "SPY")
+    assert market.universe == ("AAPL", "MSFT", "NVDA")
+    assert "OLD" not in market.tradable
+
+
+def test_missing_extra_symbol_listed(tmp_path: Path) -> None:
+    _write_market(tmp_path, ["AAPL", "MSFT", "NVDA", "SPY"])
+
+    market = _load(tmp_path, extra=("OLD",))
+
+    assert market.missing == ("OLD",)
+    assert "OLD" not in market.symbols
+
+
+def test_load_market_data_is_read_only(tmp_path: Path) -> None:
+    paths = _write_market(tmp_path, ["AAPL", "MSFT", "NVDA", "SPY"])
+    before = {symbol: path.read_bytes() for symbol, path in paths.items()}
+
+    _load(tmp_path)
+
+    assert {symbol: path.read_bytes() for symbol, path in paths.items()} == before
+    assert sorted(p.name for p in prices_dir(tmp_path).iterdir()) == sorted(
+        f"{s}.json" for s in paths
+    )

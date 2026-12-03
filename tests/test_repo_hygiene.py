@@ -149,15 +149,16 @@ def _declared(requirements: list[str]) -> set[str]:
 
 def test_direct_dependencies_declared() -> None:
     """F08 (plan) : numpy importé par `features/` est une dépendance directe, pas seulement
-    transitive ; hypothesis et jsonschema ne servent qu'aux tests (groupe `dev`)."""
+    transitive ; hypothesis, jsonschema et pytest-cov (F04 R22) ne servent qu'aux tests (groupe
+    `dev`)."""
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
     runtime = _declared(pyproject["project"]["dependencies"])
     dev = _declared(pyproject["dependency-groups"]["dev"])
 
     assert "numpy" in runtime
-    assert {"hypothesis", "jsonschema"} <= dev
-    assert not {"hypothesis", "jsonschema"} & runtime
+    assert {"hypothesis", "jsonschema", "pytest-cov"} <= dev
+    assert not {"hypothesis", "jsonschema", "pytest-cov"} & runtime
 
 
 @pytest.mark.parametrize(("package", "allowed"), sorted(PROVIDER_MODULES.items()))
@@ -223,6 +224,120 @@ def test_indicators_module_is_pure() -> None:
 
     assert roots <= INDICATORS_ALLOWED_IMPORTS, roots - INDICATORS_ALLOWED_IMPORTS
     assert opens == []
+
+
+def _module_imports_and_opens(path: Path) -> tuple[set[str], list[int]]:
+    """Modules importés (racine, sauf `tradinghelper.*` gardé en entier) et appels à `open`."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            modules.add("." if node.level else node.module or "")
+    roots = {m if m.startswith("tradinghelper") else m.split(".")[0] for m in modules}
+    opens = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "open"
+    ]
+    return roots, opens
+
+
+#: F04 (plan) : modules purs du moteur — ni E/S, ni pandas, ni calendrier, ni aléa.
+PURE_F04_MODULES: dict[str, frozenset[str]] = {
+    "data/market.py": frozenset(
+        {"__future__", "typing", "collections", "dataclasses", "datetime", "types", "numpy",
+         "tradinghelper.schemas"}
+    ),
+    "backtest/costs.py": frozenset(
+        {"__future__", "typing", "collections", "math", "tradinghelper.config",
+         "tradinghelper.schemas"}
+    ),
+    "backtest/metrics.py": frozenset(
+        {"__future__", "typing", "collections", "datetime", "math", "numpy", "pydantic",
+         "tradinghelper.backtest.state"}
+    ),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("module", list(PURE_F04_MODULES))
+def test_f04_module_is_pure(module: str) -> None:
+    path = REPO_ROOT / "src" / "tradinghelper" / module
+    roots, opens = _module_imports_and_opens(path)
+
+    allowed = PURE_F04_MODULES[module]
+    assert roots <= allowed, roots - allowed
+    assert opens == []
+
+
+#: F04 T27 (R16, R22) : modules purs du moteur et harnais anti-look-ahead documentés.
+F04_PURE_MODULES_DOC = ("data/market.py", "backtest/costs.py", "backtest/metrics.py")
+LOOK_AHEAD_HARNESS = "tests/support/look_ahead.py"
+
+
+@pytest.mark.parametrize("doc", ["CLAUDE.md", "specs/02-architecture.md"])
+def test_docs_list_backtest_modules(doc: str) -> None:
+    """Une même ligne cite les trois modules purs de F04 comme purs ; le harnais est cité."""
+    text = (REPO_ROOT / doc).read_text(encoding="utf-8")
+    pure_lines = [
+        line
+        for line in text.splitlines()
+        if "pur" in line.lower() and all(module in line for module in F04_PURE_MODULES_DOC)
+    ]
+
+    assert pure_lines, f"{doc} : aucune ligne ne cite {F04_PURE_MODULES_DOC} comme purs"
+    assert LOOK_AHEAD_HARNESS in text
+    assert (REPO_ROOT / LOOK_AHEAD_HARNESS).is_file()
+
+
+def _random_uses(source: str) -> list[int]:
+    """Lignes qui importent `random` / `numpy.random` ou accèdent à `np.random` / `numpy.random`."""
+    lines: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            names = [module, *(f"{module}.{alias.name}" for alias in node.names)]
+        elif (
+            isinstance(node, ast.Attribute)
+            and node.attr == "random"
+            and isinstance(node.value, ast.Name)
+            and node.value.id in {"np", "numpy"}
+        ):
+            names = ["numpy.random"]
+        else:
+            continue
+        if any(n == "random" or n.startswith(("random.", "numpy.random")) for n in names):
+            lines.append(node.lineno)
+    return lines
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import random",
+        "from random import choice",
+        "import numpy.random",
+        "from numpy import random",
+        "from numpy.random import default_rng",
+        "import numpy as np; np.random.default_rng(0)",
+    ],
+)
+def test_random_uses_detects(source: str) -> None:
+    assert _random_uses(source)
+
+
+def test_backtest_never_imports_random() -> None:
+    """F04 R16 (P4) : le moteur n'a aucune stochasticité (l'aléa reste dans les stratégies)."""
+    offenders = [
+        f"{path.name}:{line}"
+        for path in sorted((REPO_ROOT / "src" / "tradinghelper" / "backtest").glob("*.py"))
+        for line in _random_uses(path.read_text(encoding="utf-8"))
+    ]
+
+    assert offenders == []
 
 
 #: F08 (plan) : `export/build.py` construit les fichiers en mémoire, sans aucune E/S.
@@ -492,6 +607,12 @@ def test_ci_uses_no_secrets() -> None:
     assert "secrets." not in CI_WORKFLOW.read_text(encoding="utf-8")
 
 
+# F04 R22 (P9) : couverture d'au moins 90 % de backtest/ et strategies/, imposée en CI.
+COVERAGE_COMMAND = (
+    "uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90"
+)
+
+
 def test_ci_python_job_runs_quality_gates() -> None:
     commands = _run_commands("python")
 
@@ -501,7 +622,7 @@ def test_ci_python_job_runs_quality_gates() -> None:
         "uv run ruff check .",
         "uv run ruff format --check .",
         "uv run mypy --strict src/",
-        "uv run pytest",
+        COVERAGE_COMMAND,
     ):
         assert command in commands, command
 

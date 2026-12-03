@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -259,6 +260,57 @@ def test_invalid_backtest(
 
     assert excinfo.value.file == config_dir / "backtest.yaml"
     assert excinfo.value.field == expected_field
+
+
+# --- BacktestConfig : clés ajoutées par F04 (R17) ------------------------------------------------
+
+
+def test_backtest_new_keys_defaults(write_config: WriteConfig) -> None:
+    config_dir = write_config(backtest=_backtest())  # clés F00 seulement
+
+    config = load_config(config_dir, today=TODAY)
+
+    assert config.backtest.min_rebalance == 0.02
+    assert config.backtest.risk_free_rate == 0.0
+
+
+def test_backtest_new_keys_explicit(write_config: WriteConfig) -> None:
+    config_dir = write_config(backtest=_backtest(min_rebalance=0.0, risk_free_rate=-0.005))
+
+    config = load_config(config_dir, today=TODAY)
+
+    assert config.backtest.min_rebalance == 0.0
+    assert config.backtest.risk_free_rate == -0.005
+
+
+@pytest.mark.parametrize("value", [1.0, 1.5, -0.1, math.nan], ids=["1.0", "1.5", "-0.1", "nan"])
+def test_min_rebalance_bounds(write_config: WriteConfig, value: float) -> None:
+    config_dir = write_config(backtest=_backtest(min_rebalance=value))
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(config_dir, today=TODAY)
+
+    assert excinfo.value.field == "min_rebalance"
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf], ids=["nan", "inf", "-inf"])
+def test_risk_free_rate_finite(write_config: WriteConfig, value: float) -> None:
+    config_dir = write_config(backtest=_backtest(risk_free_rate=value))
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(config_dir, today=TODAY)
+
+    assert excinfo.value.field == "risk_free_rate"
+
+
+def test_repo_backtest_yaml_loads() -> None:
+    config = load_config(REPO_ROOT / "config", today=TODAY)
+    raw = _read_yaml(REPO_ROOT / "config" / "backtest.yaml")
+
+    # Les clés F04 sont explicites dans le fichier du dépôt (documentation par l'exemple).
+    assert {"min_rebalance", "risk_free_rate"} <= raw.keys()
+    assert config.backtest.min_rebalance == 0.02
+    assert config.backtest.risk_free_rate == 0.0
 
 
 # --- StrategiesConfig (R8) ----------------------------------------------------------------------

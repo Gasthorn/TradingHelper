@@ -10,7 +10,7 @@
 
 ## Décision et configuration
 
-- [ ] **T1** ADR 0002 : actions sur titres dans le moteur — R12, R14
+- [x] **T1** ADR 0002 : actions sur titres dans le moteur — R12, R14
   - Tests : aucun (document).
   - Fichiers : `specs/adr/0002-actions-sur-titres-moteur.md` (template `specs/_templates/adr.md`).
   - Fini quand : l'ADR est au statut « Acceptée » et contient :
@@ -19,7 +19,7 @@
     - la décision : dividendes dérivés de `adj_close / close`, splits détectés par `last_close` avec le seuil de 1 % ;
     - les conséquences : bruit d'arrondi des cours faibles, split inférieur à 1 % confondu avec une révision.
 
-- [ ] **T2** [P] Clés `min_rebalance` et `risk_free_rate` — R17
+- [x] **T2** [P] Clés `min_rebalance` et `risk_free_rate` — R17
   - Tests : `tests/test_config.py::test_backtest_new_keys_defaults` (clés absentes → 0.02 et 0.0),
     `::test_min_rebalance_bounds[1.0|-0.1]` (refusés), `::test_risk_free_rate_finite[nan|inf]` (refusés),
     `::test_repo_backtest_yaml_loads` (fichier du dépôt avec les nouvelles clés).
@@ -27,7 +27,7 @@
     `config/backtest.yaml` (clés commentées).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T3** Contrat `PortfolioFile` (§3) et schémas générés — R15
+- [x] **T3** Contrat `PortfolioFile` (§3) et schémas générés — R15
   - Tests : `tests/test_schemas.py` :
     - `::test_portfolio_contract_example_valid` (exemple du §3) ;
     - `::test_portfolio_rules[...]`, paramétré sur :
@@ -50,7 +50,7 @@
 
 ## Données de marché
 
-- [ ] **T4** `MarketData` : construction et colonnes — R1
+- [x] **T4** `MarketData` : construction et colonnes — R1
   - Tests : `tests/data/test_market.py` :
     - `::test_from_prices_columns_and_dates` ;
     - `::test_columns_read_only` (`ValueError` à l'écriture) ;
@@ -62,15 +62,17 @@
   - Fichiers : `src/tradinghelper/data/market.py` (`Column`, `PriceHistory`, `MarketData.from_prices`, accesseurs,
     `LookAheadError`, `MarketDataError`), `tests/market_fixtures.py` (constructeurs synthétiques : prix plats, trous,
     dividende, split, en s'appuyant sur `tests/synthetic.py`).
-  - Fini quand : tests verts ; `test_repo_hygiene.py::test_market_module_is_pure` est vert (aucun import de `pathlib`,
+  - Fini quand : tests verts ; `test_repo_hygiene.py::test_f04_module_is_pure[data/market.py]` est vert (aucun import de `pathlib`,
     `os`, `storage`, `pandas` ; pas d'`open`).
 
-- [ ] **T5** `MarketDataView` et `truncated` — R1, R4
+- [x] **T5** `MarketDataView` et `truncated` — R1, R4
   - Tests : `tests/data/test_market.py` :
     - `::test_view_bounds_inclusive[until|since]` ;
     - `::test_view_shares_memory` (`np.shares_memory`) ;
     - `::test_view_is_price_history` (protocole) ;
-    - `::test_view_lookahead[bar_after_until|bar_at_len|bar_at_negative|bar_before_since]` (`LookAheadError`) ;
+    - `::test_view_lookahead[bar_after_until|bar_at_len|bar_at_far|bar_before_since]` (`LookAheadError`) ;
+    - `::test_view_negative_index_stays_in_view` (index négatif compté depuis la fin de la vue, jamais au-delà
+      de `until` ; trop négatif → `IndexError`) ;
     - `::test_view_columns_end_at_until` ;
     - `::test_view_until_not_a_session` ;
     - `::test_truncated_is_physical_copy` (`not np.shares_memory`, `.base` ne contient aucune barre future) ;
@@ -78,7 +80,7 @@
   - Fichiers : `src/tradinghelper/data/market.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T6** Extraire `quality.check_file` — R2
+- [x] **T6** Extraire `quality.check_file` — R2
   - Tests : `tests/data/test_quality.py::test_check_file_matches_validate_file[...]` (mêmes violations que
     `validate_file` sur chaque fixture de `tests/fixtures/validate/` et sur un fichier conforme) ; **tous les tests F02
     existants inchangés**.
@@ -87,7 +89,7 @@
   - Fini quand : la suite complète `tests/data/` et `tests/test_cli_validate.py` est verte sans modification des tests
     F02 ; `test_quality_module_is_pure` vert ; qualité verte.
 
-- [ ] **T7** `storage.load_market_data` — R2
+- [x] **T7** `storage.load_market_data` — R2
   - Tests : `tests/data/test_storage.py` :
     - `::test_load_market_data_ok` (univers + benchmark, données égales aux fichiers) ;
     - `::test_blocking_violation_raises_listing_all` (deux fichiers fautifs → deux entrées, aucune donnée renvoyée) ;
@@ -101,7 +103,7 @@
 
 ## Stratégie
 
-- [ ] **T8** [P] `TargetWeights` et `validate_weights` — R5
+- [x] **T8** [P] `TargetWeights` et `validate_weights` — R5
   - Tests : `tests/strategies/test_base.py` :
     - `::test_invalid_weights[negative|nan|inf|sum_gt_1|unknown_symbol]` (`InvalidTargetWeights`) ;
     - `::test_sum_equal_one_plus_tolerance_accepted` (`1 + 1e-10`) ;
@@ -110,7 +112,7 @@
   - Fichiers : `src/tradinghelper/strategies/__init__.py`, `src/tradinghelper/strategies/base.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T9** `DecisionContext` et protocole `Strategy` — R3, R4
+- [x] **T9** `DecisionContext` et protocole `Strategy` — R3, R4
   - Tests : `tests/strategies/test_base.py` :
     - `::test_context_has_exactly_six_attributes` (`dataclasses.fields`, `__slots__`, pas de `__dict__`) ;
     - `::test_context_exposes_no_labels_nor_full_data` (aucun attribut de type `MarketData` ni nommé `label*` /
@@ -122,7 +124,7 @@
 
 ## Briques du moteur
 
-- [ ] **T10** `costs.py` : prix d'exécution, frais, réduction des achats — R9
+- [x] **T10** `costs.py` : prix d'exécution, frais, réduction des achats — R9
   - Tests : `tests/backtest/test_costs.py` :
     - `::test_execution_price_slippage[buy|sell]` (arrondi à 4 décimales) ;
     - `::test_fees_rounding` (commission fixe + proportionnelle, au centime) ;
@@ -131,9 +133,9 @@
     - `::test_fit_buys_zero_qty_dropped` ;
     - `::test_fit_buys_never_negative_cash` (hypothesis).
   - Fichiers : `src/tradinghelper/backtest/__init__.py`, `src/tradinghelper/backtest/costs.py`.
-  - Fini quand : tests verts ; `test_repo_hygiene.py::test_costs_module_is_pure` vert ; qualité verte.
+  - Fini quand : tests verts ; `test_repo_hygiene.py::test_f04_module_is_pure[backtest/costs.py]` vert ; qualité verte.
 
-- [ ] **T11** Seuil de couverture en CI — R22
+- [x] **T11** Seuil de couverture en CI — R22
   - Tests : `tests/test_repo_hygiene.py::test_ci_python_job_runs_quality_gates` (attend
     `uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90`),
     `::test_direct_dependencies_declared` (existant, `pytest-cov` dans `dev`).
@@ -144,7 +146,7 @@
     - la commande de couverture sort en 0 en local (backtest/ et strategies/ ≥ 90 % à ce stade) ;
     - qualité verte.
 
-- [ ] **T12** `PortfolioState` et conversion vers `PortfolioFile` — R15, R16, R13
+- [x] **T12** `PortfolioState` et conversion vers `PortfolioFile` — R15, R16, R13
   - Tests : `tests/backtest/test_state.py` :
     - `::test_initial_state` (`as_of` à `None`, cash = capital, `seed` recopié, courbes vides) ;
     - `::test_roundtrip_exact` (hypothesis : `from_file(to_file(s)) == s`, y compris via `model_dump_json` puis
@@ -157,7 +159,7 @@
 
 ## Moteur
 
-- [ ] **T13** Boucle de séances, valorisation, `None` — R6, R7, R5
+- [x] **T13** Boucle de séances, valorisation, `None` — R6, R7, R5
   - Tests : `tests/backtest/test_engine.py` :
     - `::test_first_session_equity_is_capital` ;
     - `::test_equity_curve_has_cash_column` ;
@@ -173,7 +175,7 @@
     référence).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T14** Décision → ordres en attente — R8, R5
+- [x] **T14** Décision → ordres en attente — R8, R5
   - Tests : `tests/backtest/test_engine.py` :
     - `::test_target_qty_floor_on_close_t` ;
     - `::test_last_decision_left_pending` ;
@@ -187,7 +189,7 @@
   - Fichiers : `src/tradinghelper/backtest/engine.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T15** Exécution à l'ouverture, `avg_cost`, `realized_pnl` — R9, R10, R11
+- [x] **T15** Exécution à l'ouverture, `avg_cost`, `realized_pnl` — R9, R10, R11
   - Tests : `tests/backtest/test_engine.py` :
     - `::test_order_decided_t_executed_open_t_plus_1` (prix `round(open × (1 ± s), 4)`, frais R9) ;
     - `::test_sells_before_buys` (la vente finance l'achat) ;
@@ -200,7 +202,7 @@
   - Fichiers : `src/tradinghelper/backtest/engine.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T16** Dividendes — R12
+- [x] **T16** Dividendes — R12
   - Tests : `tests/backtest/test_engine.py` :
     - `::test_dividend_credited_on_ex_date` (montant calculé à la main, événement `dividend`, crédité avant
       l'exécution) ;
@@ -211,7 +213,7 @@
   - Fichiers : `src/tradinghelper/backtest/engine.py` (matrice des dividendes, `DIVIDEND_MIN_RATIO`).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T17** Invariants et déterminisme — R7, R11, R16
+- [x] **T17** Invariants et déterminisme — R7, R11, R16
   - Tests : `tests/backtest/test_engine_properties.py` :
     - `::test_invariants_hold_every_session` (hypothesis : poids aléatoires seedés, trous, prix, frais ; à chaque séance
       `cash + Σ qty × c == E` à 1e-6, `cash == equity_curve[-1][2]`, `cash >= 0`, `qty` entiers `>= 0`) ;
@@ -223,7 +225,7 @@
   - Fichiers : tests seulement (correctifs éventuels dans `engine.py`).
   - Fini quand : tests verts sur au moins 200 exemples hypothesis ; qualité verte.
 
-- [ ] **T18** Reprise incrémentale — R13, R15
+- [x] **T18** Reprise incrémentale — R13, R15
   - Tests : `tests/backtest/test_resume.py` :
     - `::test_resume_equals_single_run[cut_points]` (au moins 5 coupures, dont une avec `pending_orders` non vides et
       une juste avant un dividende ; état passé par `to_file` puis JSON, puis `from_file`) ;
@@ -235,7 +237,7 @@
   - Fichiers : `src/tradinghelper/backtest/engine.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T19** Splits et révisions à la reprise — R14
+- [x] **T19** Splits et révisions à la reprise — R14
   - Tests : `tests/backtest/test_resume.py` :
     - `::test_split_4_for_1` (`qty × 4`, `avg_cost / 4`, événement `split`, equity inchangée à 1e-6) ;
     - `::test_reverse_split_cash_in_lieu` (1:3, reliquat crédité sans frais) ;
@@ -247,9 +249,9 @@
     (réécriture d'historique simulant F01 R4).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T20** Harnais anti-look-ahead — R3, R4
+- [x] **T20** Harnais anti-look-ahead — R3, R4
   - Tests : `tests/backtest/test_look_ahead.py` :
-    - `::test_spy_strategy_raises[by_date|by_index|negative_index]` ;
+    - `::test_spy_strategy_raises[by_date|by_index]` ;
     - `::test_fit_spy_never_sees_beyond_until` ;
     - `::test_harness_passes_on_honest_strategy` ;
     - `::test_harness_fails_on_leaky_strategy` (fuite par `ndarray.base` → `AssertionError` du harnais).
@@ -259,16 +261,16 @@
 
 ## Métriques
 
-- [ ] **T21** [P] Rendements, volatilité, Sharpe, Sortino, CAGR — R18, R19
+- [x] **T21** [P] Rendements, volatilité, Sharpe, Sortino, CAGR — R18, R19
   - Tests : `tests/backtest/test_metrics.py` :
     - `::test_reference_fixture[total_return|cagr|volatility|sharpe|sortino]` (valeurs exactes en `fractions`, 1e-9,
       avec `rf ≠ 0`) ;
     - `::test_degenerate[single_point|flat]` → `None`.
   - Fichiers : `src/tradinghelper/backtest/metrics.py` (`Metrics`, `compute`), `tests/fixtures/metrics/` si
     nécessaire.
-  - Fini quand : tests verts ; `test_repo_hygiene.py::test_metrics_module_is_pure` vert ; qualité verte.
+  - Fini quand : tests verts ; `test_repo_hygiene.py::test_f04_module_is_pure[backtest/metrics.py]` vert ; qualité verte.
 
-- [ ] **T22** Drawdown, Calmar, hit rate, turnover, exposition — R18, R19
+- [x] **T22** Drawdown, Calmar, hit rate, turnover, exposition — R18, R19
   - Tests : `tests/backtest/test_metrics.py` :
     - `::test_reference_fixture[max_drawdown|max_drawdown_duration|calmar|hit_rate|turnover|exposure]` ;
     - `::test_drawdown_duration_until_recovery_or_end` ;
@@ -276,7 +278,7 @@
   - Fichiers : `src/tradinghelper/backtest/metrics.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T23** Bêta, alpha, excès vs Buy & Hold, jamais `NaN` — R18, R19
+- [x] **T23** Bêta, alpha, excès vs Buy & Hold, jamais `NaN` — R18, R19
   - Tests : `tests/backtest/test_metrics.py` :
     - `::test_reference_fixture[beta|alpha|excess_vs_buy_hold]` ;
     - `::test_beta_alpha_on_common_dates` (benchmark avec dates manquantes) ;
@@ -287,7 +289,7 @@
 
 ## Walk-forward
 
-- [ ] **T24** Arithmétique de dates et découpage en segments — R20
+- [x] **T24** Arithmétique de dates et découpage en segments — R20
   - Tests : `tests/backtest/test_walk_forward.py` :
     - `::test_add_months_end_of_month` (31/01 + 1 mois, 29/02 + 12 mois) ;
     - `::test_segments_contiguous_cover_period` (8 ans, `train_years=5`, `test_months=3`) ;
@@ -298,7 +300,7 @@
     découpage).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T25** `walk_forward.run` : ré-entraînement et run continu — R20, R3
+- [x] **T25** `walk_forward.run` : ré-entraînement et run continu — R20, R3
   - Tests : `tests/backtest/test_walk_forward.py` :
     - `::test_fit_view_bounded_both_sides` (stratégie espionne : jamais de barre `> until` ni `< train_start`) ;
     - `::test_new_strategy_per_segment` ;
@@ -309,14 +311,14 @@
 
 ## Performance et documentation
 
-- [ ] **T26** Budget de performance — R21
+- [x] **T26** Budget de performance — R21
   - Tests : `tests/backtest/test_performance.py::test_run_21_symbols_2520_sessions_under_2s` (données synthétiques
     seedées, stratégie à poids aléatoires seedés qui rééquilibre chaque séance ; mesure de `run` seul).
   - Fichiers : test ; optimisation éventuelle de `engine.py` (profilage avec `cProfile`, pas de nouvelle dépendance).
   - Fini quand : le test est vert en local, avec une durée mesurée inférieure à 1 s visée (affichée dans le message
     d'assertion), et vert en CI.
 
-- [ ] **T27** Documentation et hygiène — R16, R22
+- [x] **T27** Documentation et hygiène — R16, R22
   - Tests : `tests/test_repo_hygiene.py::test_docs_list_backtest_modules` (`CLAUDE.md` et `02-architecture.md` citent
     `data/market.py`, `backtest/costs.py`, `backtest/metrics.py` parmi les modules purs et le harnais
     `tests/support/look_ahead.py`).

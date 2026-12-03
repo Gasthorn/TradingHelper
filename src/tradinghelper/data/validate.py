@@ -11,13 +11,12 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from pydantic import JsonValue, ValidationError
-
 from tradinghelper.config import UniverseConfig, universe_targets
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.quality import (
     RECENT_SESSIONS,
     STALE_SESSIONS,
+    check_file,
     check_rows,
     large_moves,
     missing_sessions,
@@ -28,7 +27,6 @@ from tradinghelper.data.storage import PricesFileError, price_files, prices_dir,
 from tradinghelper.schemas import (
     Bar,
     BlockingRule,
-    PricesFile,
     ValidateArgs,
     ValidateRun,
     ValidateViolation,
@@ -42,34 +40,6 @@ class FileResult:
 
     violations: list[ValidateViolation] = field(default_factory=list)
     warnings: list[ValidateWarning] = field(default_factory=list)
-
-
-def _errors(exc: ValidationError) -> list[str]:
-    """Messages `champ: raison` d'une erreur pydantic, un par erreur."""
-    messages: list[str] = []
-    for error in exc.errors(include_url=False):
-        location = ".".join(str(part) for part in error["loc"]) or "fichier"
-        messages.append(f"{location}: {str(error['msg']).removeprefix('Value error, ')}")
-    return messages
-
-
-def _check_header(data: JsonValue) -> list[str]:
-    """Erreurs de l'en-tête (tout sauf le contenu de `bars`) au regard de `PricesFile`.
-
-    L'en-tête est validé avec `bars` vide : le contrat reste la seule définition des clés.
-    """
-    if not isinstance(data, dict):
-        return [f"fichier : objet JSON attendu, reçu {type(data).__name__}"]
-    header = dict(data)
-    if "bars" in header:
-        if not isinstance(header["bars"], list):
-            return [f"bars : liste attendue, reçu {type(header['bars']).__name__}"]
-        header["bars"] = []
-    try:
-        PricesFile.model_validate(header)
-    except ValidationError as exc:
-        return _errors(exc)
-    return []
 
 
 def _warnings(
@@ -127,29 +97,11 @@ def validate_file(
         report("unreadable", reason)
         return FileResult(violations=violations)
 
-    for message in _check_header(data):
-        report("schema", message)
-    if not isinstance(data, dict):
-        return FileResult(violations=violations)
-
-    declared = data.get("symbol")
-    if isinstance(declared, str) and declared != symbol:
-        report("symbol_mismatch", f"symbole {declared!r} dans le fichier {path.name!r}")
-
-    rows = data.get("bars")
-    bars: list[Bar] = []
-    if isinstance(rows, list):
-        checked = check_rows(symbol, rows, last_session=session, is_session=calendar.is_session)
-        violations += checked.violations
-        bars = checked.bars
-
-    if not violations:
-        # Filet de sécurité : le fichier doit être accepté par le contrat lui-même (R1).
-        try:
-            PricesFile.model_validate(data)
-        except ValidationError as exc:
-            for message in _errors(exc):
-                report("schema", message)
+    checked = check_file(
+        symbol, data, last_session=session, is_session=calendar.is_session, row_checker=check_rows
+    )
+    violations += checked.violations
+    bars = checked.bars
 
     if violations or not in_universe or not bars:
         return FileResult(violations=violations)
