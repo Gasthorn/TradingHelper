@@ -122,7 +122,8 @@ class MarketData:                                     # implémente PriceHistory
 class MarketDataView:                                 # implémente PriceHistory ; bornes [since, until]
     until: date
     since: date | None
-    # bar(d) avec d > until, bar_at(i) avec i >= len, i < 0 compris → LookAheadError
+    # bar(d) avec d > until, bar_at(i) avec i >= len → LookAheadError ; i < 0 compte depuis la fin
+    # de la vue (bar_at(-1) = dernière barre <= until), i < -len → IndexError (T5)
     # bar(d) avec d < since → LookAheadError (fenêtre d'entraînement du walk-forward)
 ```
 
@@ -272,7 +273,7 @@ def run(strategy_factory: Callable[[], Strategy], market_data: MarketData, start
 | R1 | `MarketData`, `view`, `PriceHistory` | `tests/data/test_market.py::test_columns_read_only`, `::test_view_shares_memory` (`np.shares_memory`), `::test_view_bounds_inclusive[until\|since]`, `::test_last_date_and_universe_sorted`, `::test_truncated_is_physical_copy` |
 | R2 | `load_market_data`, `quality.check_file` | `tests/data/test_storage.py::test_load_market_data_ok`, `::test_blocking_violation_raises_listing_all`, `::test_missing_universe_file_listed`, `::test_missing_benchmark_raises`, `::test_extra_symbols_loaded` ; `tests/data/test_quality.py::test_check_file_matches_validate_file` ; tests F02 existants inchangés |
 | R3 | `Strategy`, vue passée à `fit` | `tests/backtest/test_look_ahead.py::test_fit_spy_never_sees_beyond_until`, `tests/backtest/test_walk_forward.py::test_fit_view_bounded_both_sides` |
-| R4 | `DecisionContext`, `MarketDataView` | `tests/strategies/test_base.py::test_context_has_exactly_six_attributes`, `::test_context_exposes_no_labels_nor_full_data` (F03 R7) ; `tests/backtest/test_look_ahead.py::test_spy_strategy_raises[by_date\|by_index\|negative_index]`, `::test_harness_passes_on_honest_strategy`, `::test_harness_fails_on_leaky_strategy` (fuite par `ndarray.base`) |
+| R4 | `DecisionContext`, `MarketDataView` | `tests/strategies/test_base.py::test_context_has_exactly_six_attributes`, `::test_context_exposes_no_labels_nor_full_data` (F03 R7) ; `tests/backtest/test_look_ahead.py::test_spy_strategy_raises[by_date\|by_index]`, `::test_harness_passes_on_honest_strategy`, `::test_harness_fails_on_leaky_strategy` (fuite par `ndarray.base`) |
 | R5 | `TargetWeights`, `validate_weights` | `tests/strategies/test_base.py::test_invalid_weights[negative\|nan\|inf\|sum_gt_1\|unknown_symbol]`, `::test_weights_immutable` ; `tests/backtest/test_engine.py::test_none_keeps_positions_despite_drift` |
 | R6 | Boucle, ordre des étapes | `test_engine.py::test_order_decided_t_executed_open_t_plus_1`, `::test_first_session_equity_is_capital`, `::test_last_decision_left_pending`, `::test_start_after_end_raises`, `::test_no_session_raises`, `::test_holidays_not_simulated`, `::test_end_clipped_to_last_date` |
 | R7 | Matrice de clôture de référence | `test_engine.py::test_missing_bar_valued_at_last_close` ; `tests/backtest/test_engine_properties.py::test_invariants_hold_every_session` (hypothesis : poids, trous, prix aléatoires) |

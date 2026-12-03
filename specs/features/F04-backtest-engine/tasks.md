@@ -65,12 +65,14 @@
   - Fini quand : tests verts ; `test_repo_hygiene.py::test_market_module_is_pure` est vert (aucun import de `pathlib`,
     `os`, `storage`, `pandas` ; pas d'`open`).
 
-- [ ] **T5** `MarketDataView` et `truncated` — R1, R4
+- [x] **T5** `MarketDataView` et `truncated` — R1, R4
   - Tests : `tests/data/test_market.py` :
     - `::test_view_bounds_inclusive[until|since]` ;
     - `::test_view_shares_memory` (`np.shares_memory`) ;
     - `::test_view_is_price_history` (protocole) ;
-    - `::test_view_lookahead[bar_after_until|bar_at_len|bar_at_negative|bar_before_since]` (`LookAheadError`) ;
+    - `::test_view_lookahead[bar_after_until|bar_at_len|bar_at_far|bar_before_since]` (`LookAheadError`) ;
+    - `::test_view_negative_index_stays_in_view` (index négatif compté depuis la fin de la vue, jamais au-delà
+      de `until` ; trop négatif → `IndexError`) ;
     - `::test_view_columns_end_at_until` ;
     - `::test_view_until_not_a_session` ;
     - `::test_truncated_is_physical_copy` (`not np.shares_memory`, `.base` ne contient aucune barre future) ;
@@ -249,7 +251,7 @@
 
 - [ ] **T20** Harnais anti-look-ahead — R3, R4
   - Tests : `tests/backtest/test_look_ahead.py` :
-    - `::test_spy_strategy_raises[by_date|by_index|negative_index]` ;
+    - `::test_spy_strategy_raises[by_date|by_index]` ;
     - `::test_fit_spy_never_sees_beyond_until` ;
     - `::test_harness_passes_on_honest_strategy` ;
     - `::test_harness_fails_on_leaky_strategy` (fuite par `ndarray.base` → `AssertionError` du harnais).
