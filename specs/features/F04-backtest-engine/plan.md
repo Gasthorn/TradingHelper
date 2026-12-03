@@ -336,6 +336,9 @@ dividendes et splits ingérée depuis yfinance) et conséquences (limites de la 
    `walk_forward.run` (amendement A4).
 5. **ADR 0002** écrit en première tâche.
 6. **Couverture** : ≥ 90 % sur `backtest/` et `strategies/` (R22, amendement A5).
+7. **« Cible » de R8 = quantité cible** (validée pendant T14) : l'exception à `min_rebalance` s'applique à une entrée
+   (position 0, quantité cible > 0) ou à une sortie complète (quantité cible `floor(w × E / c)` égale à 0, position > 0).
+   Un poids cible positif inférieur au prix d'une action vaut donc sortie complète.
 
 ## Questions pour l'humain
 Aucune.
