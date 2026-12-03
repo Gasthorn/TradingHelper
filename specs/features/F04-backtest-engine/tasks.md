@@ -202,7 +202,7 @@
   - Fichiers : `src/tradinghelper/backtest/engine.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T16** Dividendes — R12
+- [x] **T16** Dividendes — R12
   - Tests : `tests/backtest/test_engine.py` :
     - `::test_dividend_credited_on_ex_date` (montant calculé à la main, événement `dividend`, crédité avant
       l'exécution) ;

@@ -1,4 +1,4 @@
-"""F04 : moteur de backtest `engine.run` (T13 boucle et valorisation, T14 ordres, T15 exécution)."""
+"""F04 : moteur `engine.run` (T13 boucle, T14 ordres, T15 exécution, T16 dividendes)."""
 
 from __future__ import annotations
 
@@ -575,3 +575,101 @@ def test_sale_never_makes_cash_negative() -> None:
     assert state.events == (Event(DAYS[2], "order_cancelled", "PENNY", None),)
     assert state.positions == (Position("PENNY", 2, 1.0, 1.0),)
     assert state.cash == 0.0
+
+
+# --- T16 : dividendes (R12) -------------------------------------------------------------------
+
+
+def _with_dividend(
+    days: list[date], closes: list[float], factors: list[float]
+) -> list[tuple[date, float, float, float, float, float, int]]:
+    """Barres dont `adj_close = close * f` (facteur d'ajustement `f` par ligne)."""
+    adj = [c * f for c, f in zip(closes, factors, strict=True)]
+    return bars_from_closes(days, closes, adj_closes=adj)
+
+
+def test_dividend_credited_on_ex_date() -> None:
+    # f passe de 0,98 à 1 à DAYS[3] : D = close(DAYS[2]) * (1 - 0,98 / 1) = 2 $ par action.
+    aapl = _with_dividend(DAYS, [100.0] * 10, [0.98] * 3 + [1.0] * 7)
+    market = make_market({"AAPL": aapl, "MSFT": flat_bars(DAYS, 10.0), BENCHMARK: flat_bars(DAYS)})
+    held = _holding(DAYS[0], 0.0, (Position("AAPL", 10, 100.0, 100.0),))
+    # Décision à DAYS[2] : 1 MSFT (10 $), AAPL inchangé (écart 1 % < min_rebalance) ; seul le
+    # dividende crédité avant l'exécution le paie.
+    strategy = Scripted({DAYS[2]: {"AAPL": 0.99, "MSFT": 0.01}})
+
+    state = run(strategy, market, None, DAYS[4], NO_COSTS, held)
+
+    assert state.events == (Event(DAYS[3], "dividend", "AAPL", round(10 * 100.0 * (1 - 0.98), 2)),)
+    assert state.events[0].value == 20.0
+    assert [(t.date, t.symbol, t.qty) for t in state.trades] == [(DAYS[3], "MSFT", 1)]
+    assert state.cash == 10.0
+    curve = {row[0]: row[1:] for row in state.equity_curve}
+    assert curve[DAYS[2]] == (1000.0, 0.0)
+    assert curve[DAYS[3]] == (1020.0, 10.0)
+    state.to_file()
+
+
+def test_dividend_only_for_positions_held_at_previous_close() -> None:
+    aapl = _with_dividend(DAYS, [100.0] * 10, [0.98] * 3 + [1.0] * 7)
+    msft = _with_dividend(DAYS, [50.0] * 10, [0.96] * 3 + [1.0] * 7)
+    market = make_market({"AAPL": aapl, "MSFT": msft, BENCHMARK: flat_bars(DAYS)})
+    held = _holding(DAYS[0], 5000.0, (Position("MSFT", 100, 50.0, 50.0),))
+    # Décision à DAYS[2] : achat d'AAPL et vente de MSFT, exécutés à l'ouverture de DAYS[3]
+    # (date ex des deux). AAPL n'était pas détenu la veille : pas de dividende ; MSFT l'était :
+    # dividende de 100 * 50 * (1 - 0,96) = 200 $, même s'il est vendu à l'ouverture.
+    strategy = Scripted({DAYS[2]: {"AAPL": 0.4}})
+
+    state = run(strategy, market, None, DAYS[4], NO_COSTS, held)
+
+    assert state.events == (Event(DAYS[3], "dividend", "MSFT", round(100 * 50.0 * (1 - 0.96), 2)),)
+    assert [(t.symbol, t.side) for t in state.trades] == [("MSFT", "SELL"), ("AAPL", "BUY")]
+
+
+def test_rounding_noise_is_not_dividend() -> None:
+    # 1 - f(t-1) / f(t) = 1 - 0,9997 = 3e-4 < 5e-4 : bruit d'arrondi, pas un dividende.
+    aapl = _with_dividend(DAYS, [100.0] * 10, [0.9997] * 3 + [1.0] * 7)
+    market = make_market({"AAPL": aapl, BENCHMARK: flat_bars(DAYS)})
+    held = _holding(DAYS[0], 0.0, (Position("AAPL", 1000, 100.0, 100.0),))
+
+    state = run(Idle(), market, None, DAYS[-1], NO_COSTS, held)
+
+    assert state.events == ()
+    assert state.cash == 0.0
+
+
+def test_zero_amount_dividend_ignored() -> None:
+    # Détecté (1e-3 > 5e-4) mais 1 action * 0,001 $ arrondi au centime = 0 : ni crédit ni événement.
+    penny = _with_dividend(DAYS, [1.0] * 10, [0.999] * 3 + [1.0] * 7)
+    market = make_market({"PENNY": penny, BENCHMARK: flat_bars(DAYS)})
+    held = _holding(DAYS[0], 0.0, (Position("PENNY", 1, 1.0, 1.0),))
+
+    state = run(Idle(), market, None, DAYS[-1], NO_COSTS, held)
+
+    assert state.events == ()
+    assert state.cash == 0.0
+
+
+def test_dividend_uses_previous_symbol_row_across_gap() -> None:
+    # AAPL sans barre à DAYS[2] et DAYS[3] ; date ex DAYS[4] : la ligne précédente est DAYS[1].
+    days = [d for i, d in enumerate(DAYS) if i not in (2, 3)]
+    closes = [100.0, 100.0, 110.0, 110.0, 110.0, 110.0, 110.0, 110.0]
+    aapl = _with_dividend(days, closes, [0.98, 0.98] + [1.0] * 6)
+    market = make_market({"AAPL": aapl, BENCHMARK: flat_bars(DAYS)})
+    held = _holding(DAYS[0], 0.0, (Position("AAPL", 10, 100.0, 100.0),))
+
+    state = run(Idle(), market, None, DAYS[5], NO_COSTS, held)
+
+    # D = close(DAYS[1]) * (1 - 0,98 / 1) = 2 $ : 20 $ pour 10 actions.
+    assert state.events == (Event(DAYS[4], "dividend", "AAPL", round(10 * 100.0 * (1 - 0.98), 2)),)
+    assert state.cash == 20.0
+
+
+def test_dividend_with_previous_row_before_simulation() -> None:
+    """La ligne précédente de la première séance simulée est antérieure au départ."""
+    aapl = _with_dividend(DAYS, [100.0] * 10, [0.98] * 5 + [1.0] * 5)
+    market = make_market({"AAPL": aapl, BENCHMARK: flat_bars(DAYS)})
+    held = _holding(DAYS[4], 0.0, (Position("AAPL", 10, 100.0, 100.0),))
+
+    state = run(Idle(), market, None, DAYS[6], NO_COSTS, held)
+
+    assert state.events == (Event(DAYS[5], "dividend", "AAPL", 20.0),)

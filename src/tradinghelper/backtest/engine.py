@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Final
 import numpy as np
 
 from tradinghelper.backtest.costs import (
+    CASH_DECIMALS,
     cash_after_buy,
     cash_after_sell,
     execution_price,
@@ -49,18 +50,36 @@ class EngineError(ValueError):
     """Arguments ou état incompatibles avec une simulation (R6, R8, R13, R14)."""
 
 
+def _dividends_per_share(market: MarketData, symbol: str) -> FloatArray:
+    """Dividende par action à chaque ligne du symbole (R12, ADR 0002).
+
+    Avec `f = adj_close / close` et `k - 1` la ligne précédente du symbole (quel que soit l'écart
+    de séances) : `D_k = close_{k-1} * (1 - f_{k-1} / f_k)` si `1 - f_{k-1} / f_k >
+    DIVIDEND_MIN_RATIO`, 0 sinon (bruit d'arrondi d'`adj_close`). Première ligne : 0.
+    """
+    close = market.column(symbol, "close")
+    factor = market.column(symbol, "adj_close") / close
+    per_share = np.zeros(close.size)
+    if close.size > 1:
+        ratio = 1.0 - factor[:-1] / factor[1:]
+        per_share[1:] = np.where(ratio > DIVIDEND_MIN_RATIO, close[:-1] * ratio, 0.0)
+    return per_share
+
+
 @dataclass(frozen=True)
 class _Aligned:
     """Prix alignés sur les séances simulées : une ligne par séance, une colonne par symbole.
 
     - `open` : ouverture du symbole à la séance, `NaN` s'il n'a pas de barre ce jour-là ;
     - `close` : clôture de référence `c_s(t)` (dernière clôture de date `<= t`, y compris
-      antérieure à la première séance simulée), `NaN` si aucune barre `<= t`.
+      antérieure à la première séance simulée), `NaN` si aucune barre `<= t` ;
+    - `dividend` : dividende par action dont la date ex est la séance (R12), 0 sinon.
     """
 
     column: Mapping[str, int]
     open: FloatArray
     close: FloatArray
+    dividend: FloatArray
 
     @classmethod
     def build(cls, market: MarketData, days: Sequence[date]) -> _Aligned:
@@ -68,6 +87,7 @@ class _Aligned:
         symbols = market.symbols
         opens = np.full((len(days), len(symbols)), np.nan)
         closes = np.full((len(days), len(symbols)), np.nan)
+        dividends = np.zeros((len(days), len(symbols)))
         for j, symbol in enumerate(symbols):
             dates = market.dates(symbol)
             if dates.size == 0:
@@ -77,7 +97,13 @@ class _Aligned:
             closes[known, j] = market.column(symbol, "close")[last[known]]
             exact = known & (dates[np.maximum(last, 0)] == grid)
             opens[exact, j] = market.column(symbol, "open")[last[exact]]
-        return cls(column={s: j for j, s in enumerate(symbols)}, open=opens, close=closes)
+            dividends[exact, j] = _dividends_per_share(market, symbol)[last[exact]]
+        return cls(
+            column={s: j for j, s in enumerate(symbols)},
+            open=opens,
+            close=closes,
+            dividend=dividends,
+        )
 
     def reference_close(self, row: int, symbol: str) -> float | None:
         """`c_s(t)` à la ligne `row` ; `None` si indéfinie (aucune barre `<= t`, aucun fichier)."""
@@ -105,6 +131,15 @@ class _Book:
     avg_costs: dict[str, float]
     trades: list[Trade] = field(default_factory=list)
     events: list[Event] = field(default_factory=list)
+
+    def credit_dividends(self, day: date, per_share: Mapping[str, float]) -> None:
+        """Crédite `round(qty * D, 2)` pour chaque position détenue à la clôture précédente
+        (avant l'exécution) et journalise un événement `dividend` ; montant nul ignoré (R12)."""
+        for symbol, qty in sorted(self.quantities.items()):
+            amount = round(qty * per_share[symbol], CASH_DECIMALS)
+            if amount > 0:
+                self.cash = round(self.cash + amount, CASH_DECIMALS)
+                self.events.append(Event(date=day, type="dividend", symbol=symbol, value=amount))
 
     def cancel(self, day: date, symbol: str) -> None:
         self.events.append(Event(date=day, type="order_cancelled", symbol=symbol, value=None))
@@ -309,7 +344,10 @@ def run(
     pending = state.pending_orders
 
     for i, day in enumerate(days):
-        # 1. Dividendes (R12) : T16.
+        # 1. Dividendes dont la date ex est `day`, positions de la clôture précédente (R12).
+        book.credit_dividends(
+            day, {s: float(aligned.dividend[i, aligned.column[s]]) for s in book.quantities}
+        )
         # 2. Exécution à l'ouverture des ordres décidés à la séance précédente (R9) ; aucun report.
         if pending:
             book.execute(
