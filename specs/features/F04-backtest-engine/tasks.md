@@ -261,7 +261,7 @@
 
 ## Métriques
 
-- [ ] **T21** [P] Rendements, volatilité, Sharpe, Sortino, CAGR — R18, R19
+- [x] **T21** [P] Rendements, volatilité, Sharpe, Sortino, CAGR — R18, R19
   - Tests : `tests/backtest/test_metrics.py` :
     - `::test_reference_fixture[total_return|cagr|volatility|sharpe|sortino]` (valeurs exactes en `fractions`, 1e-9,
       avec `rf ≠ 0`) ;
