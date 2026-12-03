@@ -1,6 +1,6 @@
 # F04 — Moteur de backtest & métriques
 
-- **Statut** : ✅ Approved
+- **Statut** : 🧭 Planned
 - **Milestone** : M2
 - **Dépend de** : F01 (format des prix §2), F02 (règles de qualité bloquantes, `data/quality.py`)
 - **Contrats** : `03-data-contracts.md` §2 (lecture), §3 (portefeuille : F04 complète le contrat et crée le modèle
@@ -43,7 +43,8 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
   du benchmark, les symboles de l'univers et `last_date` (plus grande date présente). `MarketData.view(until, since=None)`
   DOIT renvoyer une vue en lecture seule limitée aux barres de date `<= until` (et `>= since` si fourni), créée sans
   copier les tableaux (coût indépendant de la longueur de l'historique).
-- **R2** `storage.load_market_data(root, universe, extra_symbols=()) -> MarketData` DOIT charger les fichiers de prix de
+- **R2** `storage.load_market_data(root, universe, *, calendar, last_session, extra_symbols=()) -> MarketData`
+  (`last_session` = `S`, pour la règle `after_last_session`) DOIT charger les fichiers de prix de
   l'univers, du benchmark et des `extra_symbols` (symboles détenus mais retirés de l'univers, F07) et leur appliquer les
   règles **bloquantes** de F02 (`data/quality.py`). SI un fichier viole une règle bloquante, ALORS le chargement DOIT
   lever `MarketDataError` listant chaque fichier et règle, sans renvoyer de données partielles. Un fichier absent pour
@@ -69,7 +70,7 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
   NYSE `t` de `[start, end]` telle que `t <= market_data.last_date`, dans cet ordre :
   1. créditer les dividendes dont la date ex est `t` (R12) ;
   2. exécuter à l'ouverture de `t` les ordres en attente décidés à la séance précédente (R9) ;
-  3. valoriser à la clôture de `t` (R7) et ajouter `(t, E_t)` à `equity_curve` ;
+  3. valoriser à la clôture de `t` (R7) et ajouter `(t, E_t, cash_t)` à `equity_curve` ;
   4. construire `DecisionContext(t)`, appeler `strategy.decide`, et transformer le résultat en ordres en attente (R8).
 
   Un ordre décidé en `t` est donc exécuté à l'ouverture de la séance suivante (P1). À la première séance, `E` vaut
@@ -103,7 +104,8 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
 - **R12** QUAND, pour un symbole détenu à la clôture de la séance précédente, `1 − f_{t−1} / f_t > DIVIDEND_MIN_RATIO`
   (constante `5e-4`, `t−1` = ligne précédente du symbole), le moteur DOIT créditer à `t` (avant l'exécution) le
   dividende `round(qty × D_t, 2)` avec `D_t = close_{t−1} × (1 − f_{t−1} / f_t)`, et le journaliser (événement
-  `dividend`, `value` = montant). Les dividendes restent en cash (pas de réinvestissement automatique).
+  `dividend`, `value` = montant). Un montant arrondi à 0 n'est ni crédité ni journalisé. Les dividendes restent en
+  cash (pas de réinvestissement automatique).
 
 ### Reprise incrémentale et persistance
 - **R13** QUAND `state` est fourni, `run` DOIT reprendre à la séance qui suit `state.as_of` (ou à `state.inception`
@@ -122,7 +124,8 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
 - **R15** `PortfolioState` DOIT se convertir sans perte vers et depuis le modèle pydantic `PortfolioFile` du contrat §3
   (`schemas.py`, `th schemas`), complété par F04 de : `seed`, `positions[].last_close`, `trades[].realized_pnl`,
   `pending_orders`, `events` (`type ∈ {dividend, split, order_cancelled, model_switch}` ; `model_switch` est produit par
-  F07). Aucun arrondi n'est appliqué à la sérialisation au-delà de ceux des Définitions : `from_file(to_file(s)) == s`.
+  F07), et dont `equity_curve` porte le cash de chaque séance (`[date, equity, cash]`, nécessaire à `exposure`, R18).
+  Aucun arrondi n'est appliqué à la sérialisation au-delà de ceux des Définitions : `from_file(to_file(s)) == s`.
 - **R16** Le moteur NE DOIT contenir aucune stochasticité : deux `run` sur les mêmes entrées (stratégie seedée
   comprise) DOIVENT produire des `PortfolioState` égaux. `seed` est recopié de `strategy.seed` dans l'état (P4).
 
@@ -133,7 +136,7 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
 
 ### Métriques
 - **R18** `metrics.compute(equity_curve, trades, benchmark, reference=None, rf=0.0) -> Metrics` (fonction pure,
-  `benchmark` = série `adj_close` du benchmark, `reference` = courbe d'equity de `buy_hold`, F05) DOIT calculer, avec
+  `equity_curve` = lignes `(date, E_t, cash_t)` de R15, `benchmark` = série `adj_close` du benchmark, `reference` = courbe d'equity de `buy_hold`, F05) DOIT calculer, avec
   `r_t = E_t / E_{t−1} − 1`, `N` = nombre de rendements, `rf_d = rf / 252` :
 
   | Métrique | Définition |
@@ -170,7 +173,8 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
 ### Performance et qualité
 - **R21** Un `run` sur 20 tickers + benchmark × 2 520 séances avec une stratégie qui rééquilibre chaque séance DOIT
   durer moins de 2 s sur `ubuntu-latest` (P6 : 100 random traders hebdomadaires, F05 R3).
-- **R22** La couverture de `src/tradinghelper/backtest/` DOIT être ≥ 90 %, vérifiée en CI (P9, F00).
+- **R22** La couverture de `src/tradinghelper/backtest/` et `src/tradinghelper/strategies/` DOIT être ≥ 90 %, vérifiée
+  en CI (P9, F00).
 
 ## Critères d'acceptation
 - [ ] `load_market_data` : fichier en violation bloquante → `MarketDataError` listant fichier et règle ; fichier absent
@@ -178,8 +182,9 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
 - [ ] **Anti-look-ahead** : une `SpyStrategy` qui lit via `ctx` une barre de date `> ctx.date` (par date et par index)
   lève `LookAheadError` ; une stratégie espionne de `fit` vérifie qu'aucune vue reçue ne dépasse `until`. (R3, R4)
 - [ ] **Harnais réutilisable** `tests/support/look_ahead.py::assert_no_look_ahead(factory, market_data)` : décisions
-  identiques à chaque date `t` échantillonnée avec `market_data` complet et avec `market_data.view(t)` ; prouvé sur
-  une stratégie de test et sur une stratégie fautive qui fuit (le harnais doit échouer). F05 et F06 l'appliquent à
+  identiques à chaque date `t` échantillonnée avec `market_data` complet et avec `market_data.truncated(t)` (copie
+  physiquement tronquée, qui détecte aussi une fuite par le tableau sous-jacent d'une vue) ; prouvé sur une stratégie
+  de test et sur une stratégie fautive qui fuit (le harnais doit échouer). F05 et F06 l'appliquent à
   chaque stratégie de `strategies.REGISTRY` (P1). (R3, R4)
 - [ ] `DecisionContext` n'a aucun attribut donnant accès aux labels ni à un `MarketData` non tronqué (F03 R7). (R4)
 - [ ] `TargetWeights` invalides (négatif, `NaN`, somme > 1, symbole inconnu) → `InvalidTargetWeights` ; `None` → aucun
@@ -214,7 +219,7 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
   chevauchement, couvrant la période de test ; `fit` ne reçoit jamais de barre `> until` ni `< train_start` (stratégie
   espionne) ; `step_months ≠ test_months` → erreur ; résultat == runs enchaînés à la main. (R20)
 - [ ] Test de performance en CI sur données synthétiques (21 symboles × 2 520 séances, rééquilibrage quotidien) : < 2 s. (R21)
-- [ ] `pytest --cov=src/tradinghelper/backtest --cov-fail-under=90` en CI. (R22)
+- [ ] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI. (R22)
 
 ## Hors périmètre
 - Commande `th backtest` et stockage des résultats de backtest : F05 (R3), qui crée le registre de stratégies.
@@ -244,6 +249,15 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
 - **Q9** Pas de CLI dans F04 (aucune stratégie avant F05) ; F04 livre une API.
 - **Q10** Budget : < 2 s par run (100 runs hebdomadaires ≈ 3 min), mesuré en CI sur données synthétiques.
 - **Q11** « Dépend de » corrigé : F01, F02 (F03 dépend de F04, et non l'inverse).
+
+## Amendements (plan, 2026-12-03)
+- **A1** `equity_curve` porte le cash de chaque séance (`[date, equity, cash]`) : sans lui, `exposure` (R18) n'est pas
+  calculable (dividendes et reliquats de split ne sont pas des trades). R6, R15, R18 et contrat §3.
+- **A2** Le harnais anti-look-ahead compare contre `market_data.truncated(t)`, copie physique.
+- **A3** Dividende arrondi à 0 : ni crédit ni événement (R12).
+- **A4** `load_market_data` reçoit `calendar` et `last_session` (R2) ; `run` et `walk_forward.run` un `calendar`
+  optionnel (défaut `NyseCalendar()`).
+- **A5** Seuil de couverture étendu à `strategies/` (P9, R22).
 
 ## Questions ouvertes
 - Aucune.

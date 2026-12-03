@@ -57,7 +57,7 @@ volume en entier. Deux sérialisations d'un même contenu sont identiques octet 
   "as_of": "2026-12-02",
   "cash": 7798.0,
   "positions": [{ "symbol": "AAPL", "qty": 10, "avg_cost": 220.1, "last_close": 223.34 }],
-  "equity_curve": [["2026-12-01", 10000.0], ["2026-12-02", 10031.4]],
+  "equity_curve": [["2026-12-01", 10000.0, 10000.0], ["2026-12-02", 10031.4, 7798.0]],
   "trades": [
     { "date": "2026-12-02", "symbol": "AAPL", "side": "BUY", "qty": 10, "price": 220.1, "fees": 1.0,
       "reason": "signal p=0.67", "realized_pnl": null }
@@ -77,9 +77,10 @@ clôture de référence à `as_of` (sert à détecter un split à la reprise, F0
 séance n'a été simulée ; `seed` de la stratégie (`null` si déterministe, P4) ; `pending_orders` = ordres décidés à
 `as_of`, exécutés à l'ouverture de la séance suivante (P1). `events[].type ∈ {dividend, split, order_cancelled,
 model_switch}` : `value` = montant crédité (`dividend`) ou ratio (`split`), `null` sinon ; `from_model_id`/`to_model_id`
-renseignés pour `model_switch` (F07 R4) seulement. Montants (cash, frais, dividendes, `realized_pnl`) au centime.
+renseignés pour `model_switch` (F07 R4) seulement. `equity_curve` : lignes `[date, equity, cash]` à la clôture de
+chaque séance (le cash sert à l'exposition, F04 R18). Montants (cash, frais, dividendes, `realized_pnl`) au centime.
 
-Invariant : `cash + Σ(qty × last_close) == equity_curve[-1].value` (à 1e-6 près).
+Invariant : `cash + Σ(qty × last_close) == equity_curve[-1][1]` et `cash == equity_curve[-1][2]` (à 1e-6 près).
 
 ## 4. Signaux — `data/signals/{YYYY-MM-DD}.json` (+ copie `latest.json`)
 ```json
