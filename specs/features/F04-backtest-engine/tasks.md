@@ -278,7 +278,7 @@
   - Fichiers : `src/tradinghelper/backtest/metrics.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T23** Bêta, alpha, excès vs Buy & Hold, jamais `NaN` — R18, R19
+- [x] **T23** Bêta, alpha, excès vs Buy & Hold, jamais `NaN` — R18, R19
   - Tests : `tests/backtest/test_metrics.py` :
     - `::test_reference_fixture[beta|alpha|excess_vs_buy_hold]` ;
     - `::test_beta_alpha_on_common_dates` (benchmark avec dates manquantes) ;

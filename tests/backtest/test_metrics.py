@@ -12,6 +12,8 @@ from fractions import Fraction
 from itertools import pairwise
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from market_fixtures import sessions
 from tradinghelper.backtest.metrics import Metrics, compute
@@ -22,13 +24,35 @@ EQUITY = [10_000.0, 10_200.0, 9_900.0, 10_500.0, 10_400.0, 10_800.0, 10_650.0, 1
 CASH = [10_000.0, 2_000.0, 1_500.0, 3_000.0, 3_000.0, 500.0, 500.0, 11_100.0]
 CURVE = list(zip(DAYS, EQUITY, CASH, strict=True))
 RF = 0.05
-BENCHMARK = {day: 400.0 + i for i, day in enumerate(DAYS)}
+BENCHMARK_CLOSES = [400.0, 404.0, 398.0, 410.0, 409.0, 415.0, 412.0, 420.0]
+BENCHMARK = dict(zip(DAYS, BENCHMARK_CLOSES, strict=True))
+REFERENCE_EQUITY = [10_000.0, 10_100.0, 10_050.0, 10_300.0, 10_250.0, 10_400.0, 10_380.0, 10_500.0]
+BUY_HOLD = [(d, e, 0.0) for d, e in zip(DAYS, REFERENCE_EQUITY, strict=True)]
 TRADES = [
     Trade(DAYS[1], "AAA", "BUY", 40, 200.0, 1.0, "entry", None),
     Trade(DAYS[3], "AAA", "SELL", 10, 210.0, 1.0, "trim", 99.0),
     Trade(DAYS[5], "AAA", "SELL", 10, 190.0, 1.0, "trim", -101.0),
     Trade(DAYS[7], "AAA", "SELL", 20, 220.0, 1.0, "exit", 399.0),
 ]
+
+
+def _exact_beta_alpha(
+    equity: dict[date, float], benchmark: dict[date, float]
+) -> tuple[float, float]:
+    """Bêta et alpha exacts sur les dates communes (rendements entre dates communes successives)."""
+    common = sorted(set(equity) & set(benchmark))
+    e = [Fraction(equity[d]) for d in common]
+    m = [Fraction(benchmark[d]) for d in common]
+    r = [b / a - 1 for a, b in pairwise(e)]
+    b = [y / x - 1 for x, y in pairwise(m)]
+    n = len(r)
+    rf_d = Fraction(RF) / 252
+    mean_r, mean_b = sum(r, Fraction(0)) / n, sum(b, Fraction(0)) / n
+    cov = sum(((x - mean_r) * (y - mean_b) for x, y in zip(r, b, strict=True)), Fraction(0))
+    var = sum(((y - mean_b) ** 2 for y in b), Fraction(0))
+    beta = cov / var
+    alpha = (mean_r - rf_d - beta * (mean_b - rf_d)) * 252
+    return float(beta), float(alpha)
 
 
 def _exact_reference() -> dict[str, float]:
@@ -53,6 +77,8 @@ def _exact_reference() -> dict[str, float]:
     exposure = sum(
         ((x - Fraction(c)) / x for x, c in zip(e, CASH, strict=True)), Fraction(0)
     ) / len(e)
+    beta, alpha = _exact_beta_alpha(dict(zip(DAYS, EQUITY, strict=True)), BENCHMARK)
+    reference_ratio = Fraction(REFERENCE_EQUITY[-1]) / Fraction(REFERENCE_EQUITY[0])
     return {
         "total_return": float(ratio - 1),
         "cagr": float(ratio) ** (252 / n) - 1,
@@ -65,6 +91,9 @@ def _exact_reference() -> dict[str, float]:
         "hit_rate": float(Fraction(sum(1 for t in sells if (t.realized_pnl or 0) > 0), len(sells))),
         "turnover": float(traded / 2 / mean_equity * Fraction(252, n)),
         "exposure": float(exposure),
+        "beta": beta,
+        "alpha": alpha,
+        "excess_vs_buy_hold": cagr - (float(reference_ratio) ** (252 / n) - 1),
     }
 
 
@@ -73,7 +102,7 @@ REFERENCE = _exact_reference()
 
 @pytest.mark.parametrize("name", list(REFERENCE))
 def test_reference_fixture(name: str) -> None:
-    metrics = compute(CURVE, TRADES, BENCHMARK, rf=RF)
+    metrics = compute(CURVE, TRADES, BENCHMARK, reference=BUY_HOLD, rf=RF)
 
     value = getattr(metrics, name)
     assert value is not None
@@ -236,3 +265,98 @@ def test_exposure_none_when_last_equity_zero() -> None:
     assert metrics.exposure is None
     assert metrics.max_drawdown == -1.0
     assert metrics.calmar == -1.0  # cagr = -1, |max_drawdown| = 1
+
+
+# --- T23 : bêta, alpha, excès vs Buy & Hold, jamais NaN ---------------------------------------
+
+
+def test_beta_alpha_on_common_dates() -> None:
+    """Benchmark sans cours à DAYS[2] et DAYS[5] : rendements calculés entre dates communes."""
+    partial = {d: v for d, v in BENCHMARK.items() if d not in (DAYS[2], DAYS[5])}
+    beta, alpha = _exact_beta_alpha(dict(zip(DAYS, EQUITY, strict=True)), partial)
+
+    metrics = compute(CURVE, [], partial, rf=RF)
+
+    assert metrics.beta == pytest.approx(beta, rel=0, abs=1e-9)
+    assert metrics.alpha == pytest.approx(alpha, rel=0, abs=1e-9)
+    assert metrics.beta != pytest.approx(REFERENCE["beta"])
+
+
+def test_beta_of_benchmark_itself_is_one() -> None:
+    curve = [(d, v * 10, 0.0) for d, v in BENCHMARK.items()]
+
+    metrics = compute(curve, [], BENCHMARK)
+
+    assert metrics.beta == pytest.approx(1.0)
+    assert metrics.alpha == pytest.approx(0.0, abs=1e-12)
+
+
+def test_excess_vs_buy_hold_on_common_dates() -> None:
+    """Référence plus courte : les deux CAGR sont calculés sur les dates communes."""
+    shorter = BUY_HOLD[2:]
+
+    metrics = compute(CURVE, [], BENCHMARK, reference=shorter)
+
+    e = EQUITY[2:]
+    n = len(e) - 1
+    own = (e[-1] / e[0]) ** (252 / n) - 1
+    ref = (REFERENCE_EQUITY[-1] / REFERENCE_EQUITY[2]) ** (252 / n) - 1
+    assert metrics.excess_vs_buy_hold == pytest.approx(own - ref, rel=1e-12)
+
+
+def test_degenerate_no_reference() -> None:
+    metrics = compute(CURVE, [], BENCHMARK)
+
+    assert metrics.excess_vs_buy_hold is None
+    assert compute(CURVE, [], BENCHMARK, reference=BUY_HOLD[:1]).excess_vs_buy_hold is None
+
+
+def test_degenerate_flat_benchmark() -> None:
+    flat = dict.fromkeys(DAYS, 400.0)
+
+    metrics = compute(CURVE, [], flat)
+
+    assert metrics.beta is None
+    assert metrics.alpha is None
+
+
+def test_degenerate_too_few_common_dates() -> None:
+    assert compute(CURVE, [], {DAYS[0]: 400.0, DAYS[1]: 401.0}).beta is None  # 1 rendement
+    assert compute(CURVE, [], {}).beta is None
+
+
+_amounts = st.floats(min_value=0.0, max_value=1e12, allow_nan=False)
+_prices = st.floats(min_value=1e-4, max_value=1e9, allow_nan=False)
+
+
+@st.composite
+def _inputs(draw: st.DrawFn) -> dict[str, object]:
+    days = sessions(date(2024, 1, 2), draw(st.integers(1, 30)))
+    curve = [(d, draw(_amounts), draw(_amounts)) for d in days]
+    benchmark = {d: draw(_prices) for d in days if draw(st.booleans())}
+    trades = [
+        Trade(
+            draw(st.sampled_from(days)), "AAA", side, draw(st.integers(1, 10**6)), draw(_prices),
+            draw(_amounts), "x", None if side == "BUY" else draw(st.floats(-1e9, 1e9)),
+        )
+        for side in draw(st.lists(st.sampled_from(["BUY", "SELL"]), max_size=5))
+    ]  # fmt: skip
+    reference = draw(st.none() | st.just([(d, draw(_amounts), 0.0) for d in days]))
+    rf = draw(st.floats(-0.1, 0.2))
+    return {"curve": curve, "trades": trades, "benchmark": benchmark,
+            "reference": reference, "rf": rf}  # fmt: skip
+
+
+@settings(max_examples=300, deadline=None)
+@given(_inputs())
+def test_never_nan(inputs: dict[str, object]) -> None:
+    metrics = compute(
+        inputs["curve"],  # type: ignore[arg-type]
+        inputs["trades"],  # type: ignore[arg-type]
+        inputs["benchmark"],  # type: ignore[arg-type]
+        reference=inputs["reference"],  # type: ignore[arg-type]
+        rf=inputs["rf"],  # type: ignore[arg-type]
+    )
+
+    for name, value in metrics.model_dump().items():
+        assert value is None or math.isfinite(value), name
