@@ -346,6 +346,8 @@ dividendes et splits ingérée depuis yfinance) et conséquences (limites de la 
    de la première séance reprise ; ordre en attente ramené à 0 supprimé.
 10. **Écart-type nul (R19)** (validée pendant T21) : il rend `sharpe` (et `sortino` sans rendement sous `rf`) indéfinis,
     pas `volatility` : une courbe plate a une volatilité de 0.
+11. **« Première date des données » du walk-forward (R20)** (validée pendant T25) : plus ancienne barre chargée, tous
+    symboles confondus (benchmark compris).
 
 ## Questions pour l'humain
 Aucune.
