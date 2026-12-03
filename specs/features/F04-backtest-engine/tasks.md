@@ -270,7 +270,7 @@
     nécessaire.
   - Fini quand : tests verts ; `test_repo_hygiene.py::test_f04_module_is_pure[backtest/metrics.py]` vert ; qualité verte.
 
-- [ ] **T22** Drawdown, Calmar, hit rate, turnover, exposition — R18, R19
+- [x] **T22** Drawdown, Calmar, hit rate, turnover, exposition — R18, R19
   - Tests : `tests/backtest/test_metrics.py` :
     - `::test_reference_fixture[max_drawdown|max_drawdown_duration|calmar|hit_rate|turnover|exposure]` ;
     - `::test_drawdown_duration_until_recovery_or_end` ;
