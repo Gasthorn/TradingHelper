@@ -89,7 +89,7 @@
   - Fini quand : la suite complète `tests/data/` et `tests/test_cli_validate.py` est verte sans modification des tests
     F02 ; `test_quality_module_is_pure` vert ; qualité verte.
 
-- [ ] **T7** `storage.load_market_data` — R2
+- [x] **T7** `storage.load_market_data` — R2
   - Tests : `tests/data/test_storage.py` :
     - `::test_load_market_data_ok` (univers + benchmark, données égales aux fichiers) ;
     - `::test_blocking_violation_raises_listing_all` (deux fichiers fautifs → deux entrées, aucune donnée renvoyée) ;
