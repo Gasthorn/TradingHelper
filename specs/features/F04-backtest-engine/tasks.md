@@ -50,7 +50,7 @@
 
 ## Données de marché
 
-- [ ] **T4** `MarketData` : construction et colonnes — R1
+- [x] **T4** `MarketData` : construction et colonnes — R1
   - Tests : `tests/data/test_market.py` :
     - `::test_from_prices_columns_and_dates` ;
     - `::test_columns_read_only` (`ValueError` à l'écriture) ;

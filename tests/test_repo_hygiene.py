@@ -225,6 +225,33 @@ def test_indicators_module_is_pure() -> None:
     assert opens == []
 
 
+#: F04 (plan) : `data/market.py` est pur (numpy, contrats) : ni E/S, ni pandas, ni calendrier.
+MARKET_ALLOWED_IMPORTS = frozenset(
+    {"__future__", "typing", "collections", "dataclasses", "datetime", "types", "numpy",
+     "tradinghelper.schemas"}
+)  # fmt: skip
+
+
+def test_market_module_is_pure() -> None:
+    path = REPO_ROOT / "src" / "tradinghelper" / "data" / "market.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            modules.add("." if node.level else node.module or "")
+    roots = {m if m.startswith("tradinghelper") else m.split(".")[0] for m in modules}
+    opens = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "open"
+    ]
+
+    assert roots <= MARKET_ALLOWED_IMPORTS, roots - MARKET_ALLOWED_IMPORTS
+    assert opens == []
+
+
 #: F08 (plan) : `export/build.py` construit les fichiers en mémoire, sans aucune E/S.
 BUILD_FORBIDDEN_IMPORTS = (
     "os",
