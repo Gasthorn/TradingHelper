@@ -175,7 +175,7 @@
     référence).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T14** Décision → ordres en attente — R8, R5
+- [x] **T14** Décision → ordres en attente — R8, R5
   - Tests : `tests/backtest/test_engine.py` :
     - `::test_target_qty_floor_on_close_t` ;
     - `::test_last_decision_left_pending` ;

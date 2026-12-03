@@ -14,13 +14,14 @@ la boucle ne fait que des lectures indexées (R21).
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
-from tradinghelper.backtest.state import PortfolioState, Position
+from tradinghelper.backtest.state import PendingOrder, PortfolioState, Position
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.strategies.base import DecisionContext, validate_weights
 
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
 
     from tradinghelper.config import BacktestConfig
     from tradinghelper.data.market import FloatArray, MarketData
-    from tradinghelper.strategies.base import Strategy
+    from tradinghelper.strategies.base import Strategy, TargetWeights
 
 #: Seuil de détection d'un dividende : `1 - f_{t-1} / f_t` (R12).
 DIVIDEND_MIN_RATIO: Final = 5e-4
@@ -71,6 +72,14 @@ class _Aligned:
             opens[exact, j] = market.column(symbol, "open")[last[exact]]
         return cls(column={s: j for j, s in enumerate(symbols)}, open=opens, close=closes)
 
+    def reference_close(self, row: int, symbol: str) -> float | None:
+        """`c_s(t)` à la ligne `row` ; `None` si indéfinie (aucune barre `<= t`, aucun fichier)."""
+        column = self.column.get(symbol)
+        if column is None:
+            return None
+        close = float(self.close[row, column])
+        return None if math.isnan(close) else close
+
 
 def _simulated_sessions(
     market: MarketData,
@@ -96,6 +105,49 @@ def _simulated_sessions(
 def _equity(cash: float, quantities: Mapping[str, int], closes: Mapping[str, float]) -> float:
     """`cash + somme(qty * clôture)`, dans l'ordre des symboles (même calcul que le contrat §3)."""
     return cash + sum(qty * closes[symbol] for symbol, qty in sorted(quantities.items()))
+
+
+def _orders(
+    day: date,
+    target: TargetWeights,
+    *,
+    quantities: Mapping[str, int],
+    weights: Mapping[str, float],
+    equity: float,
+    closes: Mapping[str, float | None],
+    tradable: frozenset[str],
+    min_rebalance: float,
+) -> tuple[PendingOrder, ...]:
+    """Ordres en attente décidés à la clôture de `day` (R8), triés par symbole (R16).
+
+    Quantité cible `floor(w_cible * E_t / c_s(t))`, ordre `cible - qty`. Un écart de poids
+    `< min_rebalance` est ignoré, sauf entrée (position 0, cible > 0) ou sortie complète
+    (cible 0, position > 0). Un symbole sans clôture de référence est ignoré ; un symbole détenu
+    non négociable a une cible 0 (liquidation).
+    """
+    orders: list[PendingOrder] = []
+    for symbol in sorted(set(target.weights) | set(quantities)):
+        close = closes.get(symbol)
+        if close is None:
+            continue
+        wanted = target.weights.get(symbol, 0.0) if symbol in tradable else 0.0
+        held = quantities.get(symbol, 0)
+        goal = math.floor(wanted * equity / close)
+        if goal == held:
+            continue
+        entry_or_exit = held == 0 or goal == 0
+        if not entry_or_exit and abs(wanted - weights.get(symbol, 0.0)) < min_rebalance:
+            continue
+        orders.append(
+            PendingOrder(
+                decided_on=day,
+                symbol=symbol,
+                side="BUY" if goal > held else "SELL",
+                qty=abs(goal - held),
+                reason=target.reasons.get(symbol, "rebalance"),
+            )
+        )
+    return tuple(orders)
 
 
 def run(
@@ -131,8 +183,6 @@ def run(
     missing = sorted({p.symbol for p in state.positions} - set(market_data.symbols))
     if missing:
         raise EngineError(f"symboles détenus absents des données de marché : {', '.join(missing)}")
-    if state.pending_orders:
-        raise NotImplementedError("exécution des ordres en attente : F04 T15")
 
     aligned = _Aligned.build(market_data, days)
     cash = state.cash
@@ -140,9 +190,12 @@ def run(
     avg_costs = {p.symbol: p.avg_cost for p in state.positions}
     curve = list(state.equity_curve)
     closes: dict[str, float] = {}
+    pending = state.pending_orders
 
     for i, day in enumerate(days):
         # 1. Dividendes (R12) et 2. exécution à l'ouverture (R9) : tâches suivantes de F04.
+        if pending:
+            raise NotImplementedError("exécution des ordres en attente : F04 T15")
         # 3. Valorisation à la clôture de référence (R7).
         closes = {s: float(aligned.close[i, aligned.column[s]]) for s in quantities}
         undefined = sorted(s for s, c in closes.items() if np.isnan(c))
@@ -167,7 +220,16 @@ def run(
         target = strategy.decide(ctx)
         if target is not None:
             validate_weights(target, market_data.tradable)
-            raise NotImplementedError("poids cibles -> ordres : F04 T14")
+            pending = _orders(
+                day,
+                target,
+                quantities=quantities,
+                weights=weights,
+                equity=equity,
+                closes={s: aligned.reference_close(i, s) for s in {*target.weights, *quantities}},
+                tradable=market_data.tradable,
+                min_rebalance=config.min_rebalance,
+            )
 
     return dataclasses.replace(
         state,
@@ -178,5 +240,5 @@ def run(
             for s, qty in quantities.items()
         ),
         equity_curve=tuple(curve),
-        pending_orders=(),
+        pending_orders=pending,
     )
