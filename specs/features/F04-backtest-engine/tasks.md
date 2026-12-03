@@ -289,7 +289,7 @@
 
 ## Walk-forward
 
-- [ ] **T24** Arithmétique de dates et découpage en segments — R20
+- [x] **T24** Arithmétique de dates et découpage en segments — R20
   - Tests : `tests/backtest/test_walk_forward.py` :
     - `::test_add_months_end_of_month` (31/01 + 1 mois, 29/02 + 12 mois) ;
     - `::test_segments_contiguous_cover_period` (8 ans, `train_years=5`, `test_months=3`) ;
