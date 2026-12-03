@@ -135,7 +135,7 @@
   - Fichiers : `src/tradinghelper/backtest/__init__.py`, `src/tradinghelper/backtest/costs.py`.
   - Fini quand : tests verts ; `test_repo_hygiene.py::test_f04_module_is_pure[backtest/costs.py]` vert ; qualité verte.
 
-- [ ] **T11** Seuil de couverture en CI — R22
+- [x] **T11** Seuil de couverture en CI — R22
   - Tests : `tests/test_repo_hygiene.py::test_ci_python_job_runs_quality_gates` (attend
     `uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90`),
     `::test_direct_dependencies_declared` (existant, `pytest-cov` dans `dev`).

@@ -27,6 +27,7 @@ Vérifier l'installation :
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy --strict src/ && uv run pytest
+uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90  # seuil CI (F04)
 cd dashboard && npm run lint && npm run typecheck && npm run build && npm run check:dist
 ```
 

@@ -36,7 +36,7 @@ jobs:
       - name: Typage
         run: uv run mypy --strict src/
       - name: Tests
-        run: uv run pytest
+        run: uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90
 
   dashboard:
     runs-on: ubuntu-latest

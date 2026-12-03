@@ -149,15 +149,16 @@ def _declared(requirements: list[str]) -> set[str]:
 
 def test_direct_dependencies_declared() -> None:
     """F08 (plan) : numpy importé par `features/` est une dépendance directe, pas seulement
-    transitive ; hypothesis et jsonschema ne servent qu'aux tests (groupe `dev`)."""
+    transitive ; hypothesis, jsonschema et pytest-cov (F04 R22) ne servent qu'aux tests (groupe
+    `dev`)."""
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
     runtime = _declared(pyproject["project"]["dependencies"])
     dev = _declared(pyproject["dependency-groups"]["dev"])
 
     assert "numpy" in runtime
-    assert {"hypothesis", "jsonschema"} <= dev
-    assert not {"hypothesis", "jsonschema"} & runtime
+    assert {"hypothesis", "jsonschema", "pytest-cov"} <= dev
+    assert not {"hypothesis", "jsonschema", "pytest-cov"} & runtime
 
 
 @pytest.mark.parametrize(("package", "allowed"), sorted(PROVIDER_MODULES.items()))
@@ -533,6 +534,12 @@ def test_ci_uses_no_secrets() -> None:
     assert "secrets." not in CI_WORKFLOW.read_text(encoding="utf-8")
 
 
+# F04 R22 (P9) : couverture d'au moins 90 % de backtest/ et strategies/, imposée en CI.
+COVERAGE_COMMAND = (
+    "uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90"
+)
+
+
 def test_ci_python_job_runs_quality_gates() -> None:
     commands = _run_commands("python")
 
@@ -542,7 +549,7 @@ def test_ci_python_job_runs_quality_gates() -> None:
         "uv run ruff check .",
         "uv run ruff format --check .",
         "uv run mypy --strict src/",
-        "uv run pytest",
+        COVERAGE_COMMAND,
     ):
         assert command in commands, command
 
