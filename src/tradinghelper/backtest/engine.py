@@ -17,6 +17,7 @@ import dataclasses
 import math
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from fractions import Fraction
 from typing import TYPE_CHECKING, Final
 
 import numpy as np
@@ -297,6 +298,95 @@ def _orders(
     return tuple(orders)
 
 
+#: A6 : un ratio de split est rapproché de la fraction `p/q` la plus proche (`q <=
+#: SPLIT_MAX_DENOMINATOR`) si l'écart relatif est `< SPLIT_SNAP_TOLERANCE` ; avec des prix à 4
+#: décimales, `last_close / close` n'est pas exact (100,07 / 33,3567 = 2,999997 pour 3 pour 1).
+SPLIT_MAX_DENOMINATOR: Final = 100
+SPLIT_SNAP_TOLERANCE: Final = 1e-4
+
+
+@dataclass(frozen=True)
+class _SplitRatio:
+    """Ratio de split `r` : fraction exacte `p/q` (A6) ou, à défaut, quotient de prix brut."""
+
+    raw: float
+    exact: Fraction | None
+
+    @classmethod
+    def of(cls, last_close: float, close: float) -> _SplitRatio:
+        raw = last_close / close
+        snapped = Fraction(raw).limit_denominator(SPLIT_MAX_DENOMINATOR)
+        exact = snapped if abs(raw - float(snapped)) / raw < SPLIT_SNAP_TOLERANCE else None
+        return cls(raw=raw, exact=exact)
+
+    @property
+    def value(self) -> float:
+        return self.raw if self.exact is None else float(self.exact)
+
+    def scale(self, qty: int) -> tuple[int, float]:
+        """`(floor(qty * r), reliquat en actions)` ; calcul en entiers si `r = p/q`."""
+        if self.exact is None:
+            scaled = qty * self.raw
+            return math.floor(scaled), scaled - math.floor(scaled)
+        whole, rest = divmod(qty * self.exact.numerator, self.exact.denominator)
+        return whole, rest / self.exact.denominator
+
+
+def _adjust_for_splits(state: PortfolioState, market: MarketData, day: date) -> PortfolioState:
+    """Ajustements de reprise (R14), journalisés à `day`, première séance reprise.
+
+    Pour chaque position, `r = last_close / close` de la barre actuelle à `as_of` (absente :
+    erreur). `|r - 1| <= SPLIT_REVISION_TOLERANCE` : révision, rien à ajuster (seule la
+    valorisation des séances suivantes change). Sinon split, `r` rapproché de `p/q` (A6) :
+    `floor(qty * r)` actions, reliquat
+    crédité en cash sans frais, `avg_cost / r`, ordres en attente du symbole multipliés par `r`
+    (arrondi par défaut ; ramenés à 0, ils disparaissent), événement `split` de valeur `r`.
+    `equity_curve` et `trades` passés ne sont pas réécrits.
+    """
+    if state.as_of is None:
+        return state
+    as_of = state.as_of
+    cash = state.cash
+    positions: list[Position] = []
+    ratios: dict[str, _SplitRatio] = {}
+    events = list(state.events)
+    for position in state.positions:
+        bar = market.bar(position.symbol, as_of)
+        if bar is None:
+            raise EngineError(
+                f"{position.symbol} détenu sans barre à as_of {as_of.isoformat()} : "
+                "impossible de vérifier un split"
+            )
+        close = bar[4]
+        ratio = _SplitRatio.of(position.last_close, close)
+        if abs(ratio.raw - 1) <= SPLIT_REVISION_TOLERANCE:
+            positions.append(position)
+            continue
+        qty, rest = ratio.scale(position.qty)
+        cash = round(cash + round(rest * close, CASH_DECIMALS), CASH_DECIMALS)
+        if qty > 0:
+            positions.append(
+                Position(position.symbol, qty, position.avg_cost / ratio.value, last_close=close)
+            )
+        ratios[position.symbol] = ratio
+        events.append(Event(date=day, type="split", symbol=position.symbol, value=ratio.value))
+    if not ratios:
+        return state
+    pending: list[PendingOrder] = []
+    for order in state.pending_orders:
+        split = ratios.get(order.symbol)
+        qty = order.qty if split is None else split.scale(order.qty)[0]
+        if qty > 0:
+            pending.append(dataclasses.replace(order, qty=qty))
+    return dataclasses.replace(
+        state,
+        cash=cash,
+        positions=tuple(positions),
+        pending_orders=tuple(pending),
+        events=tuple(events),
+    )
+
+
 def run(
     strategy: Strategy,
     market_data: MarketData,
@@ -336,6 +426,7 @@ def run(
     missing = sorted({p.symbol for p in state.positions} - set(market_data.symbols))
     if missing:
         raise EngineError(f"symboles détenus absents des données de marché : {', '.join(missing)}")
+    state = _adjust_for_splits(state, market_data, days[0])
 
     aligned = _Aligned.build(market_data, days)
     book = _Book(

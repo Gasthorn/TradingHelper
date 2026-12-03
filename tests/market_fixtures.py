@@ -50,6 +50,18 @@ def flat_bars(days: Sequence[date], price: float = 100.0) -> list[Bar]:
     return bars_from_closes(days, [price] * len(days))
 
 
+def rewrite_split(bars: Sequence[Bar], effective: date, ratio: float) -> list[Bar]:
+    """Historique réécrit après un split `ratio` pour 1 effectif à `effective` (F01 R4) : prix
+    des barres antérieures divisés par `ratio` (4 décimales), volumes multipliés."""
+    rewritten: list[Bar] = []
+    for day, o, h, lo, c, a, volume in bars:
+        if day < effective:
+            o, h, lo, c, a = (round(x / ratio, 4) for x in (o, h, lo, c, a))
+            volume = round(volume * ratio)
+        rewritten.append((day, o, h, lo, c, a, volume))
+    return rewritten
+
+
 def make_market(
     prices: Mapping[str, Sequence[Bar]],
     *,

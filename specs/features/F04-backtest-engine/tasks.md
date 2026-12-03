@@ -237,7 +237,7 @@
   - Fichiers : `src/tradinghelper/backtest/engine.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T19** Splits et révisions à la reprise — R14
+- [x] **T19** Splits et révisions à la reprise — R14
   - Tests : `tests/backtest/test_resume.py` :
     - `::test_split_4_for_1` (`qty × 4`, `avg_cost / 4`, événement `split`, equity inchangée à 1e-6) ;
     - `::test_reverse_split_cash_in_lieu` (1:3, reliquat crédité sans frais) ;
