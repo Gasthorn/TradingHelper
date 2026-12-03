@@ -225,7 +225,7 @@
   - Fichiers : tests seulement (correctifs éventuels dans `engine.py`).
   - Fini quand : tests verts sur au moins 200 exemples hypothesis ; qualité verte.
 
-- [ ] **T18** Reprise incrémentale — R13, R15
+- [x] **T18** Reprise incrémentale — R13, R15
   - Tests : `tests/backtest/test_resume.py` :
     - `::test_resume_equals_single_run[cut_points]` (au moins 5 coupures, dont une avec `pending_orders` non vides et
       une juste avant un dividende ; état passé par `to_file` puis JSON, puis `from_file`) ;

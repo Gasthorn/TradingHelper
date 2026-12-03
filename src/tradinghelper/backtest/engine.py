@@ -324,6 +324,12 @@ def run(
     else:
         if start is not None:
             raise EngineError("`start` doit valoir None à la reprise d'un `state`")
+        if state.as_of is not None and end < state.as_of:
+            raise EngineError(
+                f"end {end.isoformat()} antérieur à as_of {state.as_of.isoformat()} de l'état"
+            )
+        if state.as_of is not None and end == state.as_of:
+            return state
         first = state.inception if state.as_of is None else state.as_of + timedelta(days=1)
         days = _simulated_sessions(market_data, first, end, calendar)
 
