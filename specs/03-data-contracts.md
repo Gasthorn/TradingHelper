@@ -53,16 +53,33 @@ volume en entier. Deux sérialisations d'un même contenu sont identiques octet 
   "strategy_id": "lgbm_dir5_v3",
   "inception": "2026-12-01",
   "initial_capital": 10000.0,
-  "as_of": "2026-11-23",
-  "cash": 1234.56,
-  "positions": [{ "symbol": "AAPL", "qty": 10, "avg_cost": 220.1 }],
-  "equity_curve": [["2026-12-01", 10000.0], ["2026-12-02", 10012.4]],
+  "seed": null,
+  "as_of": "2026-12-02",
+  "cash": 7798.0,
+  "positions": [{ "symbol": "AAPL", "qty": 10, "avg_cost": 220.1, "last_close": 223.34 }],
+  "equity_curve": [["2026-12-01", 10000.0], ["2026-12-02", 10031.4]],
   "trades": [
-    { "date": "2026-12-02", "symbol": "AAPL", "side": "BUY", "qty": 10, "price": 220.1, "fees": 1.0, "reason": "signal p=0.67" }
+    { "date": "2026-12-02", "symbol": "AAPL", "side": "BUY", "qty": 10, "price": 220.1, "fees": 1.0,
+      "reason": "signal p=0.67", "realized_pnl": null }
+  ],
+  "pending_orders": [
+    { "decided_on": "2026-12-02", "symbol": "MSFT", "side": "BUY", "qty": 4, "reason": "signal p=0.61" }
+  ],
+  "events": [
+    { "date": "2026-12-02", "type": "model_switch", "symbol": null, "value": null,
+      "from_model_id": "lgbm_dir5_20261115_9f8e7d", "to_model_id": "lgbm_dir5_20261122_ab12cd" }
   ]
 }
 ```
-Invariant : `cash + Σ(qty × close) == equity_curve[-1].value` (à 1e-6 près).
+Sémantique (F04) : prix ajustés des splits (§2) ; `price` = prix d'exécution à l'ouverture, slippage inclus ;
+`realized_pnl` renseigné pour une vente (`(price − avg_cost) × qty − fees`), `null` pour un achat ; `last_close` =
+clôture de référence à `as_of` (sert à détecter un split à la reprise, F04 R14) ; `as_of` à `null` tant qu'aucune
+séance n'a été simulée ; `seed` de la stratégie (`null` si déterministe, P4) ; `pending_orders` = ordres décidés à
+`as_of`, exécutés à l'ouverture de la séance suivante (P1). `events[].type ∈ {dividend, split, order_cancelled,
+model_switch}` : `value` = montant crédité (`dividend`) ou ratio (`split`), `null` sinon ; `from_model_id`/`to_model_id`
+renseignés pour `model_switch` (F07 R4) seulement. Montants (cash, frais, dividendes, `realized_pnl`) au centime.
+
+Invariant : `cash + Σ(qty × last_close) == equity_curve[-1].value` (à 1e-6 près).
 
 ## 4. Signaux — `data/signals/{YYYY-MM-DD}.json` (+ copie `latest.json`)
 ```json

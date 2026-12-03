@@ -67,7 +67,7 @@ TradingHelper/
 │   ├── cli.py
 │   ├── config.py
 │   ├── schemas.py               # Modèles pydantic (source de vérité des contrats)
-│   ├── data/        ingest.py, source.py, bars.py, storage.py, validate.py, quality.py, calendar.py
+│   ├── data/        ingest.py, source.py, bars.py, storage.py, validate.py, quality.py, calendar.py, market.py
 │   ├── features/    indicators.py, builder.py, labels.py
 │   ├── strategies/  base.py, buy_hold.py, random_trader.py, sma_cross.py, ml_classifier.py
 │   ├── backtest/    engine.py, costs.py, metrics.py, walk_forward.py
@@ -102,14 +102,19 @@ TradingHelper/
 ```python
 class Strategy(Protocol):
     id: str                                  # ex. "buy_hold", "random_s42", "lgbm_dir5_v3"
-    def fit(self, history: MarketData, until: date) -> None: ...    # no-op pour les baselines
-    def decide(self, ctx: DecisionContext) -> TargetWeights: ...
+    seed: int | None                         # recopié dans le portefeuille (P4)
+    def fit(self, history: MarketDataView, until: date) -> None: ...         # vue limitée à `until` ; no-op pour les baselines
+    def decide(self, ctx: DecisionContext) -> TargetWeights | None: ...     # None = ne rien changer
 ```
 
-- `DecisionContext` contient **uniquement** les données `<= ctx.date` (vue tronquée fournie par le moteur, P1)
-  + l'état courant du portefeuille.
-- `TargetWeights` = `dict[ticker, float]` avec `sum <= 1` (le reste en cash), poids `>= 0` (pas de short en v1).
-- Le moteur (`backtest.engine`) convertit les poids cibles en ordres, applique frais/slippage, exécute à l'open `t+1`.
+- `MarketData` (`data/market.py`, F04) : barres §2 par symbole + benchmark ; `view(until, since=None)` donne une vue
+  tronquée sans copie.
+- `DecisionContext` contient **uniquement** les données `<= ctx.date` (vue tronquée fournie par le moteur, P1 ; lire
+  au-delà lève `LookAheadError`) + l'état courant du portefeuille (cash, positions, poids, equity), jamais de labels.
+- `TargetWeights` = poids `symbol → float` avec `sum <= 1` (le reste en cash), poids `>= 0` (pas de short en v1),
+  + raisons facultatives par symbole (champ `reason` des trades).
+- Le moteur (`backtest.engine`) convertit les poids cibles en ordres, applique frais/slippage, exécute à l'open `t+1` ;
+  prix ajustés des splits, dividendes versés en cash (F04).
 - Les **signaux** affichés (BUY/HOLD/SELL + confiance) sont dérivés de la différence entre poids actuels et poids cibles
   et, pour les modèles ML, de la probabilité prédite.
 
