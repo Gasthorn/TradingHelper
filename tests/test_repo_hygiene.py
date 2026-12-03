@@ -271,6 +271,26 @@ def test_f04_module_is_pure(module: str) -> None:
     assert opens == []
 
 
+#: F04 T27 (R16, R22) : modules purs du moteur et harnais anti-look-ahead documentés.
+F04_PURE_MODULES_DOC = ("data/market.py", "backtest/costs.py", "backtest/metrics.py")
+LOOK_AHEAD_HARNESS = "tests/support/look_ahead.py"
+
+
+@pytest.mark.parametrize("doc", ["CLAUDE.md", "specs/02-architecture.md"])
+def test_docs_list_backtest_modules(doc: str) -> None:
+    """Une même ligne cite les trois modules purs de F04 comme purs ; le harnais est cité."""
+    text = (REPO_ROOT / doc).read_text(encoding="utf-8")
+    pure_lines = [
+        line
+        for line in text.splitlines()
+        if "pur" in line.lower() and all(module in line for module in F04_PURE_MODULES_DOC)
+    ]
+
+    assert pure_lines, f"{doc} : aucune ligne ne cite {F04_PURE_MODULES_DOC} comme purs"
+    assert LOOK_AHEAD_HARNESS in text
+    assert (REPO_ROOT / LOOK_AHEAD_HARNESS).is_file()
+
+
 def _random_uses(source: str) -> list[int]:
     """Lignes qui importent `random` / `numpy.random` ou accèdent à `np.random` / `numpy.random`."""
     lines: list[int] = []

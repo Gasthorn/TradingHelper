@@ -171,6 +171,28 @@ Erreur de configuration : config/universe.yaml: tickers: symbole dupliqué 'AAPL
 Le dossier de configuration est cherché dans cet ordre : variable d'environnement `TH_CONFIG_DIR`,
 puis `config/` à la racine du dépôt (trouvée en remontant depuis le dossier courant).
 
+## Moteur de backtest
+
+F04 fournit le moteur sous forme d'**API Python** ; il n'a pas de commande `th` avant F05 (baselines).
+
+```python
+from tradinghelper.backtest import engine, metrics, walk_forward
+from tradinghelper.data.storage import load_market_data
+
+market = load_market_data(root, universe, calendar=calendar, last_session=last_session)
+state = engine.run(strategy, market, start, end, config)          # PortfolioState (contrat §3)
+state = engine.run(strategy, market, None, later, config, state)  # reprise incrémentale (F07)
+scores = metrics.compute(state.equity_curve, state.trades, benchmark_adj_close)
+result = walk_forward.run(factory, market, start, end, config, train_years=5, test_months=3, step_months=3)
+```
+
+- Une décision prise à la clôture de `t` est exécutée à l'ouverture de la séance suivante, frais et slippage compris
+  (`config/backtest.yaml`) ; les dividendes sont versés en cash, les splits ajustés à la reprise (ADR 0002).
+- Une stratégie ne voit que les données `<= t` (lire au-delà lève `LookAheadError`) ; toute nouvelle stratégie doit
+  passer le harnais `tests/support/look_ahead.py::assert_no_look_ahead`.
+- Deux runs identiques donnent le même état (aucun aléa dans le moteur) ; la couverture de `backtest/` et
+  `strategies/` doit rester ≥ 90 % (seuil vérifié en CI).
+
 ## Dashboard
 
 URL publique : <https://gasthorn.github.io/TradingHelper/>, publiée par GitHub Actions après chaque

@@ -318,7 +318,7 @@
   - Fini quand : le test est vert en local, avec une durée mesurée inférieure à 1 s visée (affichée dans le message
     d'assertion), et vert en CI.
 
-- [ ] **T27** Documentation et hygiène — R16, R22
+- [x] **T27** Documentation et hygiène — R16, R22
   - Tests : `tests/test_repo_hygiene.py::test_docs_list_backtest_modules` (`CLAUDE.md` et `02-architecture.md` citent
     `data/market.py`, `backtest/costs.py`, `backtest/metrics.py` parmi les modules purs et le harnais
     `tests/support/look_ahead.py`).
