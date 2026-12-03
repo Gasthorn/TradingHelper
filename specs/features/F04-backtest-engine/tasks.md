@@ -146,7 +146,7 @@
     - la commande de couverture sort en 0 en local (backtest/ et strategies/ ≥ 90 % à ce stade) ;
     - qualité verte.
 
-- [ ] **T12** `PortfolioState` et conversion vers `PortfolioFile` — R15, R16, R13
+- [x] **T12** `PortfolioState` et conversion vers `PortfolioFile` — R15, R16, R13
   - Tests : `tests/backtest/test_state.py` :
     - `::test_initial_state` (`as_of` à `None`, cash = capital, `seed` recopié, courbes vides) ;
     - `::test_roundtrip_exact` (hypothesis : `from_file(to_file(s)) == s`, y compris via `model_dump_json` puis
