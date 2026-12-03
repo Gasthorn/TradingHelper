@@ -189,7 +189,7 @@
   - Fichiers : `src/tradinghelper/backtest/engine.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T15** Exécution à l'ouverture, `avg_cost`, `realized_pnl` — R9, R10, R11
+- [x] **T15** Exécution à l'ouverture, `avg_cost`, `realized_pnl` — R9, R10, R11
   - Tests : `tests/backtest/test_engine.py` :
     - `::test_order_decided_t_executed_open_t_plus_1` (prix `round(open × (1 ± s), 4)`, frais R9) ;
     - `::test_sells_before_buys` (la vente finance l'achat) ;

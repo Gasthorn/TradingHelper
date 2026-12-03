@@ -1,7 +1,8 @@
-"""F04 : moteur de backtest `engine.run` (T13 : boucle, valorisation, `None` ; T14 : ordres)."""
+"""F04 : moteur de backtest `engine.run` (T13 boucle et valorisation, T14 ordres, T15 exécution)."""
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -9,7 +10,7 @@ import pytest
 
 from market_fixtures import BENCHMARK, bars_from_closes, flat_bars, make_market, sessions
 from tradinghelper.backtest.engine import EngineError, run
-from tradinghelper.backtest.state import PendingOrder, PortfolioState, Position
+from tradinghelper.backtest.state import Event, PendingOrder, PortfolioState, Position, Trade
 from tradinghelper.config import BacktestConfig
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.market import MarketData
@@ -377,3 +378,200 @@ def test_invalid_weights_propagate() -> None:
         _orders({"ZZZ": 0.5}, market=market)
     with pytest.raises(InvalidTargetWeights):
         _orders({"AAPL": 0.7, BENCHMARK: 0.4}, market=market)
+
+
+# --- T15 : exécution à l'ouverture, avg_cost, realized_pnl (R9, R10, R11) -------------------------
+
+NO_COSTS = BacktestConfig(
+    initial_capital=10_000.0, commission_fixed=0.0, commission_pct=0.0, slippage_bps=0.0
+)
+
+
+@dataclass
+class Scripted:
+    """Stratégie qui renvoie `plan[t]` à la séance `t`, `None` sinon."""
+
+    plan: dict[date, dict[str, float]]
+    id: str = "idle"
+    seed: int | None = 3
+
+    def fit(self, history: object, until: date) -> None:  # pragma: no cover - non appelé
+        raise AssertionError("run n'appelle pas fit")
+
+    def decide(self, ctx: DecisionContext) -> TargetWeights | None:
+        weights = self.plan.get(ctx.date)
+        return None if weights is None else TargetWeights(weights)
+
+
+def _priced(**series: tuple[list[float], list[float]]) -> MarketData:
+    """Marché sur DAYS : `symbole=(clôtures, ouvertures)`, benchmark plat."""
+    prices = {
+        symbol: bars_from_closes(DAYS, closes, opens=opens)
+        for symbol, (closes, opens) in series.items()
+    }
+    prices[BENCHMARK] = flat_bars(DAYS)
+    return make_market(prices)
+
+
+def test_order_decided_t_executed_open_t_plus_1() -> None:
+    config = CONFIG.model_copy(update={"commission_pct": 0.001})  # fixe 1, 5 pb de slippage
+    market = _priced(AAPL=([100.0] * 10, [100.0] + [101.0] * 9))
+
+    state = run(Scripted({DAYS[0]: {"AAPL": 0.4}}), market, DAYS[0], DAYS[2], config)
+
+    # floor(0,4 * 10 000 / 100) = 40 ; prix round(101 * 1,0005, 4) = 101,0505 ;
+    # frais round(1 + 0,001 * 40 * 101,0505, 2) = 5,04 ; cash 10 000 - 4 042,02 - 5,04.
+    assert state.trades == (Trade(DAYS[1], "AAPL", "BUY", 40, 101.0505, 5.04, "rebalance", None),)
+    assert state.cash == 5952.94
+    assert state.positions == (Position("AAPL", 40, 101.0505, 100.0),)
+    assert state.equity_curve[0] == (DAYS[0], 10_000.0, 10_000.0)
+    assert state.equity_curve[1] == (DAYS[1], 5952.94 + 40 * 100.0, 5952.94)
+    assert state.pending_orders == ()
+    state.to_file()
+
+
+def test_sell_price_slippage_down() -> None:
+    market = _priced(AAPL=([100.0] * 10, [100.0] + [101.0] * 9))
+    held = _holding(DAYS[0], 0.0, (Position("AAPL", 10, 90.0, 100.0),))
+
+    state = run(Scripted({DAYS[1]: {}}), market, None, DAYS[2], CONFIG, held)
+
+    # round(101 * 0,9995, 4) = 100,9495 ; frais 1 ; pnl round((prix - avg_cost) * qty - frais, 2).
+    pnl = round((100.9495 - 90.0) * 10 - 1.0, 2)
+    assert state.trades == (Trade(DAYS[2], "AAPL", "SELL", 10, 100.9495, 1.0, "rebalance", pnl),)
+    assert state.cash == round(10 * 100.9495 - 1.0, 2)
+    assert state.positions == ()
+
+
+def test_sells_before_buys() -> None:
+    market = _market(AAPL=[100.0] * 10, MSFT=[50.0] * 10)
+    held = _holding(DAYS[0], 0.0, (Position("AAPL", 50, 100.0, 100.0),))
+
+    state = run(Scripted({DAYS[1]: {"MSFT": 0.9}}), market, None, DAYS[2], NO_COSTS, held)
+
+    # La vente d'AAPL (5 000) finance l'achat de floor(0,9 * 5 000 / 50) = 90 MSFT.
+    assert [(t.symbol, t.side, t.qty) for t in state.trades] == [
+        ("AAPL", "SELL", 50),
+        ("MSFT", "BUY", 90),
+    ]
+    assert state.cash == 500.0
+    assert state.positions == (Position("MSFT", 90, 50.0, 50.0),)
+
+
+def test_buys_reduced_when_cash_short() -> None:
+    market = _priced(
+        AAPL=([100.0] * 10, [100.0] + [110.0] * 9),
+        MSFT=([100.0] * 10, [100.0] + [110.0] * 9),
+    )
+
+    state = run(Scripted({DAYS[0]: {"AAPL": 0.5, "MSFT": 0.5}}), market, DAYS[0], DAYS[1], NO_COSTS)
+
+    # 50 + 50 demandés à 110 = 11 000 > 10 000 : prorata floor(50 * 10 000 / 11 000) = 45.
+    assert [(t.symbol, t.qty) for t in state.trades] == [("AAPL", 45), ("MSFT", 45)]
+    assert state.cash == 100.0
+
+
+def test_zero_qty_order_not_charged() -> None:
+    config = NO_COSTS.model_copy(update={"commission_fixed": 1.0})
+    market = _priced(
+        AAPL=([100.0] * 10, [100.0] + [102.0] * 9),
+        MSFT=([100.0] * 10, [100.0] * 10),
+    )
+
+    state = run(Scripted({DAYS[0]: {"AAPL": 0.98, "MSFT": 0.01}}), market, DAYS[0], DAYS[1], config)
+
+    # 98 AAPL à 102 + 1 MSFT à 100 + 2 de frais = 10 098 > 10 000 ;
+    # alpha = 9 998 / 10 096 : AAPL 97, MSFT 0 (ni exécuté ni facturé).
+    assert [(t.symbol, t.qty, t.fees) for t in state.trades] == [("AAPL", 97, 1.0)]
+    assert state.cash == 10_000.0 - 97 * 102.0 - 1.0
+    assert state.events == ()
+
+
+def test_order_cancelled_without_open() -> None:
+    gap = [d for d in DAYS if d != DAYS[1]]
+    market = make_market({"AAPL": flat_bars(gap), BENCHMARK: flat_bars(DAYS)})
+
+    state = run(Scripted({DAYS[0]: {"AAPL": 0.5}}), market, DAYS[0], DAYS[3], CONFIG)
+
+    assert state.trades == ()
+    assert state.events == (Event(DAYS[1], "order_cancelled", "AAPL", None),)
+    assert state.positions == ()
+    assert state.cash == 10_000.0
+    state.to_file()
+
+
+def test_sell_capped_to_held() -> None:
+    market = _market(AAPL=[100.0] * 10)
+    held = dataclasses.replace(
+        _holding(DAYS[0], 0.0, (Position("AAPL", 10, 100.0, 100.0),)),
+        pending_orders=(PendingOrder(DAYS[0], "AAPL", "SELL", 20, "exit"),),
+    )
+
+    state = run(Idle(), market, None, DAYS[2], NO_COSTS, held)
+
+    assert state.trades == (Trade(DAYS[1], "AAPL", "SELL", 10, 100.0, 0.0, "exit", 0.0),)
+    assert state.positions == ()
+    assert state.cash == 1000.0
+
+
+def test_avg_cost_and_realized_pnl_sequence() -> None:
+    config = NO_COSTS.model_copy(update={"commission_fixed": 1.0})
+    opens = [100.0, 100.0, 110.0, 120.0, 130.0] + [100.0] * 5
+    market = _priced(AAPL=([100.0] * 10, opens))
+    plan = {
+        DAYS[0]: {"AAPL": 0.1},  # 10 achetées à 100
+        DAYS[1]: {"AAPL": 0.201},  # floor(0,201 * 9 999 / 100) = 20 : 10 achetées à 110
+        DAYS[2]: {"AAPL": 0.051},  # floor(0,051 * 9 898 / 100) = 5 : 15 vendues à 120
+        DAYS[3]: {},  # 5 vendues à 130
+    }
+
+    state = run(Scripted(plan), market, DAYS[0], DAYS[4], config)
+
+    assert [(t.side, t.qty, t.price, t.realized_pnl) for t in state.trades] == [
+        ("BUY", 10, 100.0, None),
+        ("BUY", 10, 110.0, None),
+        ("SELL", 15, 120.0, round((120.0 - 105.0) * 15 - 1.0, 2)),
+        ("SELL", 5, 130.0, round((130.0 - 105.0) * 5 - 1.0, 2)),
+    ]
+    assert state.positions == ()
+    assert state.cash == 10_000.0 - 1001 - 1101 + 1799 + 649
+
+
+def test_avg_cost_unchanged_by_partial_sale() -> None:
+    config = NO_COSTS.model_copy(update={"commission_fixed": 1.0})
+    opens = [100.0, 100.0, 110.0, 120.0] + [100.0] * 6
+    market = _priced(AAPL=([100.0] * 10, opens))
+    plan = {DAYS[0]: {"AAPL": 0.1}, DAYS[1]: {"AAPL": 0.201}, DAYS[2]: {"AAPL": 0.051}}
+
+    state = run(Scripted(plan), market, DAYS[0], DAYS[3], config)
+
+    assert state.positions == (Position("AAPL", 5, 105.0, 100.0),)
+
+
+def test_buy_and_hold_no_dividend_exact() -> None:
+    closes = [100.0, 103.0, 101.5, 99.0, 104.25, 107.0, 106.0, 108.5, 110.0, 111.75]
+    opens = [100.0, 99.5, 102.0, 101.0, 99.5, 104.0, 107.5, 106.0, 108.0, 110.5]
+    market = _priced(AAPL=(closes, opens))
+    capital = NO_COSTS.initial_capital
+
+    state = run(Scripted({DAYS[0]: {"AAPL": 1.0}}), market, DAYS[0], DAYS[-1], NO_COSTS)
+
+    qty = int(capital // closes[0])
+    assert opens[1] <= closes[0]
+    assert [(t.qty, t.price) for t in state.trades] == [(qty, opens[1])]
+    expected = capital - qty * opens[1] + qty * closes[-1]
+    assert abs(state.equity_curve[-1][1] - expected) <= 1e-9
+
+
+def test_sale_never_makes_cash_negative() -> None:
+    """R11 : une vente dont les frais dépassent le produit est annulée (pas de cash négatif)."""
+    config = NO_COSTS.model_copy(update={"commission_fixed": 5.0})
+    market = _market(PENNY=[1.0] * 10)
+    held = _holding(DAYS[0], 0.0, (Position("PENNY", 2, 1.0, 1.0),))
+
+    state = run(Scripted({DAYS[1]: {}}), market, None, DAYS[2], config, held)
+
+    assert state.trades == ()
+    assert state.events == (Event(DAYS[2], "order_cancelled", "PENNY", None),)
+    assert state.positions == (Position("PENNY", 2, 1.0, 1.0),)
+    assert state.cash == 0.0

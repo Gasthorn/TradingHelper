@@ -15,13 +15,20 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
-from tradinghelper.backtest.state import PendingOrder, PortfolioState, Position
+from tradinghelper.backtest.costs import (
+    cash_after_buy,
+    cash_after_sell,
+    execution_price,
+    fees,
+    fit_buys_to_cash,
+)
+from tradinghelper.backtest.state import Event, PendingOrder, PortfolioState, Position, Trade
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.strategies.base import DecisionContext, validate_weights
 
@@ -79,6 +86,111 @@ class _Aligned:
             return None
         close = float(self.close[row, column])
         return None if math.isnan(close) else close
+
+    def opening(self, row: int, symbol: str) -> float | None:
+        """Ouverture à la ligne `row` ; `None` si le symbole n'a pas de barre ce jour-là."""
+        column = self.column.get(symbol)
+        if column is None:
+            return None
+        price = float(self.open[row, column])
+        return None if math.isnan(price) else price
+
+
+@dataclass
+class _Book:
+    """Portefeuille en cours de simulation (mutable, propre à un appel de `run`)."""
+
+    cash: float
+    quantities: dict[str, int]
+    avg_costs: dict[str, float]
+    trades: list[Trade] = field(default_factory=list)
+    events: list[Event] = field(default_factory=list)
+
+    def cancel(self, day: date, symbol: str) -> None:
+        self.events.append(Event(date=day, type="order_cancelled", symbol=symbol, value=None))
+
+    def execute(
+        self,
+        day: date,
+        orders: Sequence[PendingOrder],
+        opens: Mapping[str, float | None],
+        config: BacktestConfig,
+    ) -> None:
+        """Ventes puis achats à l'ouverture de `day` (R9, R10, R11).
+
+        Ordre sans barre à `day` : annulé, journalisé, non reporté. Vente limitée à la quantité
+        détenue ; une vente qui rendrait le cash négatif (frais > produit) est annulée (R11).
+        Achats ajustés au cash par `fit_buys_to_cash` ; un achat ramené à 0 n'est pas facturé.
+        """
+        executable: list[tuple[PendingOrder, float]] = []
+        for order in orders:
+            open_ = opens.get(order.symbol)
+            if open_ is None:
+                self.cancel(day, order.symbol)
+            else:
+                executable.append((order, open_))
+        for order, open_ in executable:
+            if order.side == "SELL":
+                self._sell(day, order, execution_price(open_, "SELL", config.slippage_bps), config)
+        buys = {
+            order.symbol: (order, execution_price(open_, "BUY", config.slippage_bps))
+            for order, open_ in executable
+            if order.side == "BUY"
+        }
+        requested = [(symbol, order.qty, price) for symbol, (order, price) in buys.items()]
+        for symbol, qty in fit_buys_to_cash(requested, self.cash, config):
+            order, price = buys[symbol]
+            self._buy(day, order, qty, price, config)
+
+    def _sell(self, day: date, order: PendingOrder, price: float, config: BacktestConfig) -> None:
+        held = self.quantities.get(order.symbol, 0)
+        qty = min(order.qty, held)
+        if qty == 0:
+            return
+        cash = cash_after_sell(self.cash, qty, price, config)
+        if cash < 0:
+            self.cancel(day, order.symbol)
+            return
+        cost = fees(qty, price, config)
+        avg_cost = self.avg_costs[order.symbol]
+        self.trades.append(
+            Trade(
+                date=day,
+                symbol=order.symbol,
+                side="SELL",
+                qty=qty,
+                price=price,
+                fees=cost,
+                reason=order.reason,
+                realized_pnl=round((price - avg_cost) * qty - cost, 2),
+            )
+        )
+        self.cash = cash
+        if qty == held:
+            del self.quantities[order.symbol], self.avg_costs[order.symbol]
+        else:
+            self.quantities[order.symbol] = held - qty
+
+    def _buy(
+        self, day: date, order: PendingOrder, qty: int, price: float, config: BacktestConfig
+    ) -> None:
+        held = self.quantities.get(order.symbol, 0)
+        previous = self.avg_costs.get(order.symbol, 0.0)
+        self.trades.append(
+            Trade(
+                date=day,
+                symbol=order.symbol,
+                side="BUY",
+                qty=qty,
+                price=price,
+                fees=fees(qty, price, config),
+                reason=order.reason,
+                realized_pnl=None,
+            )
+        )
+        self.cash = cash_after_buy(self.cash, qty, price, config)
+        self.quantities[order.symbol] = held + qty
+        self.avg_costs[order.symbol] = (held * previous + qty * price) / (held + qty)
 
 
 def _simulated_sessions(
@@ -185,35 +297,45 @@ def run(
         raise EngineError(f"symboles détenus absents des données de marché : {', '.join(missing)}")
 
     aligned = _Aligned.build(market_data, days)
-    cash = state.cash
-    quantities = {p.symbol: p.qty for p in state.positions}
-    avg_costs = {p.symbol: p.avg_cost for p in state.positions}
+    book = _Book(
+        cash=state.cash,
+        quantities={p.symbol: p.qty for p in state.positions},
+        avg_costs={p.symbol: p.avg_cost for p in state.positions},
+        trades=list(state.trades),
+        events=list(state.events),
+    )
     curve = list(state.equity_curve)
     closes: dict[str, float] = {}
     pending = state.pending_orders
 
     for i, day in enumerate(days):
-        # 1. Dividendes (R12) et 2. exécution à l'ouverture (R9) : tâches suivantes de F04.
+        # 1. Dividendes (R12) : T16.
+        # 2. Exécution à l'ouverture des ordres décidés à la séance précédente (R9) ; aucun report.
         if pending:
-            raise NotImplementedError("exécution des ordres en attente : F04 T15")
+            book.execute(
+                day, pending, {o.symbol: aligned.opening(i, o.symbol) for o in pending}, config
+            )
+            pending = ()
         # 3. Valorisation à la clôture de référence (R7).
-        closes = {s: float(aligned.close[i, aligned.column[s]]) for s in quantities}
+        closes = {s: float(aligned.close[i, aligned.column[s]]) for s in book.quantities}
         undefined = sorted(s for s, c in closes.items() if np.isnan(c))
         if undefined:
             raise EngineError(
                 f"{day.isoformat()} : aucune clôture de référence pour {', '.join(undefined)}"
             )
-        equity = _equity(cash, quantities, closes)
-        curve.append((day, equity, cash))
+        equity = _equity(book.cash, book.quantities, closes)
+        curve.append((day, equity, book.cash))
         # 4. Décision (P1 : vue limitée à `day`).
         weights = (
-            {s: qty * closes[s] / equity for s, qty in quantities.items()} if equity > 0 else {}
+            {s: qty * closes[s] / equity for s, qty in book.quantities.items()}
+            if equity > 0
+            else {}
         )
         ctx = DecisionContext(
             date=day,
             data=market_data.view(day),
-            cash=cash,
-            positions=quantities,
+            cash=book.cash,
+            positions=book.quantities,
             weights=weights,
             equity=equity,
         )
@@ -223,10 +345,12 @@ def run(
             pending = _orders(
                 day,
                 target,
-                quantities=quantities,
+                quantities=book.quantities,
                 weights=weights,
                 equity=equity,
-                closes={s: aligned.reference_close(i, s) for s in {*target.weights, *quantities}},
+                closes={
+                    s: aligned.reference_close(i, s) for s in {*target.weights, *book.quantities}
+                },
                 tradable=market_data.tradable,
                 min_rebalance=config.min_rebalance,
             )
@@ -234,11 +358,13 @@ def run(
     return dataclasses.replace(
         state,
         as_of=days[-1],
-        cash=cash,
+        cash=book.cash,
         positions=tuple(
-            Position(symbol=s, qty=qty, avg_cost=avg_costs[s], last_close=closes[s])
-            for s, qty in quantities.items()
+            Position(symbol=s, qty=qty, avg_cost=book.avg_costs[s], last_close=closes[s])
+            for s, qty in book.quantities.items()
         ),
         equity_curve=tuple(curve),
+        trades=tuple(book.trades),
         pending_orders=pending,
+        events=tuple(book.events),
     )
