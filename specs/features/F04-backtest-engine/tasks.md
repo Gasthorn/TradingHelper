@@ -10,7 +10,7 @@
 
 ## Décision et configuration
 
-- [ ] **T1** ADR 0002 : actions sur titres dans le moteur — R12, R14
+- [x] **T1** ADR 0002 : actions sur titres dans le moteur — R12, R14
   - Tests : aucun (document).
   - Fichiers : `specs/adr/0002-actions-sur-titres-moteur.md` (template `specs/_templates/adr.md`).
   - Fini quand : l'ADR est au statut « Acceptée » et contient :

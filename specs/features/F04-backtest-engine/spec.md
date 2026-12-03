@@ -1,6 +1,6 @@
 # F04 — Moteur de backtest & métriques
 
-- **Statut** : 🧭 Planned
+- **Statut** : 🚧 In progress
 - **Milestone** : M2
 - **Dépend de** : F01 (format des prix §2), F02 (règles de qualité bloquantes, `data/quality.py`)
 - **Contrats** : `03-data-contracts.md` §2 (lecture), §3 (portefeuille : F04 complète le contrat et crée le modèle
