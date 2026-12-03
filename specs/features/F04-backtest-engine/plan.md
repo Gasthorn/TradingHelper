@@ -339,6 +339,8 @@ dividendes et splits ingérée depuis yfinance) et conséquences (limites de la 
 7. **« Cible » de R8 = quantité cible** (validée pendant T14) : l'exception à `min_rebalance` s'applique à une entrée
    (position 0, quantité cible > 0) ou à une sortie complète (quantité cible `floor(w × E / c)` égale à 0, position > 0).
    Un poids cible positif inférieur au prix d'une action vaut donc sortie complète.
+8. **Vente dont les frais dépassent le produit** (validée pendant T15) : elle rendrait le cash négatif (R11). Elle est
+   annulée et journalisée en `order_cancelled`, comme un ordre sans barre à l'ouverture (R9) ; la position est conservée.
 
 ## Questions pour l'humain
 Aucune.
