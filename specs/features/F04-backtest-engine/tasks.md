@@ -249,7 +249,7 @@
     (réécriture d'historique simulant F01 R4).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T20** Harnais anti-look-ahead — R3, R4
+- [x] **T20** Harnais anti-look-ahead — R3, R4
   - Tests : `tests/backtest/test_look_ahead.py` :
     - `::test_spy_strategy_raises[by_date|by_index]` ;
     - `::test_fit_spy_never_sees_beyond_until` ;
