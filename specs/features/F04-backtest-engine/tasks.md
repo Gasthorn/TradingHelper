@@ -311,7 +311,7 @@
 
 ## Performance et documentation
 
-- [ ] **T26** Budget de performance — R21
+- [x] **T26** Budget de performance — R21
   - Tests : `tests/backtest/test_performance.py::test_run_21_symbols_2520_sessions_under_2s` (données synthétiques
     seedées, stratégie à poids aléatoires seedés qui rééquilibre chaque séance ; mesure de `run` seul).
   - Fichiers : test ; optimisation éventuelle de `engine.py` (profilage avec `cProfile`, pas de nouvelle dépendance).
