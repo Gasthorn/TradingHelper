@@ -267,6 +267,55 @@ def test_f04_module_is_pure(module: str) -> None:
     assert opens == []
 
 
+def _random_uses(source: str) -> list[int]:
+    """Lignes qui importent `random` / `numpy.random` ou accèdent à `np.random` / `numpy.random`."""
+    lines: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            names = [module, *(f"{module}.{alias.name}" for alias in node.names)]
+        elif (
+            isinstance(node, ast.Attribute)
+            and node.attr == "random"
+            and isinstance(node.value, ast.Name)
+            and node.value.id in {"np", "numpy"}
+        ):
+            names = ["numpy.random"]
+        else:
+            continue
+        if any(n == "random" or n.startswith(("random.", "numpy.random")) for n in names):
+            lines.append(node.lineno)
+    return lines
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import random",
+        "from random import choice",
+        "import numpy.random",
+        "from numpy import random",
+        "from numpy.random import default_rng",
+        "import numpy as np; np.random.default_rng(0)",
+    ],
+)
+def test_random_uses_detects(source: str) -> None:
+    assert _random_uses(source)
+
+
+def test_backtest_never_imports_random() -> None:
+    """F04 R16 (P4) : le moteur n'a aucune stochasticité (l'aléa reste dans les stratégies)."""
+    offenders = [
+        f"{path.name}:{line}"
+        for path in sorted((REPO_ROOT / "src" / "tradinghelper" / "backtest").glob("*.py"))
+        for line in _random_uses(path.read_text(encoding="utf-8"))
+    ]
+
+    assert offenders == []
+
+
 #: F08 (plan) : `export/build.py` construit les fichiers en mémoire, sans aucune E/S.
 BUILD_FORBIDDEN_IMPORTS = (
     "os",

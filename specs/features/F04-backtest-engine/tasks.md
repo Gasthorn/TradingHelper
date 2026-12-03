@@ -213,7 +213,7 @@
   - Fichiers : `src/tradinghelper/backtest/engine.py` (matrice des dividendes, `DIVIDEND_MIN_RATIO`).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T17** Invariants et déterminisme — R7, R11, R16
+- [x] **T17** Invariants et déterminisme — R7, R11, R16
   - Tests : `tests/backtest/test_engine_properties.py` :
     - `::test_invariants_hold_every_session` (hypothesis : poids aléatoires seedés, trous, prix, frais ; à chaque séance
       `cash + Σ qty × c == E` à 1e-6, `cash == equity_curve[-1][2]`, `cash >= 0`, `qty` entiers `>= 0`) ;
