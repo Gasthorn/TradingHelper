@@ -32,6 +32,19 @@ et ne promouvoir que ceux qui battent les baselines.
 - [ ] Deux entraînements avec le même seed et les mêmes données produisent le même `model.txt`.
 - [ ] `model_card.json` validé par son schéma, contient `git_sha` et `data_hash`.
 
+## Questions ouvertes
+Héritées de F03 (revue du 2026-12-03 et plan du 2026-12-04), à trancher avant ✅ Approved :
+- **Coût des features par séance** : appeler `features.builder.build(ctx.data, ctx.date)` à chaque `decide` recalcule
+  tout l'historique (≈ 0,5 s × 2 500 séances), incompatible avec le budget du moteur (F04 R21) et R6. Les récurrences
+  (EMA, RSI, ATR) dépendent de tout l'historique : pas de calcul exact sur une fenêtre de queue. F03 garantit (et teste)
+  que les lignes `<= t` de `build(data, until=T)` ne dépendent pas de `T >= t` : choisir le mécanisme qui en profite
+  (matrice pré-calculée puis lue ligne `t`, cache contrôlé par le harnais anti-look-ahead…), éventuellement par ADR.
+- **Warm-up dans le walk-forward** : `walk_forward.run` (F04) passe à `fit` une vue bornée par `since = train_start` ;
+  un `build` sur cette vue perd 251 séances (≈ 1 an sur 5) et les récurrences repartent de `train_start`. Construire
+  les features sur l'historique complet jusqu'à `train_end`, ou demander un amendement de F04.
+- **`feature_set_version`** : enregistrer `features.builder.FEATURE_SET_VERSION` dans `model_card.json` (modification du
+  contrat §5, F03 Q6).
+
 ## Backlog (v2+)
 `logreg_dir5` (baseline linéaire), régression de rendement, modèles séquentiels (LSTM/TCN), RL (PPO via stable-baselines3),
 features de sentiment news, méta-modèle d'ensemble.

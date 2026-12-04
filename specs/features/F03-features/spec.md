@@ -1,6 +1,6 @@
 # F03 — Feature engineering & labels
 
-- **Statut** : ✅ Approved
+- **Statut** : 🧭 Planned
 - **Milestone** : M2
 - **Dépend de** : F01 (format des prix), F02 (données validées), F04 (type `MarketData`) ; F08 (M1) crée
   `features/indicators.py` avec SMA, Bollinger et RSI, que F03 reprend et étend
@@ -50,8 +50,8 @@ réutilisable par les stratégies ML (F06), l'heuristique SMA (F05) et le paper 
   | `close_ema_10`, `_20`, `_50`, `_200` | `c_t / ema(c, n)_t - 1` | `n-1` |
   | `rsi_14` | `rsi_wilder(c, 14)` | 14 |
   | `macd`, `macd_signal`, `macd_hist` | sorties de `macd(c, 12, 26, 9)` divisées par `c_t` | 25, 33, 33 |
-  | `bb_pctb_20` | `(c_t - bas) / (haut - bas)` de `bollinger(c, 20, 2)` ; `0.5` si `haut == bas` | 19 |
-  | `bb_width_20` | `(haut - bas) / milieu` ; `0` si `haut == bas` | 19 |
+  | `bb_pctb_20` | `(c_t - bas) / (haut - bas)` de `bollinger(c, 20, 2)` ; `0.5` si bandes confondues (`haut - bas <= 1e-9 × milieu`) | 19 |
+  | `bb_width_20` | `(haut - bas) / milieu` ; `0` si bandes confondues | 19 |
   | `atr_14` | `atr_wilder(a_high, a_low, c, 14)_t / c_t` | 14 |
   | `vol_20` | écart-type (`ddof=1`) de `logret_1` sur 20 valeurs (`t-19..t`), × `√252` | 20 |
   | `volume_rel_20` | `volume_t / moyenne(volume_{t-19..t})` (fenêtre incluant `t`) ; `NaN` si la moyenne est nulle | 19 |
@@ -97,8 +97,9 @@ réutilisable par les stratégies ML (F06), l'heuristique SMA (F05) et le paper 
 
 ## Critères d'acceptation
 - [ ] Test de propriété (hypothesis), sur `market_data` synthétique de 1 à 3 symboles + benchmark, 260 à 600 séances
-  (dates communes) : pour toute date `t` et `k ∈ [1, 50]`, `build(data, until=t)` et `build(data[:t+k], until=t)` sont
-  égaux, de même que `direction(data, until=t)` et `direction(data[:t+k], until=t)`. (R3, R4, R6)
+  (dates communes) : pour toute date `t` et `k ∈ [1, 50]`, `build(data, until=t)` et `build(data.truncated(d_{t+k}), until=t)` sont
+  égaux, de même que `direction(data, until=t)` et `direction(data.truncated(d_{t+k}), until=t)`, où
+  `d_{t+k}` est la date de la séance `t+k` et `truncated` la copie physiquement tronquée de F04. (R3, R4, R6)
 - [ ] `ema`, `macd`, `atr_wilder`, `rolling_max`, `rolling_std` comparés à une fixture de référence calculée sans numpy
   (fractions exactes, méthode de F08), à 1e-9 ; warm-up conforme. (R1)
 - [ ] Les tests F08 de `sma`, `bollinger`, `rsi_wilder` passent sans modification. (R1)
@@ -145,3 +146,8 @@ réutilisable par les stratégies ML (F06), l'heuristique SMA (F05) et le paper 
 - **Q9** Fenêtres des features fixées dans le code (versionnées par `FEATURE_SET_VERSION`) ; `h` et `threshold` dans
   la config de la famille de modèles (F06).
 - **Q10** Seuil de 30 s mesuré par un test en CI sur `ubuntu-latest`, données synthétiques.
+
+## Amendements (plan du 2026-12-04)
+- **A1 (R2)** Bandes de Bollinger « confondues » si `haut - bas <= 1e-9 × milieu` (au lieu de `haut == bas`) : l'écart-type
+  numpy d'une fenêtre constante n'est pas exactement nul (ex. 20 × 0,1 → 1,4e-17), ce qui rendait `bb_pctb_20` arbitraire.
+- **A2 (critère hypothesis)** `data[:t+k]` désigne `market_data.truncated(date de la séance t+k)` (copie physique, F04).
