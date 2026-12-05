@@ -5,6 +5,9 @@
 `[0, 1]` ; `None` si `v` est `None` ou si `X` est vide. Le sens de chaque métrique classable est
 donné par `HIGHER_IS_BETTER` (spec F05, Définitions) ; `turnover`, `exposure` et `beta` n'en ont
 pas. Utilisé par `th promote` (F06 R4, seuil sur `sharpe`) et par l'export (F08 R16).
+
+`percentile_summary` résume une métrique sur les seeds : P5, P25, P50, P75, P95 par
+`numpy.percentile` (interpolation linéaire) sur les valeurs non nulles, tous `None` sinon (R14).
 """
 
 from __future__ import annotations
@@ -12,6 +15,13 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Final
+
+import numpy as np
+
+from tradinghelper.schemas import PercentileSummary
+
+#: Percentiles résumant la distribution (contrat §8, boîtes à moustaches de F09).
+PERCENTILES: Final = (5, 25, 50, 75, 95)
 
 #: Métrique de classement par défaut (F06 R4, F08 R16).
 DEFAULT_RANKING_METRIC: Final = "sharpe"
@@ -50,3 +60,15 @@ def random_percentile(
         beaten = sum(1 for x in known if x > value)
     ties = sum(1 for x in known if x == value)
     return (beaten + 0.5 * ties) / len(known)
+
+
+def percentile_summary(values: Sequence[float | None]) -> PercentileSummary:
+    """P5 à P95 des valeurs non nulles (`numpy.percentile`, interpolation linéaire) ; tous `None`
+    s'il n'y en a aucune (R14)."""
+    known = [float(x) for x in values if x is not None]
+    if not known:
+        return PercentileSummary(p5=None, p25=None, p50=None, p75=None, p95=None)
+    p5, p25, p50, p75, p95 = (
+        float(x) for x in np.percentile(np.array(known), PERCENTILES, method="linear")
+    )
+    return PercentileSummary(p5=p5, p25=p25, p50=p50, p75=p75, p95=p95)

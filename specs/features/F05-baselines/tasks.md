@@ -72,7 +72,7 @@
   - Fichiers : `src/tradinghelper/backtest/ranking.py`, `tests/test_repo_hygiene.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T6** [P] `percentile_summary` — R14
+- [x] **T6** [P] `percentile_summary` — R14
   - Tests : `test_ranking.py::test_percentile_summary_equals_numpy` (`numpy.percentile`, `method="linear"`, P5 à P95),
     `::test_percentile_summary_ignores_none`, `::test_percentile_summary_all_none` (5 valeurs `None`),
     `::test_percentile_summary_single_value`.
