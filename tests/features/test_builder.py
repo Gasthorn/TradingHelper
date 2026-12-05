@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Sequence
 from datetime import date
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
-from market_fixtures import sessions
-from tradinghelper.features.adjusted import AdjustedBars
+from market_fixtures import BENCHMARK, make_market, sessions
+from tradinghelper.data.market import MarketData
+from tradinghelper.features.adjusted import AdjustedBars, adjusted_bars
 from tradinghelper.features.builder import (
     BB_FLAT_TOLERANCE,
     BENCHMARK_COLUMNS,
@@ -301,3 +305,72 @@ def test_benchmark_features_definitions() -> None:
 
 def test_feature_set_version_is_1() -> None:
     assert FEATURE_SET_VERSION == 1
+
+
+# --- T11 : fixture de référence de la matrice (calculée sans numpy) ---------------------------
+
+MATRIX_FIXTURE = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "features" / "matrix_reference.json"
+)
+MATRIX_TOL = 1e-6
+
+
+@pytest.fixture(scope="module")
+def matrix_reference() -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(MATRIX_FIXTURE.read_text(encoding="utf-8"))
+    return data
+
+
+def _reference_market(reference: dict[str, Any], scale: float = 1.0) -> MarketData:
+    """`MarketData` des barres brutes de la fixture (symbole `AAA` et benchmark)."""
+    prices = {}
+    for symbol, raw in (("AAA", reference["symbol"]), (BENCHMARK, reference["benchmark"])):
+        days = sessions(date(2010, 1, 4), len(raw["close"]))
+        columns = [raw[name] for name in ("open", "high", "low", "close", "adj_close")]
+        prices[symbol] = [
+            (day, *(column[i] * scale for column in columns), int(raw["volume"][i]))
+            for i, day in enumerate(days)
+        ]
+    return make_market(prices)
+
+
+def _reference_features(market: MarketData) -> dict[str, FloatArray]:
+    last = market.last_date
+    assert last is not None
+    return {
+        **symbol_features(adjusted_bars(market, "AAA", last)),
+        **benchmark_features(adjusted_bars(market, BENCHMARK, last)),
+    }
+
+
+def test_matrix_fixture_has_dividend_and_zero_volume(matrix_reference: dict[str, Any]) -> None:
+    raw = matrix_reference["symbol"]
+
+    assert raw["adj_close"] != raw["close"]  # dividende : facteur d'ajustement != 1
+    assert 0 in raw["volume"]
+    assert set(matrix_reference["expected"]) == set(FEATURE_COLUMNS)
+
+
+@pytest.mark.parametrize("column", FEATURE_COLUMNS)
+def test_matrix_reference_values(matrix_reference: dict[str, Any], column: str) -> None:
+    """Chaque colonne de R2 aux index `[premier défini, +1, 150, 200, 260, 299]` (150 : séance du
+    dividende, 200 : volume nul ; seuls ceux >= premier défini), à 1e-6 ; `NaN` avant."""
+    values = _reference_features(_reference_market(matrix_reference))[column]
+    expected: dict[str, float] = matrix_reference["expected"][column]
+    first = min(int(index) for index in expected)
+
+    assert np.isnan(values[:first]).all()
+    for index, wanted in expected.items():
+        assert values[int(index)] == pytest.approx(wanted, abs=MATRIX_TOL), f"index {index}"
+
+
+def test_scale_invariance(matrix_reference: dict[str, Any]) -> None:
+    """Prix (OHLC et `adj_close`) multipliés par 7,3 : features identiques à 1e-12 (R2 : aucune
+    colonne en unité de prix)."""
+    base = _reference_features(_reference_market(matrix_reference))
+    scaled = _reference_features(_reference_market(matrix_reference, scale=7.3))
+
+    for column in FEATURE_COLUMNS:
+        np.testing.assert_allclose(
+            scaled[column], base[column], rtol=1e-12, atol=1e-12, err_msg=column
+        )

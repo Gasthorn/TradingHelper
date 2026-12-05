@@ -1,7 +1,13 @@
 """Générateur des fixtures de référence de F03 (plan F03, décision 3), **sans numpy ni pandas**.
 
-Les valeurs attendues des indicateurs (R1) sont calculées en fractions exactes
-(`fractions.Fraction`) ; les racines carrées passent par `decimal` à 40 chiffres. Chaque valeur
+Deux fixtures :
+- `indicators_reference.json` : indicateurs de R1 sur 60 barres figées ;
+- `matrix_reference.json` : chaque colonne de R2 sur un symbole de 300 séances (dividende,
+  volume nul) et un benchmark, en prix ajustés (`* adj_close / close`).
+
+Les valeurs attendues sont calculées en fractions exactes
+(`fractions.Fraction`) ; les racines carrées et
+logarithmes passent par `decimal` à 40 chiffres. Chaque valeur
 est arrondie à 12 décimales ; `null` pendant le warm-up. Ces références sont indépendantes de
 l'implémentation testée (`tradinghelper.features.indicators`, en numpy).
 
@@ -215,13 +221,207 @@ def indicators_reference() -> dict[str, object]:
     }
 
 
+# --- Matrice de features (R2) -----------------------------------------------------------------
+
+MATRIX_SESSIONS = 300
+DIVIDEND_INDEX = 150  # adj_close = close * 0,985 (arrondi à 4 décimales) avant cette séance
+ZERO_VOLUME_INDEX = 200
+#: En plus du premier index défini et du suivant : séance du dividende, du volume nul, 260, 299
+#: (seuls les index >= premier index défini sont retenus).
+SAMPLE_INDICES = (DIVIDEND_INDEX, ZERO_VOLUME_INDEX, 260, 299)
+
+MATRIX_METHOD = (
+    "Calcul indépendant de numpy (tests/features/make_reference.py) : barres pseudo-aléatoires "
+    "(générateur congruentiel entier, prix à 4 décimales) ; prix ajustés en fractions exactes "
+    "(open, high, low * adj_close / close ; clôture = adj_close) ; chaque colonne de R2 en "
+    "fractions exactes, logarithmes et racines Decimal à 40 chiffres ; valeurs aux index "
+    "[premier défini, +1, 150 (dividende), 200 (volume nul), 260, 299], arrondies à 12 "
+    "décimales."
+)
+
+
+class _Lcg:
+    """Générateur congruentiel linéaire entier (constantes de Numerical Recipes)."""
+
+    def __init__(self, seed: int) -> None:
+        self.state = seed
+
+    def below(self, bound: int) -> int:
+        self.state = (1664525 * self.state + 1013904223) % 2**32
+        return self.state * bound // 2**32
+
+
+def _raw_bars(seed: int, *, dividend: bool, zero_volume: bool) -> dict[str, list[float | int]]:
+    """Barres brutes en dix-millièmes de dollar : `low <= min(o, c)`, `high >= max(o, c)`."""
+    rng = _Lcg(seed)
+    close = 1_000_000  # 100,0000 $
+    raw: dict[str, list[float | int]] = {
+        name: [] for name in ("open", "high", "low", "close", "adj_close", "volume")
+    }
+    for t in range(MATRIX_SESSIONS):
+        open_ = max(close + rng.below(10_001) - 5_000, 10_000)
+        close = max(open_ + rng.below(30_001) - 15_000, 10_000)
+        high = max(open_, close) + rng.below(8_000)
+        low = min(open_, close) - rng.below(8_000)
+        adjusted = close
+        if dividend and t < DIVIDEND_INDEX:
+            adjusted = (close * 985 + 500) // 1000  # * 0,985 arrondi au dix-millième
+        volume = 0 if zero_volume and t == ZERO_VOLUME_INDEX else 1_000_000 + rng.below(9_000_001)
+        for name, value in (
+            ("open", open_), ("high", high), ("low", low), ("close", close),
+            ("adj_close", adjusted),
+        ):  # fmt: skip
+            raw[name].append(value / 10_000)
+        raw["volume"].append(volume)
+    return raw
+
+
+def _fractions(raw: dict[str, list[float | int]], name: str) -> list[Fraction]:
+    return [Fraction(str(v)) if isinstance(v, float) else Fraction(v) for v in raw[name]]
+
+
+def _mean(values: Sequence[Fraction]) -> Fraction:
+    return sum(values, Fraction(0)) / len(values)
+
+
+def _ln(value: Fraction) -> Decimal:
+    with localcontext() as ctx:
+        ctx.prec = PRECISION
+        return _decimal(value).ln()
+
+
+def rsi_wilder(x: Sequence[Fraction], n: int) -> Series:
+    out: Series = [None] * len(x)
+    if len(x) <= n:
+        return out
+    deltas = [x[t] - x[t - 1] for t in range(1, len(x))]
+    gains = [max(d, Fraction(0)) for d in deltas]
+    losses = [max(-d, Fraction(0)) for d in deltas]
+    avg_gain, avg_loss = _mean(gains[:n]), _mean(losses[:n])
+
+    def value(gain: Fraction, loss: Fraction) -> Fraction:
+        if loss == 0:
+            return Fraction(50) if gain == 0 else Fraction(100)
+        return 100 - Fraction(100) / (1 + gain / loss)
+
+    out[n] = value(avg_gain, avg_loss)
+    for t in range(n + 1, len(x)):
+        avg_gain = (avg_gain * (n - 1) + gains[t - 1]) / n
+        avg_loss = (avg_loss * (n - 1) + losses[t - 1]) / n
+        out[t] = value(avg_gain, avg_loss)
+    return out
+
+
+type Exact = Fraction | Decimal | None
+
+
+def _vol_20(c: Sequence[Fraction]) -> list[Exact]:
+    """Écart-type (ddof=1) des 20 derniers log-rendements, * √252, en Decimal."""
+    out: list[Exact] = [None] * len(c)
+    with localcontext() as ctx:
+        ctx.prec = PRECISION
+        logret = [None, *(_ln(c[t] / c[t - 1]) for t in range(1, len(c)))]
+        for t in range(20, len(c)):
+            window = [v for v in logret[t - 19 : t + 1] if v is not None]
+            mean = sum(window, Decimal(0)) / 20
+            variance = sum(((v - mean) ** 2 for v in window), Decimal(0)) / 19
+            out[t] = variance.sqrt() * Decimal(252).sqrt()
+    return out
+
+
+def _bollinger(c: Sequence[Fraction]) -> tuple[list[Exact], list[Exact]]:
+    pctb: list[Exact] = [None] * len(c)
+    width: list[Exact] = [None] * len(c)
+    with localcontext() as ctx:
+        ctx.prec = PRECISION
+        for t in range(19, len(c)):
+            window = c[t - 19 : t + 1]
+            middle = _mean(window)
+            std = _sqrt(_mean([(v - middle) ** 2 for v in window]))
+            upper, lower = _decimal(middle) + 2 * std, _decimal(middle) - 2 * std
+            pctb[t] = (_decimal(c[t]) - lower) / (upper - lower)
+            width[t] = (upper - lower) / _decimal(middle)
+    return pctb, width
+
+
+def _symbol_columns(raw: dict[str, list[float | int]]) -> dict[str, list[Exact]]:
+    close, adj = _fractions(raw, "close"), _fractions(raw, "adj_close")
+    factor = [a / c for a, c in zip(adj, close, strict=True)]
+    high = [h * f for h, f in zip(_fractions(raw, "high"), factor, strict=True)]
+    low = [lo * f for lo, f in zip(_fractions(raw, "low"), factor, strict=True)]
+    c, volume = adj, _fractions(raw, "volume")
+    size = len(c)
+    cols: dict[str, list[Exact]] = {}
+    for n in (1, 5, 20):
+        cols[f"ret_{n}"] = [None] * n + [c[t] / c[t - n] - 1 for t in range(n, size)]
+    for n in (1, 5, 20):
+        cols[f"logret_{n}"] = [None] * n + [_ln(c[t] / c[t - n]) for t in range(n, size)]
+    for n in (10, 20, 50, 200):
+        cols[f"close_sma_{n}"] = [None] * (n - 1) + [
+            c[t] / _mean(c[t - n + 1 : t + 1]) - 1 for t in range(n - 1, size)
+        ]
+    for n in (10, 20, 50, 200):
+        cols[f"close_ema_{n}"] = [
+            None if e is None else c[t] / e - 1 for t, e in enumerate(ema(c, n))
+        ]
+    cols["rsi_14"] = list(rsi_wilder(c, 14))
+    for name, series in zip(("macd", "macd_signal", "macd_hist"), macd(c, 12, 26, 9), strict=True):
+        cols[name] = [None if v is None else v / c[t] for t, v in enumerate(series)]
+    cols["bb_pctb_20"], cols["bb_width_20"] = _bollinger(c)
+    cols["atr_14"] = [
+        None if v is None else v / c[t] for t, v in enumerate(atr_wilder(high, low, c, 14))
+    ]
+    cols["vol_20"] = _vol_20(c)
+    cols["volume_rel_20"] = [None] * 19 + [
+        volume[t] / _mean(volume[t - 19 : t + 1]) for t in range(19, size)
+    ]
+    cols["drawdown_252"] = [None] * 251 + [
+        c[t] / max(c[t - 251 : t + 1]) - 1 for t in range(251, size)
+    ]
+    return cols
+
+
+def _benchmark_columns(raw: dict[str, list[float | int]]) -> dict[str, list[Exact]]:
+    own = _symbol_columns(raw)
+    return {f"spy_{name}": own[name] for name in ("ret_1", "ret_5", "ret_20", "vol_20")}
+
+
+def _sampled(values: Sequence[Exact]) -> dict[str, float]:
+    first = next(t for t, v in enumerate(values) if v is not None)
+    indices = sorted({first, first + 1, *(t for t in SAMPLE_INDICES if t >= first)})
+    out: dict[str, float] = {}
+    for t in indices:
+        value = values[t]
+        assert value is not None, t
+        exact = value if isinstance(value, Decimal) else _decimal(value)
+        rounded = _rounded([exact])[0]
+        assert rounded is not None
+        out[str(t)] = rounded
+    return out
+
+
+def matrix_reference() -> dict[str, object]:
+    symbol = _raw_bars(20261205, dividend=True, zero_volume=True)
+    benchmark = _raw_bars(42, dividend=False, zero_volume=False)
+    columns = {**_symbol_columns(symbol), **_benchmark_columns(benchmark)}
+    return {
+        "method": MATRIX_METHOD,
+        "symbol": symbol,
+        "benchmark": benchmark,
+        "expected": {name: _sampled(values) for name, values in columns.items()},
+    }
+
+
 def _dumps(data: object) -> bytes:
     return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 def render() -> dict[str, bytes]:
     """Contenu attendu de chaque fixture, par nom de fichier."""
-    return {"indicators_reference.json": _dumps(indicators_reference())}
+    return {
+        "indicators_reference.json": _dumps(indicators_reference()),
+        "matrix_reference.json": _dumps(matrix_reference()),
+    }
 
 
 def main(argv: Sequence[str] | None = None) -> int:

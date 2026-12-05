@@ -131,7 +131,7 @@
   - Fichiers : `builder.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T11** Fixture de référence de la matrice — R2
+- [x] **T11** Fixture de référence de la matrice — R2
   - Tests : `test_builder.py` :
     - `::test_matrix_reference_values` (chaque colonne aux index `[premier défini, +1, 260, 299]`, 1e-6) ;
     - `::test_scale_invariance` (tous les prix × 7,3 → features identiques à 1e-12) ;
