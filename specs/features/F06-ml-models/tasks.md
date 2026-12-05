@@ -23,7 +23,7 @@
     - les garanties (F03, harnais `assert_no_look_ahead_with_data`, test complet / tronqué) et les conséquences
       (≈ 19 Mo de mémoire, harnais obligatoire pour tout type du registre).
 
-- [ ] **T2** [P] Dépendance `lightgbm` et confinement — R14, R16
+- [x] **T2** [P] Dépendance `lightgbm` et confinement — R14, R16
   - Tests : `tests/test_repo_hygiene.py` :
     - `::test_direct_dependencies_declared` complété (`lightgbm` dans les dépendances d'exécution, `scikit-learn`
       absent) ;
