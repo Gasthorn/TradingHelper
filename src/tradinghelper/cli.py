@@ -16,6 +16,7 @@ from typer._click import Context as _ClickContext
 from typer.core import TyperGroup
 
 from tradinghelper import __version__
+from tradinghelper.backtest.reference import default_period, run_reference
 from tradinghelper.config import (
     AppConfig,
     ConfigError,
@@ -30,7 +31,11 @@ from tradinghelper.data.source import PriceSource, YFinanceSource
 from tradinghelper.data.storage import (
     RunReportError,
     append_run_report_entry,
+    atomic_write_json,
+    baselines_path,
     data_dir,
+    load_market_data,
+    prices_data_hash,
     read_run_reports,
     run_report_path,
     update_run_report,
@@ -45,7 +50,7 @@ from tradinghelper.export.dashboard import (
 )
 from tradinghelper.export.dashboard import export as run_export
 from tradinghelper.orchestration.commit_message import PREFIX, CommitKind, build_commit_message
-from tradinghelper.schemas import ValidateViolation, write_json_schemas
+from tradinghelper.schemas import BaselinesFile, ValidateViolation, write_json_schemas
 
 # Commandes qui n'ont pas besoin d'une config valide.
 CONFIG_EXEMPT_COMMANDS: frozenset[str] = frozenset({"schemas", "commit-message"})
@@ -421,3 +426,85 @@ def commit_message(
         raise typer.Exit(code=1) from None
     session = NyseCalendar().last_closed_session(_now())
     typer.echo(build_commit_message(commit_kind, reports, since=started, fallback_session=session))
+
+
+# --- th backtest random (F05) ------------------------------------------------------------------
+
+backtest_app = typer.Typer(no_args_is_help=True, help="Backtests de référence des baselines (F05).")
+app.add_typer(backtest_app, name="backtest")
+
+
+def _parse_date(option: str, value: str | None) -> date | None:
+    """Date ISO `YYYY-MM-DD` d'une option, `None` si absente."""
+    return None if value is None else date.fromisoformat(value)
+
+
+def _percent(value: float | None) -> str:
+    return "n/d" if value is None else f"{value * 100:.2f} %"
+
+
+def _ratio(value: float | None) -> str:
+    return "n/d" if value is None else f"{value:.2f}"
+
+
+def _reference_summary(file: BaselinesFile, path: Path) -> list[str]:
+    start, end = file.period
+    lines = [f"Période : {start.isoformat()} -> {end.isoformat()}"]
+    for run in file.baselines:
+        lines.append(
+            f"{run.strategy_id} : CAGR {_percent(run.metrics.cagr)}, "
+            f"Sharpe {_ratio(run.metrics.sharpe)}"
+        )
+    cagr = file.random.percentiles["cagr"]
+    sharpe = file.random.percentiles["sharpe"]
+    lines += [
+        f"Random traders ({len(file.random.seeds)} seeds, p_trade {file.random.p_trade}) : "
+        f"CAGR médian {_percent(cagr.p50)} [P5 {_percent(cagr.p5)}, P95 {_percent(cagr.p95)}], "
+        f"Sharpe médian {_ratio(sharpe.p50)}",
+        f"Écrit : {path.as_posix()}",
+    ]
+    return lines
+
+
+@backtest_app.command("random")
+def backtest_random(
+    ctx: typer.Context,
+    n: Annotated[int, typer.Option("--n", help="Nombre de random traders (seeds 0..N-1).")] = 100,
+    p_trade: Annotated[
+        float, typer.Option("--p-trade", help="Probabilité de tirage par ticker et par séance.")
+    ] = 0.1,
+    start: Annotated[
+        str | None,
+        typer.Option(help="Début (YYYY-MM-DD) ; défaut : première séance de test du walk-forward."),
+    ] = None,
+    end: Annotated[
+        str | None, typer.Option(help="Fin (YYYY-MM-DD) ; défaut : dernière date des données.")
+    ] = None,
+) -> None:
+    """Simule les baselines et N random traders ; écrit data/backtests/baselines.json.
+
+    Période par défaut : `train_years` ans après le début des données jusqu'à la dernière date
+    (même période que le walk-forward de F06). Lecture seule sur les prix.
+    """
+    config: AppConfig = ctx.obj
+    calendar = NyseCalendar()
+    root = data_dir()
+    market = load_market_data(
+        root, config.universe, calendar=calendar,
+        last_session=calendar.last_closed_session(_now()),
+    )  # fmt: skip
+    first, last = _parse_date("--start", start), _parse_date("--end", end)
+    if first is None:
+        first, default_end = default_period(market, config.backtest, calendar)
+    else:
+        default_end = market.last_date or first
+    file = run_reference(
+        market, config.strategies.strategies, config.backtest,
+        start=first, end=last if last is not None else default_end, n=n, p_trade=p_trade,
+        calendar=calendar, generated_at=_now().replace(microsecond=0), git_sha=_git_sha(),
+        data_hash=prices_data_hash(root, market.symbols),
+    )  # fmt: skip
+    path = baselines_path(root)
+    atomic_write_json(path, file.model_dump(mode="json"))
+    for line in _reference_summary(file, path):
+        typer.echo(line)

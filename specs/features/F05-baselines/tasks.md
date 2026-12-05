@@ -226,7 +226,7 @@
     `.github/workflows/ci.yml`, vérifiée par `tests/test_repo_hygiene.py::test_ci_runs_slow_tests`.
   - Fini quand : test vert ; durée mesurée notée dans le message de commit ; qualité verte.
 
-- [ ] **T21** Commande `th backtest random` : chemin nominal — R13, R14, R16
+- [x] **T21** Commande `th backtest random` : chemin nominal — R13, R14, R16
   - Tests : `tests/test_cli_backtest.py` (`TH_DATA_DIR` sur fixtures, `cli._now` et `cli._git_sha` injectés) :
     - `::test_random_writes_baselines_file` (code 0, fichier valide par son modèle et son JSON Schema, résumé stdout) ;
     - `::test_options_n_p_trade_start_end` ;
