@@ -114,7 +114,7 @@
   - Fichiers : `src/tradinghelper/strategies/random_trader.py` (`RandomTrader.draws`).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T10** Décision de `RandomTrader` — R8
+- [x] **T10** Décision de `RandomTrader` — R8
   - Tests : `test_random_trader.py::test_unchanged_set_returns_none`, `::test_buy_held_or_sell_unheld_no_effect`,
     `::test_unquoted_draw_ignored`, `::test_empty_set_all_cash`, `::test_equal_weights_on_new_set`,
     `::test_reason_random` (tirages contrôlés par la recherche d'une date qui donne le cas voulu, ou par une

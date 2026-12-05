@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import date
 
 import pytest
 
 from market_fixtures import BENCHMARK, flat_bars, make_market, sessions
 from tradinghelper.strategies._common import candidates
-from tradinghelper.strategies.base import DecisionContext
-from tradinghelper.strategies.random_trader import RandomTrader
+from tradinghelper.strategies.base import DecisionContext, Strategy, TargetWeights
+from tradinghelper.strategies.random_trader import RandomTrader, Side
 
 SYMBOLS = ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF")
 REFERENCE_DAY = date(2024, 3, 15)
@@ -121,3 +123,116 @@ def test_trade_and_side_frequencies() -> None:
     buys = drawn.count("BUY")
     sigma_side = math.sqrt(len(drawn) * 0.25)
     assert abs(buys - len(drawn) / 2) < 3 * sigma_side
+
+
+# --- T10 : décision (R8) -------------------------------------------------------------------------
+
+# Séance de décision : AAA..FFF cotés, sauf CCC (trou de données) et FFF (cotée plus tard).
+DECISION_DAY = DAYS[20]
+DECISION_MARKET = make_market(
+    {
+        **{s: flat_bars(DAYS) for s in ("AAA", "BBB", "DDD", "EEE", BENCHMARK)},
+        "CCC": [bar for bar in flat_bars(DAYS) if bar[0] != DECISION_DAY],
+        "FFF": flat_bars(DAYS[30:]),
+    },
+    universe=list(SYMBOLS),
+)
+
+
+@dataclass(frozen=True)
+class _FixedDraws(RandomTrader):
+    """Random trader dont les tirages sont imposés (pour isoler la règle de décision)."""
+
+    fixed: Mapping[str, Side] = field(default_factory=dict)
+
+    def draws(self, day: date, symbols: Iterable[str]) -> dict[str, Side]:
+        return {s: side for s, side in self.fixed.items() if s in set(symbols)}
+
+
+def _fixed(**fixed: Side) -> _FixedDraws:
+    return _FixedDraws("random_s1", seed=1, fixed=fixed)
+
+
+def _decision_ctx(positions: Mapping[str, int] | None = None) -> DecisionContext:
+    return DecisionContext(
+        date=DECISION_DAY,
+        data=DECISION_MARKET.view(DECISION_DAY),
+        cash=10_000.0,
+        positions=positions or {},
+        weights={},
+        equity=10_000.0,
+    )
+
+
+def test_satisfies_strategy_protocol() -> None:
+    strategy: Strategy = _trader()
+
+    assert isinstance(strategy, Strategy)
+    assert strategy.fit(DECISION_MARKET.view(DECISION_DAY), DECISION_DAY) is None
+
+
+def test_no_draw_returns_none() -> None:
+    assert _fixed().decide(_decision_ctx({"AAA": 5})) is None
+    assert _fixed().decide(_decision_ctx()) is None
+
+
+def test_unchanged_set_returns_none() -> None:
+    """BUY d'un symbole détenu et SELL d'un symbole non détenu : `H' == H` (R8)."""
+    assert _fixed(AAA="BUY", BBB="SELL").decide(_decision_ctx({"AAA": 5})) is None
+
+
+def test_unquoted_draw_ignored() -> None:
+    """CCC (trou) et FFF (pas encore cotée) : tirages sans effet, achat comme vente."""
+    assert _fixed(CCC="BUY", FFF="BUY").decide(_decision_ctx()) is None
+    assert _fixed(CCC="SELL").decide(_decision_ctx({"CCC": 4, "AAA": 1})) is None
+
+
+def test_equal_weights_on_new_set() -> None:
+    decision = _fixed(BBB="BUY", DDD="BUY", AAA="SELL").decide(
+        _decision_ctx({"AAA": 5, "EEE": 2, "CCC": 1})
+    )
+
+    # H = {AAA, CCC, EEE} ; H' = H + {BBB, DDD} - {AAA} : CCC (non cotée) reste détenue.
+    assert decision is not None
+    assert dict(decision.weights) == dict.fromkeys(["BBB", "CCC", "DDD", "EEE"], 0.25)
+
+
+def test_empty_set_all_cash() -> None:
+    decision = _fixed(AAA="SELL").decide(_decision_ctx({"AAA": 5}))
+
+    assert decision == TargetWeights({})
+
+
+def test_positions_outside_candidates_ignored() -> None:
+    """Le benchmark et un symbole hors univers ne font pas partie de `H` : le moteur liquide le
+    second (F04 R8), le random trader ne les pondère jamais."""
+    decision = _fixed(AAA="BUY").decide(_decision_ctx({BENCHMARK: 3, "OLD": 2}))
+
+    assert decision is not None
+    assert dict(decision.weights) == {"AAA": 1.0}
+
+
+def test_reason_random() -> None:
+    decision = _fixed(AAA="BUY", BBB="BUY").decide(_decision_ctx())
+
+    assert decision is not None
+    assert dict(decision.reasons) == {"AAA": "random", "BBB": "random"}
+
+
+def test_decide_uses_seeded_draws() -> None:
+    """Avec les vrais tirages (`seed=42`, `p_trade=1`, 2024-03-15) : BUY AAA, DDD, EEE ;
+    SELL BBB, CCC, FFF. Portefeuille {BBB, DDD} → {AAA, DDD, EEE}."""
+    market = make_market({s: flat_bars(DAYS) for s in [*SYMBOLS, BENCHMARK]}, universe=SYMBOLS)
+    ctx = DecisionContext(
+        date=REFERENCE_DAY,
+        data=market.view(REFERENCE_DAY),
+        cash=1.0,
+        positions={"BBB": 3, "DDD": 4},
+        weights={},
+        equity=1.0,
+    )
+
+    decision = _trader(42, 1.0).decide(ctx)
+
+    assert decision is not None
+    assert dict(decision.weights) == dict.fromkeys(["AAA", "DDD", "EEE"], 1 / 3)

@@ -6,6 +6,9 @@ uniformes `(u, v)` sont **toujours** consommés : le candidat est tiré si `u < 
 si `v < 0.5`, SELL sinon. Une séance ne dépend donc ni des appels précédents ni d'un trou de
 données (reproductibilité du paper trading incrémental). Exception documentée à la règle
 « Generator reçu en paramètre » (CLAUDE.md, spec F05 Q6).
+
+Décision (R8), sans état (R9) : `H` = candidats détenus (`ctx.positions`) ;
+`H' = (H + BUY cotés) - SELL cotés` ; `None` si `H' == H`, sinon poids `1/|H'|` (vide : cash).
 """
 
 from __future__ import annotations
@@ -18,8 +21,13 @@ from typing import Final, Literal
 import numpy as np
 
 from tradinghelper.data.market import MarketDataView
+from tradinghelper.strategies._common import candidates, equal_weights, held, quoted
+from tradinghelper.strategies.base import DecisionContext, TargetWeights
 
 Side = Literal["BUY", "SELL"]
+
+#: Raison des ordres (champ `reason` des trades, contrat §3).
+REASON: Final = "random"
 
 #: Uniformes consommés par candidat et par séance (tirage, côté).
 DRAWS_PER_CANDIDATE: Final = 2
@@ -46,3 +54,15 @@ class RandomTrader:
             for symbol, (u, v) in zip(ordered, uniforms, strict=True)
             if u < self.p_trade
         }
+
+    def decide(self, ctx: DecisionContext) -> TargetWeights | None:
+        """Nouvel ensemble détenu après les tirages cotés de la séance ; `None` s'il est inchangé
+        (R8)."""
+        current = held(ctx)
+        drawn = self.draws(ctx.date, candidates(ctx))
+        bought = {s for s, side in drawn.items() if side == "BUY" and quoted(ctx, s)}
+        sold = {s for s, side in drawn.items() if side == "SELL" and quoted(ctx, s)}
+        target = (current | bought) - sold
+        if target == current:
+            return None
+        return equal_weights(target, REASON)
