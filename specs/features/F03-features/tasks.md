@@ -58,7 +58,7 @@
   - Fichiers : `indicators.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T5** [P] `rolling_max` et `rolling_std` — R1, R3
+- [x] **T5** [P] `rolling_max` et `rolling_std` — R1, R3
   - Tests : `test_indicators.py` :
     - `::test_rolling_max_reference_values` ;
     - `::test_rolling_std_reference_values[0|1]` (1e-9) ;

@@ -165,3 +165,27 @@ def atr_wilder(
         current = (current * (n - 1) + float(true_range[t - 1])) / n
         out[t] = current
     return out
+
+
+def rolling_max(x: npt.ArrayLike, n: int) -> FloatArray:
+    """Maximum de la fenêtre `x[t-n+1 .. t]` (F03 R1) : `NaN` pour `t < n-1`, et pour toute
+    fenêtre contenant un `NaN`."""
+    _check_window(n)
+    series = _as_series(x)
+    out: FloatArray = np.full(series.shape, np.nan)
+    if series.size >= n:
+        out[n - 1 :] = _windows(series, n).max(axis=1)
+    return out
+
+
+def rolling_std(x: npt.ArrayLike, n: int, ddof: int = 0) -> FloatArray:
+    """Écart-type de la fenêtre `x[t-n+1 .. t]` avec `ddof` degrés retirés (F03 R1) : `NaN` pour
+    `t < n-1`, et pour toute fenêtre contenant un `NaN`. `ValueError` si `n <= ddof`."""
+    _check_window(n)
+    if n <= ddof:
+        raise ValueError(f"fenêtre {n} trop petite pour ddof={ddof} (n > ddof attendu)")
+    series = _as_series(x)
+    out: FloatArray = np.full(series.shape, np.nan)
+    if series.size >= n:
+        out[n - 1 :] = _windows(series, n).std(axis=1, ddof=ddof)
+    return out

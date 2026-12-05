@@ -19,6 +19,8 @@ from tradinghelper.features.indicators import (
     bollinger,
     ema,
     macd,
+    rolling_max,
+    rolling_std,
     rsi_wilder,
     sma,
 )
@@ -208,6 +210,8 @@ F03_INDICATORS: dict[str, Indicator] = {
     "macd_hist": lambda x: macd(x)[2],
     # Haut, bas et clôture dérivés de la même série : tronquer `x` les tronque ensemble.
     "atr14": lambda x: atr_wilder(x * 1.01, x * 0.99, x, 14),
+    "rolling_max252": lambda x: rolling_max(x, 252),
+    "rolling_std20": lambda x: rolling_std(x, 20, ddof=1),
 }
 F03_WARMUP = {
     "ema10": 9,
@@ -216,6 +220,8 @@ F03_WARMUP = {
     "macd_signal": 33,
     "macd_hist": 33,
     "atr14": 14,
+    "rolling_max252": 251,
+    "rolling_std20": 19,
 }
 
 #: Tous les indicateurs testés : F08 (noms d'export inchangés) puis F03.
@@ -471,3 +477,73 @@ def test_atr_inputs_not_modified() -> None:
 
     for array, copy in zip((high, low, close), before, strict=True):
         np.testing.assert_array_equal(array, copy)
+
+
+def test_rolling_max_reference_values(f03_reference: dict[str, Any]) -> None:
+    _assert_close_to(
+        rolling_max(np.asarray(f03_reference["close"]), 5), f03_reference["rolling_max5"]
+    )
+
+
+@pytest.mark.parametrize("ddof", [0, 1])
+def test_rolling_std_reference_values(f03_reference: dict[str, Any], ddof: int) -> None:
+    result = rolling_std(np.asarray(f03_reference["close"]), 5, ddof=ddof)
+
+    _assert_close_to(result, f03_reference[f"rolling_std5_ddof{ddof}"])
+
+
+def test_rolling_std_default_is_population() -> None:
+    x = np.array([1.0, 3.0])
+
+    assert rolling_std(x, 2)[1] == pytest.approx(1.0)
+    assert rolling_std(x, 2, ddof=1)[1] == pytest.approx(np.sqrt(2.0))
+
+
+@pytest.mark.parametrize(("n", "ddof"), [(1, 1), (2, 2), (3, 5)])
+def test_rolling_std_n_le_ddof_raises(n: int, ddof: int) -> None:
+    with pytest.raises(ValueError, match="ddof"):
+        rolling_std(np.arange(10.0), n, ddof=ddof)
+
+
+def test_rolling_std_nan_window_is_nan() -> None:
+    """Une fenêtre contenant un `NaN` donne `NaN` : sur `logret_1` (`NaN` en 0), la première
+    valeur sur 20 est à l'index 20 (`vol_20`, F03 R2)."""
+    x = np.concatenate(([np.nan], np.linspace(0.01, 0.02, 40)))
+
+    result = rolling_std(x, 20, ddof=1)
+
+    assert np.isnan(result[:20]).all()
+    assert not np.isnan(result[20:]).any()
+
+
+def test_rolling_max_nan_window_is_nan() -> None:
+    result = rolling_max(np.array([np.nan, 1.0, 3.0, 2.0]), 2)
+
+    assert np.isnan(result[:2]).all()
+    np.testing.assert_array_equal(result[2:], [3.0, 3.0])
+
+
+@pytest.mark.parametrize("length", [0, 1, 4])
+def test_rolling_short_series_all_nan(length: int) -> None:
+    x = np.linspace(1.0, 2.0, length)
+
+    for result in (rolling_max(x, 5), rolling_std(x, 5)):
+        assert result.shape == (length,)
+        assert np.isnan(result).all()
+
+
+@pytest.mark.parametrize("n", [0, -1])
+def test_rolling_invalid_window_raises(n: int) -> None:
+    for function in (rolling_max, rolling_std):
+        with pytest.raises(ValueError, match="fenêtre"):
+            function(np.arange(10.0), n)
+
+
+def test_rolling_inputs_not_modified() -> None:
+    x = np.linspace(1.0, 2.0, 30)
+    before = x.copy()
+
+    rolling_max(x, 5)
+    rolling_std(x, 5, ddof=1)
+
+    np.testing.assert_array_equal(x, before)
