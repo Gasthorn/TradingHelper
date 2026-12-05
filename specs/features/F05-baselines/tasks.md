@@ -122,7 +122,7 @@
   - Fichiers : `src/tradinghelper/strategies/random_trader.py` (`RandomTrader.decide`).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T11** `SmaCross` — R10
+- [x] **T11** `SmaCross` — R10
   - Tests : `tests/strategies/test_sma_cross.py` :
     - `::test_no_weight_before_200th_bar` ;
     - `::test_golden_and_death_cross_dates` (fixture construite, dates calculées à la main) ;
