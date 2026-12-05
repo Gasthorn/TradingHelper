@@ -170,7 +170,7 @@
   - Fichiers : `builder.py` (`FeatureError`, sortie vide typée).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T14** [P] Déterminisme de `build` — R5
+- [x] **T14** [P] Déterminisme de `build` — R5
   - Tests : `test_builder.py` :
     - `::test_deterministic` (deux appels → `DataFrame.equals`, valeurs, ordre des lignes et des colonnes) ;
     - `::test_symbol_order_independent` (prix insérés dans un autre ordre → `DataFrame.equals`).

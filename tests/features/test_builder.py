@@ -601,3 +601,30 @@ def test_accepts_view_and_market_data(market: MarketData) -> None:
 
     pd.testing.assert_frame_equal(build(market.view(until), until), expected)
     pd.testing.assert_frame_equal(build(market.view(DAYS_300[-1]), until), expected)
+
+
+# --- T14 : déterminisme ---------------------------------------------------------------------------
+
+
+def test_deterministic(market: MarketData) -> None:
+    """Deux appels sur les mêmes entrées : `DataFrame.equals` (valeurs, ordre des lignes et des
+    colonnes), condition de modèles reproductibles (P4, R5)."""
+    first = build(market, DAYS_300[-1])
+    second = build(market, DAYS_300[-1])
+
+    assert first.equals(second)
+    assert list(first.index) == list(second.index)
+    assert list(first.columns) == list(second.columns)
+
+
+def test_symbol_order_independent() -> None:
+    """Prix fournis dans un autre ordre (dictionnaire inversé) : même matrice."""
+    rng = np.random.default_rng(19)
+    prices = {symbol: synthetic_bars(DAYS_300, rng) for symbol in (*UNIVERSE, BENCHMARK)}
+    reversed_prices = dict(reversed(list(prices.items())))
+
+    forward = build(make_market(prices, universe=UNIVERSE), DAYS_300[-1])
+    backward = build(make_market(reversed_prices, universe=UNIVERSE[::-1]), DAYS_300[-1])
+
+    assert forward.equals(backward)
+    assert list(forward.index) == list(backward.index)
