@@ -161,7 +161,7 @@
   - Fini quand : tests verts ; une baseline volontairement fautive (fuite par `ndarray.base`, test local temporaire)
     fait échouer le test, puis cette fuite est retirée ; qualité verte.
 
-- [ ] **T15** Baselines dans le moteur : comportement et reprise — R5, R6, R9, R10
+- [x] **T15** Baselines dans le moteur : comportement et reprise — R5, R6, R9, R10
   - Tests :
     - `tests/strategies/test_buy_hold.py` (avec `engine.run`) :
       - `::test_missing_first_day_ticker_never_bought` ;

@@ -80,3 +80,38 @@ def synthetic_market(symbols: Sequence[str], days: Sequence[date], seed: int = 0
     rng = np.random.default_rng(seed)
     prices = {symbol: synthetic_bars(days, rng) for symbol in [*symbols, BENCHMARK]}
     return make_market(prices, universe=symbols)
+
+
+#: Fixture des baselines dans le moteur (F05 T15) : séances, candidats, date ex du dividende.
+BASELINE_DAYS = sessions(date(2023, 1, 3), 260)
+BASELINE_SYMBOLS = ("AAA", "BBB", "CCC")
+BASELINE_LATE = "CCC"
+BASELINE_EX_DATE = BASELINE_DAYS[120]
+
+
+def baseline_market() -> MarketData:
+    """Marché des baselines (F05) : 3 candidats + benchmark sur 260 séances, tendances
+    sinusoïdales bruitées (croisements SMA50/SMA200 après la 200e barre).
+
+    - `BASELINE_LATE` (CCC) n'a pas de barre à la première séance ;
+    - AAA verse un dividende de 2 % à `BASELINE_EX_DATE` (`adj_close = 0,98 * close` avant).
+    """
+    rng = np.random.default_rng(17)
+    n = len(BASELINE_DAYS)
+    t = np.arange(n)
+    prices: dict[str, list[Bar]] = {BENCHMARK: flat_bars(BASELINE_DAYS, 400.0)}
+    for k, symbol in enumerate(BASELINE_SYMBOLS):
+        trend = 0.25 * np.sin(2 * np.pi * t / (110 + 25 * k) + k)
+        closes = 50.0 * (k + 1) * np.exp(trend + np.cumsum(rng.normal(0.0, 0.01, n)))
+        opens = closes * np.exp(rng.normal(0.0, 0.004, n))
+        factors = [
+            0.98 if symbol == "AAA" and day < BASELINE_EX_DATE else 1.0 for day in BASELINE_DAYS
+        ]
+        bars = bars_from_closes(
+            BASELINE_DAYS,
+            [float(c) for c in closes],
+            opens=[float(o) for o in opens],
+            adj_closes=[float(c) * f for c, f in zip(closes, factors, strict=True)],
+        )
+        prices[symbol] = bars[1:] if symbol == BASELINE_LATE else bars
+    return make_market(prices, universe=BASELINE_SYMBOLS)

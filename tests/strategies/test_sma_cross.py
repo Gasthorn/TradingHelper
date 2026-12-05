@@ -9,6 +9,8 @@ import numpy as np
 
 from market_fixtures import BENCHMARK, bars_from_closes, flat_bars, make_market, synthetic_market
 from market_fixtures import sessions as make_sessions
+from tradinghelper.backtest.engine import run
+from tradinghelper.config import BacktestConfig
 from tradinghelper.data.market import MarketData
 from tradinghelper.features.indicators import sma
 from tradinghelper.schemas import Bar
@@ -175,3 +177,19 @@ def test_reason_sma() -> None:
 
     assert decision is not None
     assert dict(decision.reasons) == {"AAA": "sma50>sma200"}
+
+
+def test_first_position_at_201st_open() -> None:
+    """Dans le moteur : décision à la 200e barre, première position à l'ouverture de la 201e."""
+    rising = _market({"AAA": bars_from_closes(DAYS, [50.0 + i for i in range(len(DAYS))])})
+    config = BacktestConfig(
+        initial_capital=10_000.0, commission_fixed=0.0, commission_pct=0.0, slippage_bps=0.0
+    )
+
+    state = run(SmaCross("sma_cross"), rising, DAYS[0], DAYS[-1], config)
+
+    assert state.trades
+    assert state.trades[0].date == DAYS[SLOW]  # indice 200 : 201e barre
+    assert (state.trades[0].symbol, state.trades[0].side) == ("AAA", "BUY")
+    curve = {day: (equity, cash) for day, equity, cash in state.equity_curve}
+    assert all(curve[day] == (10_000.0, 10_000.0) for day in DAYS[:SLOW])  # tout en cash avant
