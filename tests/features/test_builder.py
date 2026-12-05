@@ -11,7 +11,14 @@ import pytest
 
 from market_fixtures import sessions
 from tradinghelper.features.adjusted import AdjustedBars
-from tradinghelper.features.builder import BB_FLAT_TOLERANCE, symbol_features
+from tradinghelper.features.builder import (
+    BB_FLAT_TOLERANCE,
+    BENCHMARK_COLUMNS,
+    FEATURE_COLUMNS,
+    FEATURE_SET_VERSION,
+    benchmark_features,
+    symbol_features,
+)
 from tradinghelper.features.indicators import (
     atr_wilder,
     bollinger,
@@ -259,3 +266,38 @@ def test_symbol_features_no_infinite_values() -> None:
 
     for name, values in features.items():
         assert not np.isinf(values).any(), name
+
+
+# --- T10 : benchmark, liste figée des colonnes, version ----------------------------------------
+
+EXPECTED_FEATURE_COLUMNS = (
+    *SYMBOL_COLUMNS,
+    "spy_ret_1", "spy_ret_5", "spy_ret_20", "spy_vol_20",
+)  # fmt: skip
+
+
+def test_columns_exact_order() -> None:
+    """28 colonnes dans l'ordre de R2 : les 24 du symbole puis les 4 du benchmark."""
+    bars = _bars(_wavy(30))
+
+    assert FEATURE_COLUMNS == EXPECTED_FEATURE_COLUMNS
+    assert len(FEATURE_COLUMNS) == 28
+    assert len(set(FEATURE_COLUMNS)) == 28
+    assert tuple(symbol_features(bars)) + BENCHMARK_COLUMNS == FEATURE_COLUMNS
+    assert tuple(benchmark_features(bars)) == BENCHMARK_COLUMNS
+
+
+def test_benchmark_features_definitions() -> None:
+    """`spy_*` : mêmes définitions que `ret_1`, `ret_5`, `ret_20` et `vol_20` du symbole."""
+    bars = _bars(_wavy(80, seed=10))
+
+    own = symbol_features(bars)
+    spy = benchmark_features(bars)
+
+    for name in ("ret_1", "ret_5", "ret_20", "vol_20"):
+        np.testing.assert_array_equal(spy[f"spy_{name}"], own[name], err_msg=name)
+        assert spy[f"spy_{name}"].dtype == np.float64
+
+
+def test_feature_set_version_is_1() -> None:
+    assert FEATURE_SET_VERSION == 1

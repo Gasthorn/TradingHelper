@@ -123,7 +123,7 @@
   - Fichiers : `builder.py` (`symbol_features` complet, `BB_FLAT_TOLERANCE`).
   - Fini quand : `symbol_features` renvoie les 24 colonnes propres au symbole ; tests verts ; qualité verte.
 
-- [ ] **T10** `benchmark_features`, `FEATURE_COLUMNS`, `FEATURE_SET_VERSION` — R2
+- [x] **T10** `benchmark_features`, `FEATURE_COLUMNS`, `FEATURE_SET_VERSION` — R2
   - Tests : `test_builder.py` :
     - `::test_columns_exact_order` (28 noms, ordre de R2, `symbol_features` + `BENCHMARK_COLUMNS` = `FEATURE_COLUMNS`) ;
     - `::test_benchmark_features_definitions` (`spy_ret_*`, `spy_vol_20` égaux aux colonnes de même définition) ;

@@ -25,6 +25,23 @@ from tradinghelper.features.indicators import (
     sma,
 )
 
+#: Version du jeu de features (décision Q6) : incrémentée à tout changement de la liste
+#: `FEATURE_COLUMNS` ou d'une définition. F06 l'enregistre dans `model_card.json`.
+FEATURE_SET_VERSION: Final = 1
+
+#: Colonnes du benchmark (R2, décision Q8), jointes par date aux lignes des symboles.
+BENCHMARK_COLUMNS: Final[tuple[str, ...]] = ("spy_ret_1", "spy_ret_5", "spy_ret_20", "spy_vol_20")
+
+#: Les 28 colonnes de la matrice, dans l'ordre de R2 : 24 propres au symbole, puis le benchmark.
+FEATURE_COLUMNS: Final[tuple[str, ...]] = (
+    "ret_1", "ret_5", "ret_20", "logret_1", "logret_5", "logret_20",
+    "close_sma_10", "close_sma_20", "close_sma_50", "close_sma_200",
+    "close_ema_10", "close_ema_20", "close_ema_50", "close_ema_200",
+    "rsi_14", "macd", "macd_signal", "macd_hist", "bb_pctb_20", "bb_width_20",
+    "atr_14", "vol_20", "volume_rel_20", "drawdown_252",
+    *BENCHMARK_COLUMNS,
+)  # fmt: skip
+
 #: Horizons des rendements (`ret_n`, `logret_n`) et fenêtres des ratios SMA / EMA (R2).
 RETURN_HORIZONS = (1, 5, 20)
 AVERAGE_WINDOWS = (10, 20, 50, 200)
@@ -78,12 +95,24 @@ def symbol_features(bars: AdjustedBars) -> dict[str, FloatArray]:
         features[name] = series / c
     features.update(_bollinger_features(c))
     features["atr_14"] = atr_wilder(bars.high, bars.low, c, 14) / c
-    features["vol_20"] = rolling_std(features["logret_1"], 20, ddof=1) * math.sqrt(
-        SESSIONS_PER_YEAR
-    )
+    features["vol_20"] = _realized_volatility(features["logret_1"])
     features["volume_rel_20"] = _relative_volume(bars.volume, 20)
     features["drawdown_252"] = c / rolling_max(c, 252) - 1.0
     return features
+
+
+def benchmark_features(bars: AdjustedBars) -> dict[str, FloatArray]:
+    """Colonnes `spy_*` calculées sur les barres du benchmark, mêmes définitions que `ret_1`,
+    `ret_5`, `ret_20` et `vol_20` (R2) ; `NaN` pendant le warm-up."""
+    c = bars.close
+    features = {f"spy_ret_{n}": _lag_ratio(c, n) - 1.0 for n in RETURN_HORIZONS}
+    features["spy_vol_20"] = _realized_volatility(np.log(_lag_ratio(c, 1)))
+    return features
+
+
+def _realized_volatility(logret_1: FloatArray) -> FloatArray:
+    """Écart-type (`ddof=1`) de `logret_1` sur 20 séances, annualisé par `√252`."""
+    return rolling_std(logret_1, 20, ddof=1) * math.sqrt(SESSIONS_PER_YEAR)
 
 
 def _bollinger_features(c: FloatArray) -> dict[str, FloatArray]:
