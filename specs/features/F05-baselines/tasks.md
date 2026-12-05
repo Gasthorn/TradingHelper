@@ -135,7 +135,7 @@
   - Fichiers : `src/tradinghelper/strategies/sma_cross.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T12** Registre, `build` et validation des paramètres — R1, R2
+- [x] **T12** Registre, `build` et validation des paramètres — R1, R2
   - Tests : `tests/strategies/test_registry.py` :
     - `::test_registry_has_four_baseline_types`, `::test_registry_is_read_only` ;
     - `::test_build_returns_configured_id[buy_hold|buy_hold_spy|random_trader|sma_cross]` ;
