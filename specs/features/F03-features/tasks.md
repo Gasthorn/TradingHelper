@@ -197,7 +197,7 @@
 
 ## Propriétés, persistance et performance
 
-- [ ] **T16** Tests de propriété anti-look-ahead de `build` et `direction` — R3, R4, R6
+- [x] **T16** Tests de propriété anti-look-ahead de `build` et `direction` — R3, R4, R6
   - Tests : `tests/features/test_builder_properties.py` :
     - `::test_build_no_look_ahead` ;
     - `::test_direction_no_look_ahead`.
@@ -207,8 +207,11 @@
     `f(md.truncated(d_{t+k}), until=d_t)` avec `DataFrame.equals` / `Series.equals` (amendement A2). `max_examples=40`,
     `deadline=None`.
   - Fichiers : `tests/features/test_builder_properties.py`.
-  - Fini quand : tests verts ; une mutation temporaire (fenêtre centrée dans `drawdown_252`, label lisant au-delà de
-    `until`) les fait échouer (vérifié à la main, consigné dans le message de commit) ; qualité verte.
+  - Fini quand : tests verts ; une mutation temporaire qui lit au-delà de `until` (features calculées sur tout
+    l'historique avec une fenêtre centrée dans `drawdown_252` puis lignes coupées à `until` ; label calculé sur tout
+    l'historique) les fait échouer (vérifié à la main, consigné dans le message de commit) ; qualité verte.
+    Une fenêtre centrée seule, après troncature à `until`, ne lit rien au-delà de `until` : elle n'est pas du ressort
+    de ce test mais de `test_builder.py::test_rows_before_t_independent_of_until` et des références (constaté en T16).
 
 - [ ] **T17** Aucune écriture et budget de performance — R8
   - Tests :
