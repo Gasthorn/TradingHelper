@@ -131,6 +131,8 @@ PROVIDER_MODULES: dict[str, tuple[str, ...]] = {
         "tradinghelper/features/labels.py",
     ),
     "pandas_market_calendars": ("tradinghelper/data/calendar.py",),
+    # F06 (plan) : la famille `lgbm_dir5` est le seul module qui importe LightGBM.
+    "lightgbm": ("tradinghelper/models/lgbm.py",),
 }
 
 
@@ -164,6 +166,18 @@ def test_direct_dependencies_declared() -> None:
     assert "numpy" in runtime
     assert {"hypothesis", "jsonschema", "pytest-cov"} <= dev
     assert not {"hypothesis", "jsonschema", "pytest-cov"} & runtime
+
+
+def test_ml_dependencies_declared() -> None:
+    """F06 (plan, Q11) : LightGBM est une dépendance d'exécution ; scikit-learn n'est pas utilisé
+    (métriques ML en numpy, API native `lightgbm.train`)."""
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+    runtime = _declared(pyproject["project"]["dependencies"])
+    dev = _declared(pyproject["dependency-groups"]["dev"])
+
+    assert "lightgbm" in runtime
+    assert not {"scikit-learn", "sklearn"} & (runtime | dev)
 
 
 @pytest.mark.parametrize(("package", "allowed"), sorted(PROVIDER_MODULES.items()))

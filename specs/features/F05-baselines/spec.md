@@ -112,7 +112,7 @@ trader seedé, et la distribution des métriques de N random traders sur une pé
   (fonction pure) : avec `X` les valeurs non nulles de `distribution` et `n = |X|`, elle renvoie
   `(#{x ∈ X : x < value} + 0,5 × #{x ∈ X : x == value}) / n` (inégalité inversée si `higher_is_better` est faux), dans
   `[0, 1]`, et `None` si `value` est `None` ou `n = 0`. Le sens de chaque métrique classable est donné par
-  `HIGHER_IS_BETTER` (Définitions) ; la métrique de classement par défaut est `sharpe` (F06 R4, F08 R16).
+  `HIGHER_IS_BETTER` (Définitions) ; la métrique de classement par défaut est `sharpe` (F06 R5, F08 R16).
 
 ## Critères d'acceptation
 - [x] `REGISTRY` contient les 4 types ; `build` renvoie l'`id` configuré ; type inconnu, paramètre inattendu, `seed`
@@ -161,7 +161,7 @@ trader seedé, et la distribution des métriques de N random traders sur une pé
 
 ## Décisions (revue du 2026-12-05, validées)
 - **Q1** Période de la distribution : paramètre `--start/--end`, par défaut la période out-of-sample du walk-forward
-  (règle F04 R20 avec `train_years`, clé partagée avec F06). La période est enregistrée dans le fichier (P3, F06 R4).
+  (règle F04 R20 avec `train_years`, clé partagée avec F06). La période est enregistrée dans le fichier (P3, F06 R7).
 - **Q2** Stockage : `data/backtests/baselines.json` (contrat §8), commité par le weekly. Il contient les valeurs brutes
   par seed (percentile exact, F06 seuil 0,75) et les percentiles 5/25/50/75/95 (F08 R18, F09 Q3), ainsi que les
   métriques des baselines déterministes et de `random_s42` sur la même période (F08 R16). Comme une model card, c'est
