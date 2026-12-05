@@ -43,6 +43,7 @@ La CLI `th` expose une commande par étape du pipeline. Les commandes disponible
 | `uv run th validate` | Vérifie les fichiers de prix (règles bloquantes et avertissements), sans les modifier. |
 | `uv run th export` | Produit les fichiers JSON du dashboard dans `dashboard/public/data/`, sans modifier les données. |
 | `uv run th schemas` | Régénère les JSON Schemas de `schemas/` depuis `src/tradinghelper/schemas.py`. |
+| `uv run th backtest random` | Simule les baselines et N random traders ; écrit `data/backtests/baselines.json`. |
 | `uv run th commit-message --kind daily --since T0` | Affiche le message de commit des données d'un run démarré à `T0` (utilisé par les workflows, voir [Mise en service](#mise-en-service)). |
 
 Les étapes suivantes (signaux, paper trading…) arrivent avec les features F07 et au-delà.
@@ -158,6 +159,48 @@ Les types TypeScript du dashboard (`dashboard/src/types/`) sont générés depui
 `npm run gen:types` (dans `dashboard/`) : à relancer après `uv run th schemas`. La CI échoue s'ils ne
 sont pas à jour.
 
+### `th backtest random`
+
+Simule les baselines (F05) et une distribution de random traders sur la période de référence, puis écrit
+`data/backtests/baselines.json` ([contrat §8](specs/03-data-contracts.md)), commité chaque semaine
+([ADR 0003](specs/adr/0003-backtests-de-reference-commites.md)). Lecture seule sur les prix, sans réseau.
+
+- Baselines simulées : `buy_hold` (toujours, c'est la référence de `excess_vs_buy_hold`) et chaque entrée active
+  de `config/strategies.yaml` dont le type est une baseline (`buy_hold`, `buy_hold_spy`, `random_trader`,
+  `sma_cross`).
+- Random traders : seeds `0` à `N-1`, chacun tirant au sort, à chaque séance et pour chaque ticker, un achat ou une
+  vente avec la probabilité `--p-trade`. Le fichier garde la valeur brute de chaque métrique par seed et ses
+  percentiles 5/25/50/75/95, qui servent à classer une stratégie face au hasard.
+- Période par défaut : de la première séance située `train_years` ans (`config/backtest.yaml`, 5 par défaut) après
+  le début des données jusqu'à la dernière date, c'est-à-dire la période out-of-sample du walk-forward de F06.
+
+```bash
+uv run th backtest random                                   # 100 seeds, p_trade 0.1, période par défaut
+uv run th backtest random --n 20 --p-trade 0.2              # distribution plus petite, plus active
+uv run th backtest random --start 2022-01-03 --end 2024-12-31
+```
+
+| Option | Défaut | Effet |
+|---|---|---|
+| `--n` | `100` | Nombre de random traders (seeds `0..N-1`). |
+| `--p-trade` | `0.1` | Probabilité de tirage par ticker et par séance, dans `]0, 1]`. |
+| `--start` | période de référence | Début (`YYYY-MM-DD`), ramené à la séance suivante si besoin. |
+| `--end` | dernière date des données | Fin (`YYYY-MM-DD`), bornée aux données. |
+
+Codes de sortie :
+
+| Code | Signification |
+|---|---|
+| `0` | Fichier écrit ; un résumé (période, CAGR et Sharpe de chaque baseline, médiane des random traders) est affiché. |
+| `1` | Données de prix inutilisables (fichiers cités sur stderr) ou échec d'un run : le fichier existant est inchangé. |
+| `2` | Argument invalide (`--n < 1`, `--p-trade` hors `]0, 1]`, date invalide, `--start` après `--end`, aucune séance dans la période) ou configuration invalide (entrée de `config/strategies.yaml` incorrecte, par exemple `id` différent de `random_s{seed}`). |
+
+À données, configuration et options identiques, deux exécutions produisent le même fichier octet pour octet (horodatage
+mis à part). Les tirages d'un random trader dépendent de la liste triée des tickers de l'univers : ajouter ou
+retirer un ticker décale les tirages des tickers qui le suivent dans l'ordre alphabétique et change les poids
+(`1/N` sur les tickers détenus). Les trajectoires de tous les seeds, et donc la distribution, changent même sans
+nouvelle donnée de prix.
+
 ### Configuration
 
 Toute commande (sauf `th schemas`) charge et valide `config/universe.yaml`, `config/backtest.yaml` et `config/strategies.yaml`.
@@ -173,7 +216,7 @@ puis `config/` à la racine du dépôt (trouvée en remontant depuis le dossier 
 
 ## Moteur de backtest
 
-F04 fournit le moteur sous forme d'**API Python** ; il n'a pas de commande `th` avant F05 (baselines).
+F04 fournit le moteur sous forme d'**API Python** ; F05 l'utilise pour `th backtest random`.
 
 ```python
 from tradinghelper.backtest import engine, metrics, walk_forward

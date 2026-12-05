@@ -247,7 +247,7 @@
 
 ## Documentation et hygiène
 
-- [ ] **T23** Documentation et hygiène — R7, R12, R13
+- [x] **T23** Documentation et hygiène — R7, R12, R13
   - Tests : `tests/test_repo_hygiene.py` :
     - `::test_numpy_random_confined_to_random_trader` (aucun autre module de `src/` n'importe `numpy.random` ni
       `random`) ;

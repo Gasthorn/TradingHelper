@@ -82,7 +82,8 @@ premier segment du walk-forward de F06 viennent donc du **même code**.
 | `tests/backtest/test_ranking.py` | créer | R17, percentiles. |
 | `tests/backtest/test_reference.py`, `test_reference_coherence.py` | créer | R13, R14, test de cohérence. |
 | `tests/backtest/test_walk_forward.py` | modifier | `first_test_session` == début du premier segment. |
-| `tests/backtest/test_performance.py` | modifier | Paramétré sur les 4 baselines (R11). |
+| `tests/backtest/test_performance.py` | modifier | Paramétré sur les 4 baselines (R11) ; sauté quand la couverture instrumente le code (décision 8). |
+| `.github/workflows/ci.yml` | modifier | Étape « Performance » : `test_performance.py` lancé sans couverture (`--no-cov`, décision 8). |
 | `tests/test_cli_backtest.py` | créer | R13 à R16 de bout en bout (`TH_DATA_DIR`, horloge et `git_sha` injectés). |
 | `tests/test_config.py`, `tests/test_schemas.py`, `tests/data/test_storage.py`, `tests/test_repo_hygiene.py` | modifier | `train_years`, `BaselinesFile`, `prices_data_hash`, pureté de `ranking.py`, confinement de `numpy.random`, documentation. |
 | `specs/adr/0003-backtests-de-reference-commites.md` | créer | ADR proposé (voir plus bas). |
@@ -302,6 +303,12 @@ L'aléa dérivé de `(seed, date)` est déjà justifié dans la spec (Q6) et dan
    (b) `indicators.sma` prend un chemin rapide quand `len(x) == n` (moyenne de la série entière), identique bit à bit
    au chemin par fenêtres (test de propriété). La spec (R10 : `indicators.sma` sur les 200 dernières barres) est
    inchangée ; F03 et F08 n'empruntent pas ce chemin sur leurs séries longues. Mesure : 1,31 s.
+8. **Budgets de performance mesurés sans couverture (validée pendant T23)** : la CI lance les tests avec `--cov`, qui
+   instrumente chaque ligne exécutée ; `sma_cross` y passe de 1,48 s à 3,0-3,3 s (2,03 s avec `COVERAGE_CORE=sysmon`),
+   au-delà du budget de 2 s, alors que R11 (comme F04 R21) vise un run normal. Les tests de
+   `tests/backtest/test_performance.py` se sautent donc quand un traceur ou l'outil de couverture de
+   `sys.monitoring` est actif, et une étape CI dédiée les lance avec `--no-cov` ; `tests/test_repo_hygiene.py`
+   vérifie cette étape. Le budget et la fixture sont inchangés.
 
 ## Questions pour l'humain
 Aucune.
