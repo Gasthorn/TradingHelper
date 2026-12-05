@@ -2,7 +2,8 @@
 
 - Écriture atomique : fichier temporaire dans le même dossier puis `os.replace` (F01 R8, P7).
 - Sérialisation canonique des prix (contrat §2) : une barre par ligne, déterministe octet pour
-  octet, pour l'idempotence et des diffs git lisibles (P5).
+  octet, pour l'idempotence et des diffs git lisibles (P5) ; de même pour la courbe OOS d'un
+  modèle (contrat §5, une séance par ligne).
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from tradinghelper.schemas import (
     PRICE_COLUMNS,
     Bar,
     IngestRun,
+    OosEquityFile,
     PricesFile,
     RunReport,
     ValidateRun,
@@ -141,6 +143,26 @@ def dumps_prices(prices: PricesFile) -> str:
     else:
         body = '  "bars": []'
     return "{\n" + "\n".join(header) + "\n" + body + "\n}\n"
+
+
+def dumps_oos_equity(curve: OosEquityFile) -> str:
+    """Sérialisation canonique de `{model_id}/oos_equity.json` (contrat §5, F06 R16).
+
+    Clés dans l'ordre du contrat, indentation 2, une ligne `[date, equity, cash]` par séance,
+    flottants en représentation la plus courte, LF, saut de ligne final (≈ 100 Ko pour 12 ans,
+    au lieu de ≈ 400 Ko avec `atomic_write_json`).
+    """
+    rows = ",\n".join(
+        f"    [{json.dumps(day.isoformat())}, {json.dumps(equity)}, {json.dumps(cash)}]"
+        for day, equity, cash in curve.equity_curve
+    )
+    return (
+        "{\n"
+        f'  "schema_version": {curve.schema_version},\n'
+        f'  "model_id": {json.dumps(curve.model_id)},\n'
+        f'  "equity_curve": [\n{rows}\n  ]\n'
+        "}\n"
+    )
 
 
 # --- Lecture et écriture des fichiers de prix --------------------------------------------------

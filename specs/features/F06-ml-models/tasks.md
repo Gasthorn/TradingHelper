@@ -55,7 +55,7 @@
   - Fini quand : tests verts ; `cd dashboard && npm run gen:types && git status --porcelain -- src/types` vide après le
     commit ; `npm run typecheck` vert ; qualité verte.
 
-- [ ] **T4** [P] Sérialisation canonique de `oos_equity.json` — R6, R16
+- [x] **T4** [P] Sérialisation canonique de `oos_equity.json` — R6, R16
   - Tests : `tests/data/test_storage.py::test_dumps_oos_equity_canonical` (une ligne `[date, equity, cash]` par
     séance, indentation 2, LF, saut de ligne final, flottants en représentation la plus courte),
     `::test_dumps_oos_equity_roundtrip` (relu par `OosEquityFile.model_validate_json` → égal),
