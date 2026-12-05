@@ -20,7 +20,7 @@
     - les conséquences : diff hebdomadaire d'environ 50 Ko, période vérifiée par F06, fichier régénérable à
       l'identique.
 
-- [ ] **T2** [P] Clé `train_years` — R4
+- [x] **T2** [P] Clé `train_years` — R4
   - Tests : `tests/test_config.py::test_train_years_default_5` (clé absente → 5),
     `::test_train_years_rejects[0|-1|1.5|true]`, `::test_repo_backtest_yaml_loads` (existant, fichier du dépôt avec la
     clé).

@@ -1,8 +1,10 @@
 # Paramètres de simulation (vision : 10 000 USD par stratégie).
-# Sémantique : spec F04 (R9 pour les frais et le slippage, R17 pour min_rebalance et risk_free_rate).
+# Sémantique : spec F04 (R9 pour les frais et le slippage, R17 pour min_rebalance et risk_free_rate),
+# spec F05 (R4 pour train_years).
 initial_capital: 10000.0
 commission_fixed: 1.0   # USD par ordre
 commission_pct: 0.0     # fraction du notionnel (0.001 = 0,1 %)
 slippage_bps: 5         # points de base appliqués au prix d'exécution (+ à l'achat, − à la vente)
 min_rebalance: 0.02     # écart de poids absolu sous lequel un ordre est ignoré (hors entrée / sortie complète)
 risk_free_rate: 0.0     # taux sans risque annuel simple (Sharpe, Sortino, alpha)
+train_years: 5          # années d'entraînement avant la période out-of-sample (baselines F05, walk-forward F06)

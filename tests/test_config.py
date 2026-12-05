@@ -307,10 +307,40 @@ def test_repo_backtest_yaml_loads() -> None:
     config = load_config(REPO_ROOT / "config", today=TODAY)
     raw = _read_yaml(REPO_ROOT / "config" / "backtest.yaml")
 
-    # Les clés F04 sont explicites dans le fichier du dépôt (documentation par l'exemple).
-    assert {"min_rebalance", "risk_free_rate"} <= raw.keys()
+    # Les clés F04 et F05 sont explicites dans le fichier du dépôt (documentation par l'exemple).
+    assert {"min_rebalance", "risk_free_rate", "train_years"} <= raw.keys()
     assert config.backtest.min_rebalance == 0.02
     assert config.backtest.risk_free_rate == 0.0
+    assert config.backtest.train_years == 5
+
+
+# --- BacktestConfig : clé ajoutée par F05 (R4) ---------------------------------------------------
+
+
+def test_train_years_default_5(write_config: WriteConfig) -> None:
+    config_dir = write_config(backtest=_backtest())  # clé absente
+
+    config = load_config(config_dir, today=TODAY)
+
+    assert config.backtest.train_years == 5
+
+
+def test_train_years_explicit(write_config: WriteConfig) -> None:
+    config_dir = write_config(backtest=_backtest(train_years=3))
+
+    config = load_config(config_dir, today=TODAY)
+
+    assert config.backtest.train_years == 3
+
+
+@pytest.mark.parametrize("value", [0, -1, 1.5, True], ids=["0", "-1", "1.5", "true"])
+def test_train_years_rejects(write_config: WriteConfig, value: object) -> None:
+    config_dir = write_config(backtest=_backtest(train_years=value))
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(config_dir, today=TODAY)
+
+    assert excinfo.value.field == "train_years"
 
 
 # --- StrategiesConfig (R8) ----------------------------------------------------------------------
