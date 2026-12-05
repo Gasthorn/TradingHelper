@@ -267,6 +267,17 @@ def test_exposure_none_when_last_equity_zero() -> None:
     assert metrics.calmar == -1.0  # cagr = -1, |max_drawdown| = 1
 
 
+def test_turnover_none_when_mean_equity_underflows() -> None:
+    """Régression (trouvée par `test_never_nan`) : la moyenne de `[5e-324, 0.0]` vaut `0.0` en
+    flottant (sous-dépassement) ; le turnover est alors indéfini, pas une `ZeroDivisionError`."""
+    days = sessions(date(2024, 1, 2), 2)
+    curve = [(days[0], 5e-324, 0.0), (days[1], 0.0, 0.0)]
+
+    metrics = compute(curve, [], {})
+
+    assert metrics.turnover is None
+
+
 # --- T23 : bêta, alpha, excès vs Buy & Hold, jamais NaN ---------------------------------------
 
 
