@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from market_fixtures import flat_bars, make_market, sessions
 from tradinghelper import strategies
-from tradinghelper.config import StrategyEntry
+from tradinghelper.config import StrategyEntry, load_config
 from tradinghelper.strategies import REGISTRY, StrategyConfigError, build
 from tradinghelper.strategies.base import Strategy
 from tradinghelper.strategies.buy_hold import BuyHold, BuyHoldBenchmark
@@ -160,3 +161,26 @@ def test_fit_is_noop(kind: str) -> None:
     assert built.fit(market.view(days[-1]), days[-1]) is None
     assert repr(built) == before
     assert built == build(ENTRIES[kind])
+
+
+REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
+
+
+def test_default_config_has_four_active_baselines() -> None:
+    entries = load_config(REPO_CONFIG).strategies.strategies
+    assert [(e.id, e.type, e.active, e.params) for e in entries] == [
+        ("buy_hold", "buy_hold", True, {}),
+        ("buy_hold_spy", "buy_hold_spy", True, {}),
+        ("random_s42", "random_trader", True, {"seed": 42}),
+        ("sma_cross", "sma_cross", True, {}),
+    ]
+
+
+def test_default_config_entries_build() -> None:
+    for entry in load_config(REPO_CONFIG).strategies.strategies:
+        built = build(entry)
+        assert built.id == entry.id
+        assert isinstance(built, Strategy)
+    random_s42 = build(load_config(REPO_CONFIG).strategies.strategies[2])
+    assert isinstance(random_s42, RandomTrader)
+    assert (random_s42.seed, random_s42.p_trade) == (42, 0.1)

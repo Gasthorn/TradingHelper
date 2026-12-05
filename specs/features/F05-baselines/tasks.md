@@ -147,7 +147,7 @@
   - Fichiers : `src/tradinghelper/strategies/registry.py`, `src/tradinghelper/strategies/__init__.py` (ré-exports).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T13** [P] Config par défaut des baselines — R3
+- [x] **T13** [P] Config par défaut des baselines — R3
   - Tests : `test_registry.py::test_default_config_has_four_active_baselines`,
     `::test_default_config_entries_build` (`load_config()` du dépôt, puis `build` de chaque entrée).
   - Fichiers : `config/strategies.yaml` (4 entrées commentées : `buy_hold`, `buy_hold_spy`, `random_s42`,

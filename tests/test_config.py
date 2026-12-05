@@ -198,7 +198,9 @@ def test_default_config_loads() -> None:
     assert "SPY" not in symbols  # benchmark hors univers de trading (Q3)
     assert len({t.sector for t in config.universe.tickers}) >= 8  # Q2
     assert config.backtest.initial_capital == 10000.0
-    assert config.strategies.strategies == []
+    assert [e.id for e in config.strategies.strategies] == [
+        "buy_hold", "buy_hold_spy", "random_s42", "sma_cross",
+    ]  # fmt: skip  # F05 R3
 
 
 def test_load_config_from_written_dir(write_config: WriteConfig) -> None:
