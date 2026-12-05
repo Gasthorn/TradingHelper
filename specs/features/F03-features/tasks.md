@@ -213,7 +213,7 @@
     Une fenêtre centrée seule, après troncature à `until`, ne lit rien au-delà de `until` : elle n'est pas du ressort
     de ce test mais de `test_builder.py::test_rows_before_t_independent_of_until` et des références (constaté en T16).
 
-- [ ] **T17** Aucune écriture et budget de performance — R8
+- [x] **T17** Aucune écriture et budget de performance — R8
   - Tests :
     - `test_builder.py::test_no_file_written` (`monkeypatch.chdir(tmp_path)`, `build` puis `direction`, répertoire
       toujours vide) ;

@@ -37,6 +37,7 @@ from tradinghelper.features.indicators import (
     rsi_wilder,
     sma,
 )
+from tradinghelper.features.labels import direction
 
 FloatArray = np.ndarray[tuple[int], np.dtype[np.float64]]
 
@@ -628,3 +629,20 @@ def test_symbol_order_independent() -> None:
 
     assert forward.equals(backward)
     assert list(forward.index) == list(backward.index)
+
+
+# --- T17 : aucune écriture (R8) -----------------------------------------------------------------
+
+
+def test_no_file_written(
+    market: MarketData, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Features et labels sont recalculés en mémoire : rien n'est écrit sur disque (R8, P5)."""
+    monkeypatch.chdir(tmp_path)
+
+    frame = build(market, DAYS_300[-1])
+    labels = direction(market, DAYS_300[-1])
+
+    assert len(frame) > 0
+    assert len(labels) > 0
+    assert list(tmp_path.iterdir()) == []
