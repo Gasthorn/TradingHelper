@@ -1,6 +1,6 @@
 # F03 — Feature engineering & labels
 
-- **Statut** : 🧭 Planned
+- **Statut** : ✔️ Done
 - **Milestone** : M2
 - **Dépend de** : F01 (format des prix), F02 (données validées), F04 (type `MarketData`) ; F08 (M1) crée
   `features/indicators.py` avec SMA, Bollinger et RSI, que F03 reprend et étend
@@ -96,27 +96,27 @@ réutilisable par les stratégies ML (F06), l'heuristique SMA (F05) et le paper 
   un runner `ubuntu-latest` (P6).
 
 ## Critères d'acceptation
-- [ ] Test de propriété (hypothesis), sur `market_data` synthétique de 1 à 3 symboles + benchmark, 260 à 600 séances
+- [x] Test de propriété (hypothesis), sur `market_data` synthétique de 1 à 3 symboles + benchmark, 260 à 600 séances
   (dates communes) : pour toute date `t` et `k ∈ [1, 50]`, `build(data, until=t)` et `build(data.truncated(d_{t+k}), until=t)` sont
   égaux, de même que `direction(data, until=t)` et `direction(data.truncated(d_{t+k}), until=t)`, où
   `d_{t+k}` est la date de la séance `t+k` et `truncated` la copie physiquement tronquée de F04. (R3, R4, R6)
-- [ ] `ema`, `macd`, `atr_wilder`, `rolling_max`, `rolling_std` comparés à une fixture de référence calculée sans numpy
+- [x] `ema`, `macd`, `atr_wilder`, `rolling_max`, `rolling_std` comparés à une fixture de référence calculée sans numpy
   (fractions exactes, méthode de F08), à 1e-9 ; warm-up conforme. (R1)
-- [ ] Les tests F08 de `sma`, `bollinger`, `rsi_wilder` passent sans modification. (R1)
-- [ ] Chaque colonne de R2 est vérifiée sur une fixture de référence (valeur et premier index défini), à 1e-6, prix
+- [x] Les tests F08 de `sma`, `bollinger`, `rsi_wilder` passent sans modification. (R1)
+- [x] Chaque colonne de R2 est vérifiée sur une fixture de référence (valeur et premier index défini), à 1e-6, prix
   ajustés compris (fixture avec un dividende : `adj_close ≠ close`). (R2)
-- [ ] Série plate : `bb_pctb_20 = 0.5`, `bb_width_20 = 0`, aucune valeur infinie ; 20 volumes nuls → ligne supprimée. (R2, R4)
-- [ ] Les colonnes `spy_*` égalent le calcul direct sur le benchmark à chaque date ; une date sans barre benchmark n'a
+- [x] Série plate : `bb_pctb_20 = 0.5`, `bb_width_20 = 0`, aucune valeur infinie ; 20 volumes nuls → ligne supprimée. (R2, R4)
+- [x] Les colonnes `spy_*` égalent le calcul direct sur le benchmark à chaque date ; une date sans barre benchmark n'a
   pas de ligne ; le benchmark n'apparaît pas en ligne ; benchmark absent → erreur. (R2, R4)
-- [ ] Index trié et unique, colonnes = `FEATURE_COLUMNS` en `float64`, ligne `until` présente pour un symbole à jour et
+- [x] Index trié et unique, colonnes = `FEATURE_COLUMNS` en `float64`, ligne `until` présente pour un symbole à jour et
   absente pour un symbole en retard ; aucune ligne avant l'index 251 du symbole. (R4)
-- [ ] Historique de 100 séances ou `until` antérieur aux données → `DataFrame` vide avec les bonnes colonnes et dtypes. (R4)
-- [ ] Deux appels successifs → `DataFrame.equals`. (R5)
-- [ ] Label sur exemples construits : hausse → 1, baisse → 0, rendement égal au seuil → 0, `h = 3` et `threshold = 0.01`
+- [x] Historique de 100 séances ou `until` antérieur aux données → `DataFrame` vide avec les bonnes colonnes et dtypes. (R4)
+- [x] Deux appels successifs → `DataFrame.equals`. (R5)
+- [x] Label sur exemples construits : hausse → 1, baisse → 0, rendement égal au seuil → 0, `h = 3` et `threshold = 0.01`
   respectés ; `NaN` exactement sur les `h+1` dernières séances avant `until`, jamais ailleurs. (R6)
-- [ ] `DecisionContext` n'a aucun attribut donnant accès aux labels (test sur F04). (R7)
-- [ ] Aucun fichier créé pendant `build`/`direction` (test sur un répertoire temporaire de travail). (R8)
-- [ ] Test de performance sur données synthétiques 21 symboles × 4 300 séances : < 30 s, exécuté en CI. (R8)
+- [x] `DecisionContext` n'a aucun attribut donnant accès aux labels (test sur F04). (R7)
+- [x] Aucun fichier créé pendant `build`/`direction` (test sur un répertoire temporaire de travail). (R8)
+- [x] Test de performance sur données synthétiques 21 symboles × 4 300 séances : < 30 s, exécuté en CI. (R8)
 
 ## Hors périmètre
 - Validation des données : `build` suppose des prix conformes à F02 ; c'est au chargement de `MarketData` (F04)

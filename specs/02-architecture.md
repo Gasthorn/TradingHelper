@@ -68,7 +68,7 @@ TradingHelper/
 │   ├── config.py
 │   ├── schemas.py               # Modèles pydantic (source de vérité des contrats)
 │   ├── data/        ingest.py, source.py, bars.py, storage.py, validate.py, quality.py, calendar.py, market.py (pur)
-│   ├── features/    indicators.py, builder.py, labels.py
+│   ├── features/    indicators.py, adjusted.py, builder.py, labels.py
 │   ├── strategies/  base.py, buy_hold.py, random_trader.py, sma_cross.py, ml_classifier.py
 │   ├── backtest/    engine.py, state.py, costs.py (pur), metrics.py (pur), walk_forward.py
 │   ├── portfolio/   paper.py

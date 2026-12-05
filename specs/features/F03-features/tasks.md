@@ -12,7 +12,7 @@
 
 ## Références et indicateurs
 
-- [ ] **T1** Générateur de références sans numpy (partie indicateurs) — R1
+- [x] **T1** Générateur de références sans numpy (partie indicateurs) — R1
   - Tests : `tests/features/test_make_reference.py::test_reference_fixtures_up_to_date` (lance le générateur en mode
     `--check` dans un sous-processus, code de sortie 0) ; `::test_generator_imports_no_numpy` (analyse AST : ni
     `numpy` ni `pandas`).
@@ -25,7 +25,7 @@
   - Fini quand : `uv run python tests/features/make_reference.py --check` sort en 0 ; une modification manuelle de la
     fixture le fait sortir en 1 (vérifié par un test) ; qualité verte.
 
-- [ ] **T2** `ema` — R1, R3
+- [x] **T2** `ema` — R1, R3
   - Tests : `tests/features/test_indicators.py` :
     - `::test_ema_reference_values` (1e-9, fixture T1) ;
     - `::test_ema_warmup` (`NaN` pour `t < n-1`, valeur `n-1` = moyenne simple) ;
@@ -37,7 +37,7 @@
   - Fichiers : `src/tradinghelper/features/indicators.py`.
   - Fini quand : tests verts, tests F08 inchangés et verts, `test_indicators_module_is_pure` vert ; qualité verte.
 
-- [ ] **T3** `macd` — R1, R3
+- [x] **T3** `macd` — R1, R3
   - Tests : `test_indicators.py` :
     - `::test_macd_reference_values` (ligne, signal, histogramme, 1e-9) ;
     - `::test_macd_warmup` (ligne à partir de 25, signal et histogramme à partir de 33) ;
@@ -47,7 +47,7 @@
   - Fichiers : `indicators.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T4** [P] `atr_wilder` — R1, R3
+- [x] **T4** [P] `atr_wilder` — R1, R3
   - Tests : `test_indicators.py` :
     - `::test_atr_reference_values` (1e-9) ;
     - `::test_atr_warmup` (`NaN` pour `t < n`, valeur `n` = moyenne de `TR_1..TR_n`) ;
@@ -58,7 +58,7 @@
   - Fichiers : `indicators.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T5** [P] `rolling_max` et `rolling_std` — R1, R3
+- [x] **T5** [P] `rolling_max` et `rolling_std` — R1, R3
   - Tests : `test_indicators.py` :
     - `::test_rolling_max_reference_values` ;
     - `::test_rolling_std_reference_values[0|1]` (1e-9) ;
@@ -71,7 +71,7 @@
 
 ## Prix ajustés et hygiène
 
-- [ ] **T6** `adjusted_bars` — R2, R3
+- [x] **T6** `adjusted_bars` — R2, R3
   - Tests : `tests/features/test_adjusted.py` :
     - `::test_factor_applied_to_ohlc` (dividende : `adj_close ≠ close`, `a_open = open × adj_close / close`) ;
     - `::test_close_is_adj_close_and_volume_as_stored` ;
@@ -83,7 +83,7 @@
   - Fichiers : `src/tradinghelper/features/adjusted.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T7** [P] Hygiène des modules `features/` — R8
+- [x] **T7** [P] Hygiène des modules `features/` — R8
   - Tests : `tests/test_repo_hygiene.py` :
     - `PROVIDER_MODULES` : pandas autorisé dans `data/source.py`, `features/builder.py` et `features/labels.py` (la
       structure passe d'un module unique à un ensemble de modules autorisés) ;
@@ -98,7 +98,7 @@
 
 ## Matrice de features
 
-- [ ] **T8** `symbol_features` : rendements, ratios SMA/EMA, RSI — R2, R3
+- [x] **T8** `symbol_features` : rendements, ratios SMA/EMA, RSI — R2, R3
   - Tests : `tests/features/test_builder.py` :
     - `::test_returns_and_logreturns` (valeurs construites à la main sur 25 clôtures) ;
     - `::test_close_sma_ratio_reuses_sma` et `::test_close_ema_ratio` (égalité avec le calcul direct) ;
@@ -107,7 +107,7 @@
   - Fichiers : `src/tradinghelper/features/builder.py` (`symbol_features`, première moitié des colonnes).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T9** `symbol_features` : MACD, Bollinger, ATR, volatilité, volume, drawdown — R2, R3
+- [x] **T9** `symbol_features` : MACD, Bollinger, ATR, volatilité, volume, drawdown — R2, R3
   - Tests : `test_builder.py` :
     - `::test_macd_columns_divided_by_close` ;
     - `::test_bollinger_pctb_and_width` ;
@@ -123,7 +123,7 @@
   - Fichiers : `builder.py` (`symbol_features` complet, `BB_FLAT_TOLERANCE`).
   - Fini quand : `symbol_features` renvoie les 24 colonnes propres au symbole ; tests verts ; qualité verte.
 
-- [ ] **T10** `benchmark_features`, `FEATURE_COLUMNS`, `FEATURE_SET_VERSION` — R2
+- [x] **T10** `benchmark_features`, `FEATURE_COLUMNS`, `FEATURE_SET_VERSION` — R2
   - Tests : `test_builder.py` :
     - `::test_columns_exact_order` (28 noms, ordre de R2, `symbol_features` + `BENCHMARK_COLUMNS` = `FEATURE_COLUMNS`) ;
     - `::test_benchmark_features_definitions` (`spy_ret_*`, `spy_vol_20` égaux aux colonnes de même définition) ;
@@ -131,7 +131,7 @@
   - Fichiers : `builder.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T11** Fixture de référence de la matrice — R2
+- [x] **T11** Fixture de référence de la matrice — R2
   - Tests : `test_builder.py` :
     - `::test_matrix_reference_values` (chaque colonne aux index `[premier défini, +1, 260, 299]`, 1e-6) ;
     - `::test_scale_invariance` (tous les prix × 7,3 → features identiques à 1e-12) ;
@@ -142,7 +142,7 @@
     - `tests/fixtures/features/matrix_reference.json`.
   - Fini quand : `make_reference.py --check` sort en 0 ; tests verts ; qualité verte.
 
-- [ ] **T12** `build` : assemblage — R4
+- [x] **T12** `build` : assemblage — R4
   - Tests : `test_builder.py` :
     - `::test_index_sorted_unique_and_typed` (`MultiIndex` `("date", "symbol")`, `datetime.date`, colonnes
       `FEATURE_COLUMNS` en `float64`) ;
@@ -158,7 +158,7 @@
     construction unique du `DataFrame`).
   - Fini quand : tests verts ; `test_features_modules_do_no_io[builder]` n'est plus ignoré et passe ; qualité verte.
 
-- [ ] **T13** `build` : cas limites — R4
+- [x] **T13** `build` : cas limites — R4
   - Tests : `test_builder.py` :
     - `::test_short_history_empty_frame[100 séances|until antérieur aux données]` (0 ligne, mêmes colonnes, dtypes et
       noms d'index) ;
@@ -170,7 +170,7 @@
   - Fichiers : `builder.py` (`FeatureError`, sortie vide typée).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T14** [P] Déterminisme de `build` — R5
+- [x] **T14** [P] Déterminisme de `build` — R5
   - Tests : `test_builder.py` :
     - `::test_deterministic` (deux appels → `DataFrame.equals`, valeurs, ordre des lignes et des colonnes) ;
     - `::test_symbol_order_independent` (prix insérés dans un autre ordre → `DataFrame.equals`).
@@ -179,7 +179,7 @@
 
 ## Labels
 
-- [ ] **T15** `direction` et `label_name` — R6
+- [x] **T15** `direction` et `label_name` — R6
   - Tests : `tests/features/test_labels.py` :
     - `::test_up_down_equal_threshold` (1.0 / 0.0 / 0.0) ;
     - `::test_h3_threshold_001` ;
@@ -197,7 +197,7 @@
 
 ## Propriétés, persistance et performance
 
-- [ ] **T16** Tests de propriété anti-look-ahead de `build` et `direction` — R3, R4, R6
+- [x] **T16** Tests de propriété anti-look-ahead de `build` et `direction` — R3, R4, R6
   - Tests : `tests/features/test_builder_properties.py` :
     - `::test_build_no_look_ahead` ;
     - `::test_direction_no_look_ahead`.
@@ -207,10 +207,13 @@
     `f(md.truncated(d_{t+k}), until=d_t)` avec `DataFrame.equals` / `Series.equals` (amendement A2). `max_examples=40`,
     `deadline=None`.
   - Fichiers : `tests/features/test_builder_properties.py`.
-  - Fini quand : tests verts ; une mutation temporaire (fenêtre centrée dans `drawdown_252`, label lisant au-delà de
-    `until`) les fait échouer (vérifié à la main, consigné dans le message de commit) ; qualité verte.
+  - Fini quand : tests verts ; une mutation temporaire qui lit au-delà de `until` (features calculées sur tout
+    l'historique avec une fenêtre centrée dans `drawdown_252` puis lignes coupées à `until` ; label calculé sur tout
+    l'historique) les fait échouer (vérifié à la main, consigné dans le message de commit) ; qualité verte.
+    Une fenêtre centrée seule, après troncature à `until`, ne lit rien au-delà de `until` : elle n'est pas du ressort
+    de ce test mais de `test_builder.py::test_rows_before_t_independent_of_until` et des références (constaté en T16).
 
-- [ ] **T17** Aucune écriture et budget de performance — R8
+- [x] **T17** Aucune écriture et budget de performance — R8
   - Tests :
     - `test_builder.py::test_no_file_written` (`monkeypatch.chdir(tmp_path)`, `build` puis `direction`, répertoire
       toujours vide) ;
@@ -222,7 +225,7 @@
 
 ## Documentation
 
-- [ ] **T18** Documentation et rattachement de R7 — R7, R8
+- [x] **T18** Documentation et rattachement de R7 — R7, R8
   - Tests : `tests/strategies/test_base.py::test_context_exposes_no_labels_nor_full_data` (existant, F04 ; vérifié
     vert, non modifié).
   - Fichiers :
@@ -232,7 +235,7 @@
     - docstrings de module de `builder.py` et `labels.py` (R3, R7 : labels réservés à `fit`).
   - Fini quand : documents à jour ; test R7 vert ; qualité verte.
 
-- [ ] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F03`)
+- [x] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F03`)
   - Fini quand : chaque critère est coché avec sa preuve (test ou commande), la CI de la PR est verte et le statut passe
     à ✔️ Done dans la spec et dans `roadmap.md`.
 

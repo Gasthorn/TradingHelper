@@ -1,4 +1,4 @@
-"""Indicateurs techniques purs et vectorisés (F08 R7, R8 ; repris et étendus par F03 R1).
+"""Indicateurs techniques purs (F08 R7, R8 ; repris et étendus par F03 R1, R3).
 
 Conventions communes :
 - entrée : série 1-D de prix (`float64`), du plus ancien au plus récent, jamais modifiée ;
@@ -89,4 +89,103 @@ def rsi_wilder(x: npt.ArrayLike, n: int = 14) -> FloatArray:
         avg_gain = (avg_gain * (n - 1) + float(gains[t - 1])) / n
         avg_loss = (avg_loss * (n - 1) + float(losses[t - 1])) / n
         out[t] = _rsi_value(avg_gain, avg_loss)
+    return out
+
+
+def ema(x: npt.ArrayLike, n: int) -> FloatArray:
+    """Moyenne mobile exponentielle sur `n` valeurs, `alpha = 2 / (n + 1)` (F03, Définitions).
+
+    Les `NaN` de tête sont sautés (ligne MACD avant la signal, F03 R1) : soit `s` le premier
+    index fini ; la première valeur, à `s + n - 1`, est la moyenne simple de `x[s : s + n]` ;
+    ensuite `ema_t = alpha·x_t + (1 - alpha)·ema_{t-1}`. `NaN` avant, et partout si la série définie
+    compte moins de `n` valeurs. Un `NaN` après `s` lève `ValueError`. La récurrence ne lit que
+    le passé (P1).
+    """
+    _check_window(n)
+    series = _as_series(x)
+    out: FloatArray = np.full(series.shape, np.nan)
+    finite = ~np.isnan(series)
+    if not finite.any():
+        return out
+    start = int(np.argmax(finite))
+    if not finite[start:].all():
+        raise ValueError("NaN après le début de la série : EMA indéfinie")
+    if series.size - start < n:
+        return out
+    alpha = 2.0 / (n + 1)
+    current = float(series[start : start + n].mean())
+    out[start + n - 1] = current
+    for t in range(start + n, series.size):
+        current = alpha * float(series[t]) + (1.0 - alpha) * current
+        out[t] = current
+    return out
+
+
+def macd(
+    x: npt.ArrayLike, fast: int = 12, slow: int = 26, signal: int = 9
+) -> tuple[FloatArray, FloatArray, FloatArray]:
+    """MACD `(ligne, signal, histogramme)` (F03 R1).
+
+    Ligne = `ema(x, fast) - ema(x, slow)`, définie à partir de `slow - 1` ; signal = `ema` de la
+    ligne sur ses valeurs définies, à partir de `slow + signal - 2` ; histogramme = ligne - signal.
+    `ValueError` si `fast >= slow`.
+    """
+    if fast >= slow:
+        raise ValueError(f"MACD : fast ({fast}) doit être < slow ({slow})")
+    series = _as_series(x)
+    line: FloatArray = ema(series, fast) - ema(series, slow)
+    signal_line = ema(line, signal)
+    return line, signal_line, line - signal_line
+
+
+def atr_wilder(
+    high: npt.ArrayLike, low: npt.ArrayLike, close: npt.ArrayLike, n: int = 14
+) -> FloatArray:
+    """Average True Range de Wilder sur `n` séances (F03 R1).
+
+    Vrai range `TR_t = max(h_t - l_t, |h_t - c_{t-1}|, |l_t - c_{t-1}|)`, défini à partir de
+    `t = 1`. À `t = n` : moyenne simple de `TR_1..TR_n` ; ensuite
+    `atr_t = (atr_{t-1} * (n - 1) + TR_t) / n`. `NaN` pour `t < n`. `ValueError` si les trois
+    séries n'ont pas la même longueur.
+    """
+    _check_window(n)
+    h, lo, c = _as_series(high), _as_series(low), _as_series(close)
+    if not h.size == lo.size == c.size:
+        raise ValueError(f"longueurs différentes : high {h.size}, low {lo.size}, close {c.size}")
+    out: FloatArray = np.full(c.shape, np.nan)
+    if c.size <= n:
+        return out
+    previous = c[:-1]
+    true_range = np.maximum.reduce(
+        [h[1:] - lo[1:], np.abs(h[1:] - previous), np.abs(lo[1:] - previous)]
+    )  # true_range[i] = TR_{i+1}
+    current = float(true_range[:n].mean())
+    out[n] = current
+    for t in range(n + 1, c.size):
+        current = (current * (n - 1) + float(true_range[t - 1])) / n
+        out[t] = current
+    return out
+
+
+def rolling_max(x: npt.ArrayLike, n: int) -> FloatArray:
+    """Maximum de la fenêtre `x[t-n+1 .. t]` (F03 R1) : `NaN` pour `t < n-1`, et pour toute
+    fenêtre contenant un `NaN`."""
+    _check_window(n)
+    series = _as_series(x)
+    out: FloatArray = np.full(series.shape, np.nan)
+    if series.size >= n:
+        out[n - 1 :] = _windows(series, n).max(axis=1)
+    return out
+
+
+def rolling_std(x: npt.ArrayLike, n: int, ddof: int = 0) -> FloatArray:
+    """Écart-type de la fenêtre `x[t-n+1 .. t]` avec `ddof` degrés retirés (F03 R1) : `NaN` pour
+    `t < n-1`, et pour toute fenêtre contenant un `NaN`. `ValueError` si `n <= ddof`."""
+    _check_window(n)
+    if n <= ddof:
+        raise ValueError(f"fenêtre {n} trop petite pour ddof={ddof} (n > ddof attendu)")
+    series = _as_series(x)
+    out: FloatArray = np.full(series.shape, np.nan)
+    if series.size >= n:
+        out[n - 1 :] = _windows(series, n).std(axis=1, ddof=ddof)
     return out
