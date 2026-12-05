@@ -194,7 +194,7 @@
     `split_segments` qui les réutilise sans changement de comportement).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T18** [P] Chemin et empreinte des données — R14
+- [x] **T18** [P] Chemin et empreinte des données — R14
   - Tests : `tests/data/test_storage.py::test_baselines_path`, `::test_prices_data_hash_reference_value` (valeur
     calculée à la main sur deux petits fichiers), `::test_prices_data_hash_changes_with_bytes`,
     `::test_prices_data_hash_order_independent_of_input`.

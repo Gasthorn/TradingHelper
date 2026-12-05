@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -21,9 +22,11 @@ from tradinghelper.data.storage import (
     append_run_report_entry,
     atomic_write_json,
     atomic_write_text,
+    baselines_path,
     data_dir,
     dumps_prices,
     load_market_data,
+    prices_data_hash,
     prices_dir,
     prices_path,
     read_prices,
@@ -319,6 +322,72 @@ def test_prices_path_keeps_config_symbol(tmp_path: Path) -> None:
 
 def test_run_report_path_named_after_session(tmp_path: Path) -> None:
     assert run_report_path(tmp_path, date(2026, 11, 23)) == tmp_path / "runs" / "2026-11-23.json"
+
+
+def test_baselines_path(tmp_path: Path) -> None:
+    assert baselines_path(tmp_path) == tmp_path / "backtests" / "baselines.json"
+
+
+# --- Empreinte des données (F05 R14, contrat §8) -----------------------------------------------
+
+#: `printf 'AAPL\nX\nSPY\nY' | sha256sum` avec X = `{"aapl": 1}\n` et Y = `{"spy": 2}\n`,
+#: calculé hors Python.
+REFERENCE_HASH = "sha256:be87f1f35bad4a1029fde941d3393b7bb640025c6c1d2d38206f18140f73772c"
+AAPL_BYTES = b'{"aapl": 1}\n'
+SPY_BYTES = b'{"spy": 2}\n'
+
+
+def _write_raw(root: Path, files: dict[str, bytes]) -> None:
+    prices_dir(root).mkdir(parents=True, exist_ok=True)
+    for symbol, content in files.items():
+        prices_path(root, symbol).write_bytes(content)
+
+
+def test_prices_data_hash_reference_value(tmp_path: Path) -> None:
+    _write_raw(tmp_path, {"AAPL": AAPL_BYTES, "SPY": SPY_BYTES})
+
+    assert prices_data_hash(tmp_path, ["AAPL", "SPY"]) == REFERENCE_HASH
+
+
+def test_prices_data_hash_changes_with_bytes(tmp_path: Path) -> None:
+    _write_raw(tmp_path, {"AAPL": AAPL_BYTES, "SPY": SPY_BYTES})
+    before = prices_data_hash(tmp_path, ["AAPL", "SPY"])
+
+    _write_raw(tmp_path, {"SPY": SPY_BYTES + b" "})  # un seul octet ajouté
+
+    assert prices_data_hash(tmp_path, ["AAPL", "SPY"]) != before
+
+
+def test_prices_data_hash_symbol_prefix_separates_files(tmp_path: Path) -> None:
+    """Le préfixe `"{SYMBOL}\n"` empêche deux découpages différents d'avoir la même empreinte."""
+    one, two = tmp_path / "one", tmp_path / "two"
+    _write_raw(one, {"AAPL": b"x\nSPY\n", "SPY": b"y"})
+    _write_raw(two, {"AAPL": b"x", "SPY": b"\nSPY\ny"})
+
+    assert prices_data_hash(one, ["AAPL", "SPY"]) != prices_data_hash(two, ["AAPL", "SPY"])
+    assert prices_data_hash(one, ["AAPL"]) != prices_data_hash(one, ["AAPL", "SPY"])
+
+
+def test_prices_data_hash_order_independent_of_input(tmp_path: Path) -> None:
+    _write_raw(tmp_path, {"AAPL": AAPL_BYTES, "SPY": SPY_BYTES})
+
+    assert prices_data_hash(tmp_path, ["SPY", "AAPL"]) == REFERENCE_HASH
+    assert prices_data_hash(tmp_path, ("SPY", "AAPL", "SPY")) == REFERENCE_HASH
+
+
+def test_prices_data_hash_format(tmp_path: Path) -> None:
+    _write_raw(tmp_path, {"AAPL": b"{}"})
+
+    digest = prices_data_hash(tmp_path, ["AAPL"])
+
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+
+
+def test_prices_data_hash_missing_file_raises(tmp_path: Path) -> None:
+    _write_raw(tmp_path, {"AAPL": b"{}"})
+
+    with pytest.raises(FileNotFoundError):
+        prices_data_hash(tmp_path, ["AAPL", "MSFT"])
 
 
 # --- Rapport de run (R15) ----------------------------------------------------------------------
