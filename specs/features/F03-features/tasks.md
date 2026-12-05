@@ -235,7 +235,7 @@
     - docstrings de module de `builder.py` et `labels.py` (R3, R7 : labels réservés à `fit`).
   - Fini quand : documents à jour ; test R7 vert ; qualité verte.
 
-- [ ] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F03`)
+- [x] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F03`)
   - Fini quand : chaque critère est coché avec sa preuve (test ou commande), la CI de la PR est verte et le statut passe
     à ✔️ Done dans la spec et dans `roadmap.md`.
 

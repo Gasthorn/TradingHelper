@@ -1,6 +1,6 @@
 # F03 — Feature engineering & labels
 
-- **Statut** : 🔍 Verifying
+- **Statut** : ✔️ Done
 - **Milestone** : M2
 - **Dépend de** : F01 (format des prix), F02 (données validées), F04 (type `MarketData`) ; F08 (M1) crée
   `features/indicators.py` avec SMA, Bollinger et RSI, que F03 reprend et étend
