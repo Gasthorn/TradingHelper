@@ -158,7 +158,7 @@
     construction unique du `DataFrame`).
   - Fini quand : tests verts ; `test_features_modules_do_no_io[builder]` n'est plus ignoré et passe ; qualité verte.
 
-- [ ] **T13** `build` : cas limites — R4
+- [x] **T13** `build` : cas limites — R4
   - Tests : `test_builder.py` :
     - `::test_short_history_empty_frame[100 séances|until antérieur aux données]` (0 ligne, mêmes colonnes, dtypes et
       noms d'index) ;

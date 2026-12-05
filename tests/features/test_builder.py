@@ -15,13 +15,14 @@ import pytest
 
 from market_fixtures import BENCHMARK, make_market, sessions, synthetic_market
 from synthetic import synthetic_bars
-from tradinghelper.data.market import MarketData
+from tradinghelper.data.market import Column, DateArray, MarketData
 from tradinghelper.features.adjusted import AdjustedBars, adjusted_bars
 from tradinghelper.features.builder import (
     BB_FLAT_TOLERANCE,
     BENCHMARK_COLUMNS,
     FEATURE_COLUMNS,
     FEATURE_SET_VERSION,
+    FeatureError,
     benchmark_features,
     build,
     symbol_features,
@@ -496,3 +497,107 @@ def test_rows_before_t_independent_of_until(market: MarketData) -> None:
     head = full[[day <= t for day in _dates_of(full)]]
 
     pd.testing.assert_frame_equal(short, head)
+
+
+# --- T13 : cas limites de `build` ---------------------------------------------------------------
+
+
+def _assert_empty_typed(frame: pd.DataFrame) -> None:
+    assert len(frame) == 0
+    assert isinstance(frame.index, pd.MultiIndex)
+    assert list(frame.index.names) == ["date", "symbol"]
+    assert tuple(frame.columns) == FEATURE_COLUMNS
+    assert (frame.dtypes == np.float64).all()
+
+
+@pytest.mark.parametrize("case", ["100 séances", "until antérieur aux données"])
+def test_short_history_empty_frame(case: str) -> None:
+    if case == "100 séances":
+        frame = build(synthetic_market(UNIVERSE, DAYS_300[:100], seed=14), DAYS_300[99])
+    else:
+        frame = build(synthetic_market(UNIVERSE, DAYS_300, seed=14), DAYS_300[0] - timedelta(1))
+
+    _assert_empty_typed(frame)
+
+
+def test_new_symbol_without_enough_history_has_no_rows() -> None:
+    """Nouveau ticker (100 séances) : aucune ligne pour lui, les autres symboles restent."""
+    rng = np.random.default_rng(15)
+    prices = {
+        "AAA": synthetic_bars(DAYS_300, rng),
+        "NEW": synthetic_bars(DAYS_300[-100:], rng),
+        BENCHMARK: synthetic_bars(DAYS_300, rng),
+    }
+
+    symbols = set(_symbols_of(build(make_market(prices), DAYS_300[-1])))
+
+    assert symbols == {"AAA"}
+
+
+def test_stale_symbol_has_no_until_row() -> None:
+    """Symbole en retard (dernière barre 5 séances avant `until`) : pas de ligne à `until`, pas
+    de valeur reportée depuis sa dernière barre."""
+    rng = np.random.default_rng(16)
+    prices = {
+        "AAA": synthetic_bars(DAYS_300, rng),
+        "OLD": synthetic_bars(DAYS_300[:-5], rng),
+        BENCHMARK: synthetic_bars(DAYS_300, rng),
+    }
+
+    frame = build(make_market(prices), DAYS_300[-1])
+
+    assert (DAYS_300[-1], "AAA") in frame.index
+    assert (DAYS_300[-1], "OLD") not in frame.index
+    old_dates = [d for d, s in frame.index if s == "OLD"]
+    assert max(old_dates) == DAYS_300[-6]
+
+
+def test_gap_spanned_by_rows() -> None:
+    """Décision Q7 : fenêtres comptées en lignes du symbole. Une séance manquante est enjambée
+    (`ret_1` couvre deux séances), sans neutraliser les fenêtres longues."""
+    rng = np.random.default_rng(17)
+    gap = 280
+    bars = [bar for i, bar in enumerate(synthetic_bars(DAYS_300, rng)) if i != gap]
+    prices = {"AAA": bars, BENCHMARK: synthetic_bars(DAYS_300, rng)}
+    market = make_market(prices)
+
+    frame = build(market, DAYS_300[-1])
+
+    after = frame.loc[(DAYS_300[gap + 1], "AAA")]
+    closes = market.column("AAA", "adj_close")
+    assert after["ret_1"] == pytest.approx(closes[gap] / closes[gap - 1] - 1)  # 281 / 279
+    assert (DAYS_300[gap], "AAA") not in frame.index
+    assert len([d for d, _s in frame.index]) == 300 - 1 - 251
+
+
+class _NoBenchmark:
+    """`PriceHistory` factice dont le benchmark n'a aucune donnée."""
+
+    def __init__(self, market: MarketData) -> None:
+        self._market = market
+        self.benchmark = "MISSING"
+        self.universe = market.universe
+        self.symbols = market.universe
+        self.last_date = market.last_date
+
+    def dates(self, symbol: str) -> DateArray:
+        return self._market.dates(symbol)
+
+    def column(self, symbol: str, name: Column) -> FloatArray:
+        return self._market.column(symbol, name)
+
+
+def test_missing_benchmark_raises() -> None:
+    market = synthetic_market(UNIVERSE, DAYS_300, seed=18)
+
+    with pytest.raises(FeatureError, match="MISSING"):
+        build(_NoBenchmark(market), DAYS_300[-1])  # type: ignore[arg-type]
+
+
+def test_accepts_view_and_market_data(market: MarketData) -> None:
+    until = DAYS_300[280]
+
+    expected = build(market, until)
+
+    pd.testing.assert_frame_equal(build(market.view(until), until), expected)
+    pd.testing.assert_frame_equal(build(market.view(DAYS_300[-1]), until), expected)

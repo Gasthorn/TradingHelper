@@ -47,6 +47,11 @@ FEATURE_COLUMNS: Final[tuple[str, ...]] = (
     *BENCHMARK_COLUMNS,
 )  # fmt: skip
 
+
+class FeatureError(ValueError):
+    """Données insuffisantes pour construire la matrice : benchmark absent (R4)."""
+
+
 #: Horizons des rendements (`ret_n`, `logret_n`) et fenêtres des ratios SMA / EMA (R2).
 RETURN_HORIZONS = (1, 5, 20)
 AVERAGE_WINDOWS = (10, 20, 50, 200)
@@ -148,8 +153,15 @@ def build(market_data: PriceHistory, until: date) -> pd.DataFrame:
     - Index `MultiIndex` (`date` : `datetime.date`, `symbol` : `str`) trié par date puis
       symbole ; colonnes `FEATURE_COLUMNS` en `float64`.
 
+    - `DataFrame` vide, mêmes colonnes et dtypes, si aucune ligne n'est conservée (historique
+      trop court, `until` antérieur aux données) ; un symbole en retard n'a pas de ligne à
+      `until`.
+
     `market_data` est un `MarketData` ou une `MarketDataView` (P1 : une vue borne les données).
+    `FeatureError` si le benchmark n'a pas de données.
     """
+    if market_data.benchmark not in market_data.symbols:
+        raise FeatureError(f"benchmark {market_data.benchmark!r} absent des données de marché")
     benchmark = adjusted_bars(market_data, market_data.benchmark, until)
     spy = benchmark_features(benchmark)
     spy_matrix = np.column_stack([spy[name] for name in BENCHMARK_COLUMNS])
