@@ -12,7 +12,7 @@
 
 ## Références et indicateurs
 
-- [ ] **T1** Générateur de références sans numpy (partie indicateurs) — R1
+- [x] **T1** Générateur de références sans numpy (partie indicateurs) — R1
   - Tests : `tests/features/test_make_reference.py::test_reference_fixtures_up_to_date` (lance le générateur en mode
     `--check` dans un sous-processus, code de sortie 0) ; `::test_generator_imports_no_numpy` (analyse AST : ni
     `numpy` ni `pandas`).
