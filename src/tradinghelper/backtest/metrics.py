@@ -164,6 +164,7 @@ def _values(
     max_drawdown, duration = _drawdown(equity)
     cash = np.array([row[2] for row in equity_curve], dtype=np.float64)
     traded = sum(t.qty * t.price for t in trades)
+    mean_equity = float(np.mean(equity))
     beta, alpha = _beta_alpha(equity_curve, benchmark, rf_d)
     values: dict[str, float | int | None] = {
         "total_return": _finite(ratio - 1),
@@ -174,7 +175,10 @@ def _values(
             _finite(cagr / abs(max_drawdown)) if cagr is not None and max_drawdown < 0 else None
         ),
         "hit_rate": _hit_rate(trades),
-        "turnover": _finite(traded / 2 / float(np.mean(equity)) * SESSIONS_PER_YEAR / n),
+        # Moyenne nulle possible par sous-dépassement (ex. [5e-324, 0.0]) : turnover indéfini.
+        "turnover": (
+            _finite(traded / 2 / mean_equity * SESSIONS_PER_YEAR / n) if mean_equity > 0 else None
+        ),
         "exposure": (
             _finite(float(np.mean((equity - cash) / equity))) if bool(np.all(equity > 0)) else None
         ),
