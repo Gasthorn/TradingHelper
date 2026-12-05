@@ -23,10 +23,11 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from datetime import date
-from typing import TYPE_CHECKING, Annotated, Final
+from typing import TYPE_CHECKING, Final
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
+
+from tradinghelper.schemas import Metrics as Metrics  # ré-export (F05, plan décision 1)
 
 if TYPE_CHECKING:
     from tradinghelper.backtest.state import Trade
@@ -35,29 +36,6 @@ type FloatArray = np.ndarray[tuple[int], np.dtype[np.float64]]
 
 #: Séances par an (annualisation).
 SESSIONS_PER_YEAR: Final = 252
-
-type OptionalFinite = Annotated[float | None, Field(allow_inf_nan=False)]
-
-
-class Metrics(BaseModel):
-    """Métriques d'une courbe d'equity ; `None` si indéfinie (R19)."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    total_return: OptionalFinite = None
-    cagr: OptionalFinite = None
-    volatility: OptionalFinite = None
-    sharpe: OptionalFinite = None
-    sortino: OptionalFinite = None
-    max_drawdown: OptionalFinite = None
-    max_drawdown_duration: Annotated[int | None, Field(ge=0)] = None
-    calmar: OptionalFinite = None
-    hit_rate: OptionalFinite = None
-    turnover: OptionalFinite = None
-    exposure: OptionalFinite = None
-    beta: OptionalFinite = None
-    alpha: OptionalFinite = None
-    excess_vs_buy_hold: OptionalFinite = None
 
 
 def _finite(value: float) -> float | None:

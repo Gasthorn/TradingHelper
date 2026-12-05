@@ -229,6 +229,36 @@ class PortfolioFile(_Contract):
         return self
 
 
+# --- Métriques de performance (F04 R18, R19 ; contrat §8) --------------------------------------
+
+type OptionalFinite = Annotated[float | None, Field(allow_inf_nan=False)]
+
+
+class Metrics(BaseModel):
+    """Métriques d'une courbe d'equity (F04 R18) ; `None` si indéfinie (R19), jamais `NaN`.
+
+    Calculées par `backtest.metrics.compute` (qui ré-exporte ce modèle) ; partie du contrat §8
+    (F05) et de l'export des portefeuilles (F08 R17).
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    total_return: OptionalFinite = None
+    cagr: OptionalFinite = None
+    volatility: OptionalFinite = None
+    sharpe: OptionalFinite = None
+    sortino: OptionalFinite = None
+    max_drawdown: OptionalFinite = None
+    max_drawdown_duration: Annotated[int | None, Field(ge=0)] = None
+    calmar: OptionalFinite = None
+    hit_rate: OptionalFinite = None
+    turnover: OptionalFinite = None
+    exposure: OptionalFinite = None
+    beta: OptionalFinite = None
+    alpha: OptionalFinite = None
+    excess_vs_buy_hold: OptionalFinite = None
+
+
 # --- Rapport de run — `data/runs/{YYYY-MM-DD}.json` (contrat §6) --------------------------------
 
 IngestStatus = Literal["ok", "unchanged", "failed"]

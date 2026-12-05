@@ -196,6 +196,18 @@ def test_metrics_reject_nan() -> None:
         Metrics().sharpe = 1.0  # type: ignore[misc]
 
 
+def test_metrics_is_schemas_model() -> None:
+    """F05 (plan, décision 1) : `Metrics` appartient au contrat (§8) et reste importable ici."""
+    from tradinghelper import schemas
+
+    assert Metrics is schemas.Metrics
+    assert list(Metrics.model_fields) == [
+        "total_return", "cagr", "volatility", "sharpe", "sortino", "max_drawdown",
+        "max_drawdown_duration", "calmar", "hit_rate", "turnover", "exposure", "beta",
+        "alpha", "excess_vs_buy_hold",
+    ]  # fmt: skip
+
+
 # --- T22 : drawdown, Calmar, hit rate, turnover, exposition ----------------------------------
 
 

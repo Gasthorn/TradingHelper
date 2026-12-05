@@ -28,7 +28,7 @@
     `config/backtest.yaml` (clé commentée).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T3** Déplacer `Metrics` dans `schemas.py` (préparation du contrat §8) — R14
+- [x] **T3** Déplacer `Metrics` dans `schemas.py` (préparation du contrat §8) — R14
   - Tests : `tests/backtest/test_metrics.py::test_metrics_is_schemas_model` (`metrics.Metrics is schemas.Metrics`) ;
     tous les tests F04 existants inchangés et verts ; `tests/test_repo_hygiene.py::test_f04_module_is_pure` avec
     `tradinghelper.schemas` ajouté aux imports autorisés de `backtest/metrics.py`.

@@ -264,7 +264,7 @@ PURE_F04_MODULES: dict[str, frozenset[str]] = {
     ),
     "backtest/metrics.py": frozenset(
         {"__future__", "typing", "collections", "datetime", "math", "numpy", "pydantic",
-         "tradinghelper.backtest.state"}
+         "tradinghelper.backtest.state", "tradinghelper.schemas"}
     ),
 }  # fmt: skip
 
