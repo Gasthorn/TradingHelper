@@ -42,6 +42,9 @@ Héritées de F03 (revue du 2026-12-03 et plan du 2026-12-04), à trancher avant
 - **Warm-up dans le walk-forward** : `walk_forward.run` (F04) passe à `fit` une vue bornée par `since = train_start` ;
   un `build` sur cette vue perd 251 séances (≈ 1 an sur 5) et les récurrences repartent de `train_start`. Construire
   les features sur l'historique complet jusqu'à `train_end`, ou demander un amendement de F04.
+- **Période OOS et `train_years`** (F05, revue du 2026-12-05) : le walk-forward de R1 doit lire `train_years` dans
+  `config/backtest.yaml` (défaut 5) pour que sa période OOS coïncide avec celle de `data/backtests/baselines.json`
+  (contrat §8) ; `th promote` doit vérifier cette égalité avant d'appeler `random_percentile` (F05 R17), sinon échouer.
 - **`feature_set_version`** : enregistrer `features.builder.FEATURE_SET_VERSION` dans `model_card.json` (modification du
   contrat §5, F03 Q6).
 

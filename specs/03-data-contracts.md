@@ -306,4 +306,38 @@ exécution `validate` du rapport le plus récent qui en contient une, 100 au plu
 
 ### `portfolios/{strategy_id}.json` et `models.json` (M3)
 Format détaillé à fixer avant l'implémentation M3 de F08, une fois réglés les pré-requis listés dans la spec F08
-(`model_switch` et `pending_orders` en §3, calibration en §5, stockage de la distribution des random traders par F05).
+(`model_switch` et `pending_orders` en §3, calibration en §5 ; la distribution des random traders est fixée en §8).
+
+## 8. Backtests de référence — `data/backtests/baselines.json`
+Produit par `th backtest random` (F05 R13–R16), commité par `weekly-train` (F10). Modèle pydantic `BaselinesFile` dans
+`schemas.py`. Écrit atomiquement (`storage.atomic_write_json`) ; sérialisation déterministe (F05 R16).
+```json
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-05T03:20:41Z",
+  "git_sha": "430115d4c1f0e2b3a49587c6d1e0f2a3b4c5d6e7",
+  "data_hash": "sha256:6b1f…",
+  "period": ["2015-01-02", "2026-12-04"],
+  "config": { "initial_capital": 10000.0, "commission_fixed": 1.0, "commission_pct": 0.0, "slippage_bps": 5.0,
+              "min_rebalance": 0.02, "risk_free_rate": 0.0, "train_years": 5 },
+  "baselines": [
+    { "strategy_id": "buy_hold", "type": "buy_hold", "seed": null,
+      "metrics": { "total_return": 2.41, "cagr": 0.1093, "sharpe": 0.82, "…": "…" } },
+    { "strategy_id": "random_s42", "type": "random_trader", "seed": 42, "metrics": { "…": "…" } }
+  ],
+  "random": {
+    "p_trade": 0.1,
+    "seeds": [0, 1, 2],
+    "metrics": { "sharpe": [0.71, 0.64, null], "cagr": [0.081, 0.074, 0.069], "…": [] },
+    "percentiles": { "sharpe": { "p5": 0.41, "p25": 0.58, "p50": 0.66, "p75": 0.74, "p95": 0.88 }, "…": {} }
+  }
+}
+```
+Sémantique : `period` = `[start, end]` simulés (dates de séance) ; `config` = `BacktestConfig` utilisée ; `git_sha` comme
+`manifest.json` (§7, F08 R11) ; `data_hash` = `"sha256:"` + SHA-256 hexadécimal de la concaténation, par symbole chargé
+trié, de `"{SYMBOL}
+"` (UTF-8) suivi des octets du fichier de prix. `baselines` : `buy_hold` toujours présent, puis
+chaque baseline active de `config/strategies.yaml`, triés par `strategy_id` ; `metrics` = toutes les métriques de F04
+R18 (`null` si indéfinie, R19). `random.metrics` : pour chaque métrique de F04 R18, une valeur par seed dans l'ordre
+de `seeds` (`null` si indéfinie) ; `random.percentiles` : P5/P25/P50/P75/P95 (`numpy.percentile`, interpolation
+linéaire) sur les valeurs non nulles, chaque percentile à `null` s'il n'y en a aucune. Aucune valeur `NaN` ni infinie.

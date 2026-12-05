@@ -55,7 +55,7 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
 - Même `concurrency` que le daily. `timeout-minutes: 120` sur le job `pipeline` (P6).
 - `th train` (sans `family` : chaque famille ML active de `config/strategies.yaml`) → `th backtest random --n 100` →
   `th promote` → commit (`--kind model`, chemins `models/registry/**` et emplacement de la distribution des random
-  traders défini par F05 R3) → deploy.
+  traders défini par F05 R13–R14) → deploy.
 
 ### `ci.yml`
 - Créé par F00 (R15–R17). F10 n'y ajoute rien : le test e2e smoke du dashboard appartient à F09 (R25).
@@ -203,7 +203,7 @@ Aucune (PyYAML, déjà présent, sert au test des workflows).
 - **Q8** Le test e2e Playwright reste à F09 (R25) ; F10 ne modifie pas `ci.yml`.
 - **Q9** `deploy-pages` se déclenche sur les pushes humains touchant dashboard, code, config, données ou modèles (R10).
 - **Q10** Weekly : sans input `family`, toutes les familles ML actives ; commit de `models/registry/**` et du fichier de
-  distribution des random traders (emplacement fixé par F05 R3).
+  distribution des random traders (emplacement fixé par F05 R13–R14).
 
 - **Q11** Inputs utilisateur passés par `env:` ; validation des arguments du backfill déléguée à F01 R13 (R14).
 - **Q12** Régime normal défini (Définitions) ; `timeout-minutes` 30 / 120 / 15 alignés sur P6 (R12).

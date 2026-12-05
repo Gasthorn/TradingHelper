@@ -204,7 +204,7 @@ jobs:
 - `daily.yml` : étapes `uv run th signal` et `uv run th paper` entre `validate` et `commit`.
 - `weekly-train.yml` : mêmes trois jobs ; `pipeline` (timeout 120) enchaîne `th train [--family "$TH_IN_FAMILY"]`,
   `th backtest random --n 100`, `th promote`, puis `commit-and-push.sh` avec `--kind model` et les chemins
-  `models/registry/` + emplacement F05 R3.
+  `models/registry/` + emplacement F05 R13–R14.
 
 ## Traçabilité exigences → design → tests
 | Exigence | Élément de design | Test(s) prévu(s) |

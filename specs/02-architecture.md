@@ -58,6 +58,7 @@ TradingHelper/
 │   ├── raw/prices/{TICKER}.json
 │   ├── portfolios/{strategy_id}.json
 │   ├── signals/{YYYY-MM-DD}.json + latest.json
+│   ├── backtests/baselines.json  # Métriques des baselines + distribution des random traders (F05, hebdo)
 │   └── runs/{YYYY-MM-DD}.json   # Rapport d'exécution du pipeline
 ├── models/
 │   └── registry/

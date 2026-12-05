@@ -25,7 +25,7 @@ de façon incrémentale, atomique, idempotente et diffable dans `data/raw/prices
 
 ### Périmètre
 - **R1** `th ingest` DOIT traiter tous les `tickers` de l'univers **et** le `benchmark` (décision F00 Q3). Le benchmark
-  est ingéré comme un ticker ordinaire avec `start = min(start des tickers)` ; il n'est jamais tradé (hors F01).
+  est ingéré comme un ticker ordinaire avec `start = min(start des tickers)` ; il n'est jamais tradé (hors F01), sauf par la baseline `buy_hold_spy` (F05, amendement de F00 Q3).
   Un fichier de prix dont le symbole n'est plus dans l'univers n'est ni modifié ni supprimé.
 - **R2** QUAND un ticker n'a pas de fichier, `th ingest` DOIT télécharger l'historique de `start` à `S` (mode initial).
   Le dossier `data/raw/prices/` est créé s'il n'existe pas. Une réponse vide en mode initial est un échec du ticker.
