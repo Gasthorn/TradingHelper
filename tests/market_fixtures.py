@@ -115,3 +115,28 @@ def baseline_market() -> MarketData:
         )
         prices[symbol] = bars[1:] if symbol == BASELINE_LATE else bars
     return make_market(prices, universe=BASELINE_SYMBOLS)
+
+
+def gbm_market(
+    symbols: Sequence[str],
+    days: Sequence[date],
+    *,
+    mu: float,
+    sigma: float,
+    seed: int,
+    start: float = 100.0,
+) -> MarketData:
+    """Marché en marche géométrique seedée (F05 T20) : même dérive `mu` et volatilité `sigma`
+    journalières pour chaque symbole de `symbols` et pour le benchmark ; ouverture = clôture de la
+    veille, aucun dividende (`adj_close = close`)."""
+    rng = np.random.default_rng(seed)
+    n = len(days)
+    prices: dict[str, list[Bar]] = {}
+    for symbol in [*symbols, BENCHMARK]:
+        log_returns = rng.normal(mu - sigma**2 / 2, sigma, n)
+        closes = start * np.exp(np.cumsum(log_returns))
+        opens = np.concatenate(([start], closes[:-1]))
+        prices[symbol] = bars_from_closes(
+            days, [float(c) for c in closes], opens=[float(o) for o in opens]
+        )
+    return make_market(prices, universe=symbols)

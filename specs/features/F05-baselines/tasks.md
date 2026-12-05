@@ -217,7 +217,7 @@
     `run_reference`), `tests/test_repo_hygiene.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T20** Test de cohérence random / Buy & Hold — R13
+- [x] **T20** Test de cohérence random / Buy & Hold — R13
   - Tests : `tests/backtest/test_reference_coherence.py::test_median_random_cagr_close_to_buy_hold` (5 tickers × 10 ans,
     marche géométrique seedée, même dérive ; frais, slippage et `min_rebalance` nuls ; seeds 0..99 ;
     `|médiane − buy_hold| < 3 pts`).
