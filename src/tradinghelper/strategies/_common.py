@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+import numpy as np
+
 from tradinghelper.strategies.base import DecisionContext, TargetWeights
 
 
@@ -26,10 +28,15 @@ def held(ctx: DecisionContext) -> frozenset[str]:
 
 
 def quoted(ctx: DecisionContext, symbol: str) -> bool:
-    """Vrai si `symbol` a une barre à `ctx.date` (faux s'il est absent des données)."""
+    """Vrai si `symbol` a une barre à `ctx.date` (faux s'il est absent des données).
+
+    La vue s'arrête à `ctx.date` : il suffit de comparer sa dernière date, sans construire de
+    barre (budget R11).
+    """
     if symbol not in ctx.data.symbols:
         return False
-    return ctx.data.bar(symbol, ctx.date) is not None
+    dates = ctx.data.dates(symbol)
+    return bool(dates.size) and bool(dates[-1] == np.datetime64(ctx.date, "D"))
 
 
 def equal_weights(symbols: Iterable[str], reason: str) -> TargetWeights:

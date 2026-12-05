@@ -60,6 +60,7 @@ premier segment du walk-forward de F06 viennent donc du **même code**.
 | `src/tradinghelper/strategies/random_trader.py` | créer | `RandomTrader` (R7, R8). |
 | `src/tradinghelper/strategies/sma_cross.py` | créer | `SmaCross` (R10), constantes `FAST = 50`, `SLOW = 200`. |
 | `src/tradinghelper/strategies/_common.py` | créer | `candidates(ctx)`, `held(ctx)`, `quoted(ctx, symbol)`, `equal_weights(symbols, reason)` (partagés, purs). |
+| `src/tradinghelper/features/indicators.py` | modifier | `sma` : chemin rapide quand la série compte exactement `n` valeurs (moyenne de la série entière, identique bit à bit au chemin par fenêtres ; décision 7, R11). |
 | `src/tradinghelper/backtest/ranking.py` | créer | `random_percentile`, `HIGHER_IS_BETTER`, `percentile_summary` (R17, R14). Pur. |
 | `src/tradinghelper/backtest/reference.py` | créer | `default_period`, `benchmark_series`, `run_reference` (R13, R14). Sans E/S. |
 | `src/tradinghelper/backtest/walk_forward.py` | modifier | `first_data_date` (rendu public) et `first_test_session`, réutilisés par `split_segments` sans changement de comportement. |
@@ -294,6 +295,13 @@ L'aléa dérivé de `(seed, date)` est déjà justifié dans la spec (Q6) et dan
    `mypy --strict`, un protocole dont `id` et `seed` sont des attributs modifiables. `id` et `seed` deviennent des
    propriétés en lecture seule dans `strategies/base.py` (F04). Le moteur ne fait que les lire ; les classes à
    attributs ordinaires restent conformes. Les baselines restent figées (R9).
+7. **Budget de `sma_cross` (validée pendant T16)** : mesuré à 3,96 s en local (21 symboles x 2 520 séances), au-delà
+   du budget de 2 s (R11). La fenêtre de queue ne suffit pas : le coût fixe de chaque appel à `indicators.sma`
+   (`sliding_window_view`, 92 840 appels) domine. Deux optimisations, sans changement de décision (trades identiques) :
+   (a) `_common.quoted` compare la dernière date de la vue à `ctx.date` au lieu de construire une `Bar` ;
+   (b) `indicators.sma` prend un chemin rapide quand `len(x) == n` (moyenne de la série entière), identique bit à bit
+   au chemin par fenêtres (test de propriété). La spec (R10 : `indicators.sma` sur les 200 dernières barres) est
+   inchangée ; F03 et F08 n'empruntent pas ce chemin sur leurs séries longues. Mesure : 1,31 s.
 
 ## Questions pour l'humain
 Aucune.

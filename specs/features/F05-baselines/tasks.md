@@ -177,7 +177,7 @@
   - Fichiers : `tests/market_fixtures.py` (fixture avec un ticker sans barre au premier jour et un dividende).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T16** Budget de performance des baselines — R11
+- [x] **T16** Budget de performance des baselines — R11
   - Tests : `tests/backtest/test_performance.py::test_baseline_run_under_2s[buy_hold|buy_hold_spy|random_s42|sma_cross]`
     (21 symboles × 2 520 séances, même fixture que F04 R21).
   - Fichiers : `tests/backtest/test_performance.py` ; optimisation dans `strategies/` si nécessaire (fenêtre de queue

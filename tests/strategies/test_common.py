@@ -6,7 +6,10 @@ import math
 from collections.abc import Mapping
 from datetime import date
 
+import pytest
+
 from market_fixtures import BENCHMARK, flat_bars, make_market, sessions
+from tradinghelper.data.market import MarketDataView
 from tradinghelper.strategies._common import candidates, equal_weights, held, quoted
 from tradinghelper.strategies.base import DecisionContext, TargetWeights
 
@@ -52,6 +55,24 @@ def test_quoted_requires_bar_at_date() -> None:
     assert not quoted(_ctx(2), "MSFT")  # trou de données
     assert quoted(_ctx(3), "MSFT")
     assert not quoted(_ctx(2), "TSLA")  # symbole inconnu des données
+
+
+def test_quoted_reads_dates_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`quoted` se contente des dates, sans construire de barre (budget R11, décision 7)."""
+    expected = {
+        (day, symbol): symbol in MARKET.symbols and MARKET.bar(symbol, day) is not None
+        for day in DAYS
+        for symbol in (*MARKET.symbols, "TSLA")
+    }
+
+    def forbidden(self: MarketDataView, symbol: str, day: date) -> None:
+        raise AssertionError("quoted ne doit pas construire de barre")
+
+    monkeypatch.setattr(MarketDataView, "bar", forbidden)
+
+    for i, day in enumerate(DAYS):
+        for symbol in (*MARKET.symbols, "TSLA"):
+            assert quoted(_ctx(i), symbol) is expected[day, symbol], (day, symbol)
 
 
 def test_equal_weights_sum_to_one_sorted() -> None:

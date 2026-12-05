@@ -38,11 +38,15 @@ def sma(x: npt.ArrayLike, n: int) -> FloatArray:
     """Moyenne mobile simple sur `n` valeurs : `NaN` pour `t < n-1`.
 
     Moyenne de chaque fenêtre (et non somme cumulée) pour éviter toute dérive flottante.
+    Chemin rapide quand la série compte exactement `n` valeurs (une seule fenêtre : moyenne de la
+    série entière, identique bit à bit, sans le coût fixe de `sliding_window_view` ; F05 R11).
     """
     _check_window(n)
     series = _as_series(x)
     out: FloatArray = np.full(series.shape, np.nan)
-    if series.size >= n:
+    if series.size == n:
+        out[-1] = series.mean()
+    elif series.size > n:
         out[n - 1 :] = _windows(series, n).mean(axis=1)
     return out
 
