@@ -11,7 +11,7 @@ out-of-sample. F05 R13 produit cette distribution : 100 seeds, chaque run de moi
 total. Elle produit aussi les métriques des baselines déterministes sur la même période.
 
 Plusieurs consommateurs en ont besoin à des moments différents :
-- **`th promote`** (F06 R4, hebdomadaire) : `random_percentile(sharpe) >= 0.75`, calculé sur la même période que le
+- **`th promote`** (F06 R5 et R7, hebdomadaire) : `random_percentile(sharpe) >= 0.75`, calculé sur la même période que le
   candidat ;
 - **`th export`** (F08 R16, R18, **chaque soir de bourse**) : percentiles par métrique dans `models.json`, et métriques
   des baselines dans le leaderboard ;

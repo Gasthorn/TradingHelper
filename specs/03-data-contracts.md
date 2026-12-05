@@ -50,7 +50,7 @@ volume en entier. Deux sérialisations d'un même contenu sont identiques octet 
 ```json
 {
   "schema_version": 1,
-  "strategy_id": "lgbm_dir5_v3",
+  "strategy_id": "lgbm_dir5",
   "inception": "2026-12-01",
   "initial_capital": 10000.0,
   "seed": null,
@@ -90,7 +90,7 @@ Invariant : `cash + Σ(qty × last_close) == equity_curve[-1][1]` et `cash == eq
   "generated_at": "2026-11-23T22:45:00Z",
   "signals": [
     {
-      "strategy_id": "lgbm_dir5_v3",
+      "strategy_id": "lgbm_dir5",
       "symbol": "AAPL",
       "action": "BUY",
       "confidence": 0.67,
@@ -103,25 +103,84 @@ Invariant : `cash + Σ(qty × last_close) == equity_curve[-1][1]` et `cash == eq
 ```
 `action ∈ {BUY, HOLD, SELL}` ; `confidence ∈ [0,1]` ; `explanation` optionnelle (top 5 contributions SHAP/gain).
 
-## 5. Registre de modèles — `models/registry/registry.json` + `{model_id}/model_card.json`
+## 5. Registre de modèles — `models/registry/`
+Produit par `th train` et `th promote` (F06). Modèles pydantic `ModelCard`, `OosEquityFile`, `Registry` dans
+`schemas.py`. Écritures atomiques ; JSON indenté de 2 espaces, clés dans l'ordre ci-dessous, sérialisation déterministe
+(F06 R16). Montants et métriques sans arrondi supplémentaire ; `null` pour une valeur indéfinie, jamais `NaN`.
+
+### `{model_id}/model_card.json` (immuable)
 ```json
 {
-  "model_id": "lgbm_dir5_20261122_ab12cd",
+  "schema_version": 1,
+  "model_id": "lgbm_dir5_20261204_ab12cd",
   "family": "lgbm_dir5",
-  "created_at": "2026-11-22T03:10:00Z",
-  "git_sha": "ab12cd…",
-  "data_hash": "sha256:…",
-  "train_period": ["2012-01-01", "2024-12-31"],
-  "oos_period": ["2025-01-01", "2026-11-21"],
+  "created_at": "2026-12-05T03:10:00Z",
+  "session": "2026-12-04",
+  "git_sha": "430115d4c1f0e2b3a49587c6d1e0f2a3b4c5d6e7",
+  "data_hash": "sha256:6b1f…",
+  "recipe_hash": "sha256:9c0e…",
+  "feature_set_version": 1,
+  "features": ["ret_1", "ret_5", "…"],
   "seed": 42,
-  "features": ["ret_1", "ret_5", "rsi_14", "…"],
-  "hyperparams": { "num_leaves": 31, "learning_rate": 0.05 },
-  "metrics_oos": { "cagr": 0.12, "sharpe": 1.1, "max_drawdown": -0.14, "hit_rate": 0.54, "auc": 0.56,
-                   "random_percentile": 0.91, "excess_vs_buy_hold": 0.02 },
-  "status": "champion"
+  "params": { "h": 5, "threshold": 0.0, "buy_threshold": 0.55, "sell_threshold": 0.45, "max_weight": 0.15,
+              "test_months": 3, "val_months": 6,
+              "hyperparams": { "num_leaves": 31, "learning_rate": 0.05, "num_boost_round": 1000,
+                               "early_stopping_rounds": 50, "num_threads": 4 } },
+  "backtest_config": { "initial_capital": 10000.0, "commission_fixed": 1.0, "commission_pct": 0.0,
+                       "slippage_bps": 5.0, "min_rebalance": 0.02, "risk_free_rate": 0.0, "train_years": 5 },
+  "train_period": ["2021-12-06", "2026-12-04"],
+  "n_iter": 212,
+  "oos_period": ["2015-01-02", "2026-12-04"],
+  "segments": [
+    { "train_start": "2010-01-04", "train_end": "2014-12-31", "test_start": "2015-01-02", "test_end": "2015-03-31",
+      "n_iter": 187 }
+  ],
+  "metrics_oos": {
+    "financial": { "total_return": 1.83, "cagr": 0.092, "sharpe": 0.91, "…": "…", "excess_vs_buy_hold": 0.004 },
+    "ml": { "auc": 0.531, "log_loss": 0.6912, "accuracy": 0.521, "n_predictions": 58210, "positive_rate": 0.534 },
+    "calibration": [ { "p_mean": 0.44, "observed": 0.47, "n": 5821 } ]
+  }
 }
 ```
-`status ∈ {candidate, champion, retired}` — une seule `champion` par `family`.
+Sémantique : `session` = dernière séance des données `S` ; `train_period` = fenêtre du modèle final ; `oos_period` =
+`[début du premier segment de test, S]`, égale à `period` de §8 pour les mêmes données et `train_years` ;
+`financial` = toutes les métriques de F04 R18 ; `calibration` = 10 déciles à effectifs égaux de `p` ; `data_hash` comme
+§8 ; `recipe_hash` et `model_id` définis par F06 (Définitions, R6). Aucun statut dans la card.
+
+### `{model_id}/oos_equity.json`
+```json
+{ "schema_version": 1, "model_id": "lgbm_dir5_20261204_ab12cd",
+  "equity_curve": [["2015-01-02", 10000.0, 10000.0], ["2015-01-05", 9987.4, 412.33]] }
+```
+Courbe OOS continue du walk-forward, lignes `[date, equity, cash]` comme §3 ; sert à la comparaison sur la période
+commune (F06 R5).
+
+### `registry.json`
+```json
+{
+  "schema_version": 1,
+  "families": {
+    "lgbm_dir5": {
+      "champion": "lgbm_dir5_20261204_ab12cd",
+      "models": [
+        { "model_id": "lgbm_dir5_20261204_ab12cd", "session": "2026-12-04", "status": "champion", "deleted": false,
+          "promotion": { "evaluated_on": "2026-12-04", "promoted": true, "random_percentile": 0.91,
+                         "common_period": ["2015-01-02", "2026-11-27"], "sharpe_common": 0.92,
+                         "champion_sharpe_common": 0.90, "refresh": true, "failed": [] } }
+      ]
+    }
+  },
+  "history": [
+    { "session": "2026-12-04", "family": "lgbm_dir5", "from_model_id": "lgbm_dir5_20261127_77aa01",
+      "to_model_id": "lgbm_dir5_20261204_ab12cd" }
+  ]
+}
+```
+`status ∈ {candidate, champion, retired}` — au plus un `champion` par famille, égal à `families.{f}.champion` (`null`
+sans champion). `models` trié par `session` puis `model_id` ; `promotion` à `null` tant que `th promote` n'a pas évalué le
+modèle ; `failed` ⊂ `{beats_champion, random_percentile, excess_vs_buy_hold}` ; `deleted: true` quand le dossier a été
+supprimé par la rétention (F06 R10). `history` : changements de champion par ordre chronologique (`from_model_id` à
+`null` pour le premier), lus par F07 pour l'événement `model_switch`.
 
 ## 6. Rapport de run — `data/runs/{YYYY-MM-DD}.json`
 Nommé d'après la **dernière séance clôturée** `S` (et non la date UTC du run, le cron pouvant passer minuit).
@@ -228,7 +287,7 @@ sont indentés pour la lecture.
 `data_as_of` = plus petite dernière date des symboles exportés (univers + benchmark ayant un fichier), `null` sinon.
 `git_sha` = `TH_GIT_SHA`, sinon `git rev-parse HEAD`, sinon `GITHUB_SHA`, sinon `null` (F08 R11, F10 R8). `files` : tous les fichiers produits sauf le manifest,
 triés par `path` ; `sha256` = 16 premiers caractères hexadécimaux. M3 : `strategies` =
-`[{ "id": "lgbm_dir5_v3", "kind": "model", "model_id": "lgbm_dir5_20261122_ab12cd", "sharpe_oos": 1.1 }]`
+`[{ "id": "lgbm_dir5", "kind": "model", "model_id": "lgbm_dir5_20261122_ab12cd", "sharpe_oos": 1.1 }]`
 (`kind ∈ {baseline, model}`, `model_id` à `null` pour une baseline).
 
 ### `tickers/{SYMBOL}.json`
@@ -252,7 +311,7 @@ Format colonnes : chaque tableau de `series` a la même longueur ; valeurs de wa
     "rsi14":    [61.42, 63.87]
   },
   "markers": [
-    { "date": "2026-11-20", "strategy_id": "lgbm_dir5_v3", "action": "BUY", "confidence": 0.67 }
+    { "date": "2026-11-20", "strategy_id": "lgbm_dir5", "action": "BUY", "confidence": 0.67 }
   ]
 }
 ```

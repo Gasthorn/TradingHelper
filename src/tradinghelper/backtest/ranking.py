@@ -4,7 +4,7 @@
 (`n = |X|`), inégalité inversée quand une valeur plus basse est meilleure. Le résultat est dans
 `[0, 1]` ; `None` si `v` est `None` ou si `X` est vide. Le sens de chaque métrique classable est
 donné par `HIGHER_IS_BETTER` (spec F05, Définitions) ; `turnover`, `exposure` et `beta` n'en ont
-pas. Utilisé par `th promote` (F06 R4, seuil sur `sharpe`) et par l'export (F08 R16).
+pas. Utilisé par `th promote` (F06 R5, seuil sur `sharpe`) et par l'export (F08 R16).
 
 `percentile_summary` résume une métrique sur les seeds : P5, P25, P50, P75, P95 par
 `numpy.percentile` (interpolation linéaire) sur les valeurs non nulles, tous `None` sinon (R14).
@@ -23,7 +23,7 @@ from tradinghelper.schemas import PercentileSummary
 #: Percentiles résumant la distribution (contrat §8, boîtes à moustaches de F09).
 PERCENTILES: Final = (5, 25, 50, 75, 95)
 
-#: Métrique de classement par défaut (F06 R4, F08 R16).
+#: Métrique de classement par défaut (F06 R5, F08 R16).
 DEFAULT_RANKING_METRIC: Final = "sharpe"
 
 #: Sens des métriques classables : `True` si une valeur plus haute est meilleure.
