@@ -1,6 +1,6 @@
 # F05 — Stratégies baselines
 
-- **Statut** : 🔍 Verifying
+- **Statut** : ✔️ Done
 - **Milestone** : M2
 - **Dépend de** : F04 (moteur, métriques, harnais anti-look-ahead) ; `features/indicators.py` (F08, étendu par F03)
 - **Contrats** : `03-data-contracts.md` §8 (création : backtests de référence) ; `config/strategies.yaml` (premières
@@ -135,7 +135,7 @@ trader seedé, et la distribution des métriques de N random traders sur une pé
   l'ouverture de la 201ᵉ ; sur une fixture construite, croisements haussier et baissier aux dates attendues ; égalité
   `SMA50 == SMA200` → pas éligible ; ensemble inchangé → `None` ; calcul sur `close` (fixture avec dividende :
   `adj_close ≠ close` ne change pas la décision). (R10)
-- [ ] Test de performance en CI (21 symboles × 2 520 séances) : chaque baseline `< 2 s`. (R11)
+- [x] Test de performance en CI (21 symboles × 2 520 séances) : chaque baseline `< 2 s`. (R11)
 - [x] Test de cohérence : fixture synthétique seedée de 5 tickers × 10 ans (marche géométrique, même dérive),
   frais, slippage et `min_rebalance` nuls, seeds `0..99` : `|médiane(CAGR random) − CAGR(buy_hold)| < 3 pts`. (R13)
 - [x] `th backtest random --n 5` sur fixtures : code 0, `data/backtests/baselines.json` valide son modèle pydantic et
@@ -149,7 +149,7 @@ trader seedé, et la distribution des métriques de N random traders sur une pé
 - [x] `random_percentile` sur des cas construits : valeur au-dessus de tout → 1, en dessous → 0, égalités → demi-poids,
   `higher_is_better=False` inversé, `None` dans la distribution ignorés, `value=None` ou distribution vide → `None`.
   (R17)
-- [ ] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI (P9).
+- [x] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI (P9).
 
 ## Hors périmètre
 - Planification hebdomadaire de `th backtest random` et commit de `data/backtests/` : F10 (weekly-train).

@@ -262,7 +262,7 @@
   - Fini quand : tests verts ; la couverture de `backtest/` et `strategies/` est ≥ 90 %
     (`uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90`) ; qualité verte.
 
-- [ ] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F05`)
+- [x] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F05`)
 
 ## Couverture exigences → tâches
 | Exigence | Tâches |
