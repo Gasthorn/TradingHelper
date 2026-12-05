@@ -154,7 +154,7 @@
     `sma_cross`).
   - Fini quand : tests verts ; `uv run th --help` toujours en code 0 ; qualité verte.
 
-- [ ] **T14** Anti-look-ahead de chaque type du registre — R12
+- [x] **T14** Anti-look-ahead de chaque type du registre — R12
   - Tests : `tests/strategies/test_baselines_look_ahead.py::test_registry_type_has_no_look_ahead[<type>-empty|held]`
     (dates échantillonnées dont la 200ᵉ barre ; seeds 0 et 42 pour `random_trader` ; portefeuille vide et détenu).
   - Fichiers : test seulement (la boucle porte sur `REGISTRY`, donc tout type ajouté par F06 sera couvert).
