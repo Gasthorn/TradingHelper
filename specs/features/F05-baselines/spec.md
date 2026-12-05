@@ -1,6 +1,6 @@
 # F05 — Stratégies baselines
 
-- **Statut** : 🧭 Planned
+- **Statut** : 🚧 In progress
 - **Milestone** : M2
 - **Dépend de** : F04 (moteur, métriques, harnais anti-look-ahead) ; `features/indicators.py` (F08, étendu par F03)
 - **Contrats** : `03-data-contracts.md` §8 (création : backtests de référence) ; `config/strategies.yaml` (premières

@@ -10,7 +10,7 @@
 
 ## Décision, configuration et contrat
 
-- [ ] **T1** ADR 0003 : backtests de référence commités — R14
+- [x] **T1** ADR 0003 : backtests de référence commités — R14
   - Tests : aucun (document).
   - Fichiers : `specs/adr/0003-backtests-de-reference-commites.md` (template `specs/_templates/adr.md`).
   - Fini quand : l'ADR est au statut « Acceptée » et contient :
