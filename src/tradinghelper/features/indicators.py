@@ -136,3 +136,32 @@ def macd(
     line: FloatArray = ema(series, fast) - ema(series, slow)
     signal_line = ema(line, signal)
     return line, signal_line, line - signal_line
+
+
+def atr_wilder(
+    high: npt.ArrayLike, low: npt.ArrayLike, close: npt.ArrayLike, n: int = 14
+) -> FloatArray:
+    """Average True Range de Wilder sur `n` séances (F03 R1).
+
+    Vrai range `TR_t = max(h_t - l_t, |h_t - c_{t-1}|, |l_t - c_{t-1}|)`, défini à partir de
+    `t = 1`. À `t = n` : moyenne simple de `TR_1..TR_n` ; ensuite
+    `atr_t = (atr_{t-1} * (n - 1) + TR_t) / n`. `NaN` pour `t < n`. `ValueError` si les trois
+    séries n'ont pas la même longueur.
+    """
+    _check_window(n)
+    h, lo, c = _as_series(high), _as_series(low), _as_series(close)
+    if not h.size == lo.size == c.size:
+        raise ValueError(f"longueurs différentes : high {h.size}, low {lo.size}, close {c.size}")
+    out: FloatArray = np.full(c.shape, np.nan)
+    if c.size <= n:
+        return out
+    previous = c[:-1]
+    true_range = np.maximum.reduce(
+        [h[1:] - lo[1:], np.abs(h[1:] - previous), np.abs(lo[1:] - previous)]
+    )  # true_range[i] = TR_{i+1}
+    current = float(true_range[:n].mean())
+    out[n] = current
+    for t in range(n + 1, c.size):
+        current = (current * (n - 1) + float(true_range[t - 1])) / n
+        out[t] = current
+    return out

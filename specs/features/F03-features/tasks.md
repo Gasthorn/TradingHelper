@@ -47,7 +47,7 @@
   - Fichiers : `indicators.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T4** [P] `atr_wilder` — R1, R3
+- [x] **T4** [P] `atr_wilder` — R1, R3
   - Tests : `test_indicators.py` :
     - `::test_atr_reference_values` (1e-9) ;
     - `::test_atr_warmup` (`NaN` pour `t < n`, valeur `n` = moyenne de `TR_1..TR_n`) ;

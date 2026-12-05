@@ -14,7 +14,14 @@ from hypothesis import given
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 
-from tradinghelper.features.indicators import bollinger, ema, macd, rsi_wilder, sma
+from tradinghelper.features.indicators import (
+    atr_wilder,
+    bollinger,
+    ema,
+    macd,
+    rsi_wilder,
+    sma,
+)
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "export" / "indicators_reference.json"
 TOL = 1e-4
@@ -199,8 +206,17 @@ F03_INDICATORS: dict[str, Indicator] = {
     "macd_line": lambda x: macd(x)[0],
     "macd_signal": lambda x: macd(x)[1],
     "macd_hist": lambda x: macd(x)[2],
+    # Haut, bas et clôture dérivés de la même série : tronquer `x` les tronque ensemble.
+    "atr14": lambda x: atr_wilder(x * 1.01, x * 0.99, x, 14),
 }
-F03_WARMUP = {"ema10": 9, "ema200": 199, "macd_line": 25, "macd_signal": 33, "macd_hist": 33}
+F03_WARMUP = {
+    "ema10": 9,
+    "ema200": 199,
+    "macd_line": 25,
+    "macd_signal": 33,
+    "macd_hist": 33,
+    "atr14": 14,
+}
 
 #: Tous les indicateurs testés : F08 (noms d'export inchangés) puis F03.
 INDICATORS: dict[str, Indicator] = {**EXPORTED, **F03_INDICATORS}
@@ -382,3 +398,76 @@ def test_macd_short_series_all_nan() -> None:
 
     for series in (line, signal, hist):
         assert np.isnan(series).all()
+
+
+def _ohlc(reference: dict[str, Any]) -> tuple[np.ndarray[Any, Any], ...]:
+    return tuple(np.asarray(reference[name]) for name in ("high", "low", "close"))
+
+
+def test_atr_reference_values(f03_reference: dict[str, Any]) -> None:
+    high, low, close = _ohlc(f03_reference)
+
+    _assert_close_to(atr_wilder(high, low, close, 14), f03_reference["atr14"])
+
+
+def test_atr_warmup() -> None:
+    """`NaN` pour `t < n` ; à `n`, moyenne de `TR_1..TR_n` ; puis lissage de Wilder."""
+    high = np.array([10.0, 12.0, 13.0, 15.0, 14.0])
+    low = np.array([9.0, 10.0, 12.0, 12.0, 13.0])
+    close = np.array([9.5, 11.0, 12.5, 14.0, 13.5])
+    tr = [12.0 - 9.5, 13.0 - 11.0, 15.0 - 12.0, 14.0 - 13.0]  # TR_1..TR_4
+
+    result = atr_wilder(high, low, close, 3)
+
+    assert np.isnan(result[:3]).all()
+    assert result[3] == pytest.approx(sum(tr[:3]) / 3)
+    assert result[4] == pytest.approx((result[3] * 2 + tr[3]) / 3)
+
+
+def test_atr_true_range_uses_previous_close() -> None:
+    """Gap haussier : `|h - c_{t-1}|` domine ; gap baissier : `|l - c_{t-1}|` domine."""
+    high = np.array([101.0, 111.0, 96.0])
+    low = np.array([99.0, 109.0, 94.0])
+    close = np.array([100.0, 110.0, 95.0])
+
+    up = atr_wilder(high[:2], low[:2], close[:2], 1)
+    down = atr_wilder(high[1:], low[1:], close[1:], 1)
+
+    assert up[1] == pytest.approx(111.0 - 100.0)  # et non h - l = 2
+    assert down[1] == pytest.approx(110.0 - 94.0)
+
+
+@pytest.mark.parametrize("sizes", [(5, 4, 5), (5, 5, 6)])
+def test_atr_length_mismatch_raises(sizes: tuple[int, int, int]) -> None:
+    high, low, close = (np.ones(size) for size in sizes)
+
+    with pytest.raises(ValueError, match="longueur"):
+        atr_wilder(high, low, close, 2)
+
+
+@pytest.mark.parametrize("length", [0, 1, 14])
+def test_atr_short_series_all_nan(length: int) -> None:
+    x = np.linspace(10.0, 11.0, length)
+
+    result = atr_wilder(x + 1, x - 1, x, 14)
+
+    assert result.shape == (length,)
+    assert np.isnan(result).all()
+
+
+@pytest.mark.parametrize("n", [0, -2])
+def test_atr_invalid_window_raises(n: int) -> None:
+    x = np.arange(1.0, 20.0)
+    with pytest.raises(ValueError, match="fenêtre"):
+        atr_wilder(x + 1, x - 1, x, n)
+
+
+def test_atr_inputs_not_modified() -> None:
+    close = np.linspace(10.0, 20.0, 30)
+    high, low = close + 1, close - 1
+    before = (high.copy(), low.copy(), close.copy())
+
+    atr_wilder(high, low, close, 14)
+
+    for array, copy in zip((high, low, close), before, strict=True):
+        np.testing.assert_array_equal(array, copy)
