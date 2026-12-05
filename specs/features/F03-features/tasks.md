@@ -83,7 +83,7 @@
   - Fichiers : `src/tradinghelper/features/adjusted.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T7** [P] Hygiène des modules `features/` — R8
+- [x] **T7** [P] Hygiène des modules `features/` — R8
   - Tests : `tests/test_repo_hygiene.py` :
     - `PROVIDER_MODULES` : pandas autorisé dans `data/source.py`, `features/builder.py` et `features/labels.py` (la
       structure passe d'un module unique à un ensemble de modules autorisés) ;

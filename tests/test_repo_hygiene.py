@@ -121,11 +121,16 @@ def test_src_never_imports_research() -> None:
     assert _imports_of(REPO_ROOT / "src", "research") == []
 
 
-# F01 (plan) : chaque paquet tiers lié à la source est confiné à un seul module.
-PROVIDER_MODULES = {
-    "yfinance": "tradinghelper/data/source.py",
-    "pandas": "tradinghelper/data/source.py",
-    "pandas_market_calendars": "tradinghelper/data/calendar.py",
+# F01 (plan) : chaque paquet tiers lié à la source est confiné à des modules désignés.
+# F03 (décision Q5) : pandas aussi dans `features/builder.py` et `features/labels.py`.
+PROVIDER_MODULES: dict[str, tuple[str, ...]] = {
+    "yfinance": ("tradinghelper/data/source.py",),
+    "pandas": (
+        "tradinghelper/data/source.py",
+        "tradinghelper/features/builder.py",
+        "tradinghelper/features/labels.py",
+    ),
+    "pandas_market_calendars": ("tradinghelper/data/calendar.py",),
 }
 
 
@@ -162,10 +167,13 @@ def test_direct_dependencies_declared() -> None:
 
 
 @pytest.mark.parametrize(("package", "allowed"), sorted(PROVIDER_MODULES.items()))
-def test_provider_imports_confined(package: str, allowed: str) -> None:
-    """F01 R16 : yfinance/pandas dans `data/source.py` seulement, calendrier dans `calendar.py`."""
+def test_provider_imports_confined(package: str, allowed: tuple[str, ...]) -> None:
+    """F01 R16 : yfinance dans `data/source.py` seulement, calendrier dans `calendar.py` ;
+    pandas dans `data/source.py`, `features/builder.py` et `features/labels.py` (F03 Q5)."""
     offenders = [
-        loc for loc in _imports_of(REPO_ROOT / "src", package) if not loc.startswith(f"{allowed}:")
+        loc
+        for loc in _imports_of(REPO_ROOT / "src", package)
+        if not any(loc.startswith(f"{module}:") for module in allowed)
     ]
 
     assert offenders == []
@@ -268,6 +276,36 @@ def test_f04_module_is_pure(module: str) -> None:
 
     allowed = PURE_F04_MODULES[module]
     assert roots <= allowed, roots - allowed
+    assert opens == []
+
+
+#: F03 (plan) : `features/adjusted.py` est pur (numpy et protocole `PriceHistory` seulement).
+ADJUSTED_ALLOWED_IMPORTS = frozenset(
+    {"__future__", "typing", "dataclasses", "datetime", "numpy", "tradinghelper.data.market"}
+)
+
+#: F03 R8 : les modules `features/` qui assemblent features et labels n'écrivent jamais sur disque.
+FEATURES_NO_IO_MODULES = ("builder", "labels", "adjusted")
+IO_MODULES = frozenset({"os", "pathlib", "io", "shutil", "tempfile", "tradinghelper.data.storage"})
+
+
+def test_features_adjusted_is_pure() -> None:
+    roots, opens = _module_imports_and_opens(
+        REPO_ROOT / "src" / "tradinghelper" / "features" / "adjusted.py"
+    )
+
+    assert roots <= ADJUSTED_ALLOWED_IMPORTS, roots - ADJUSTED_ALLOWED_IMPORTS
+    assert opens == []
+
+
+@pytest.mark.parametrize("module", FEATURES_NO_IO_MODULES)
+def test_features_modules_do_no_io(module: str) -> None:
+    path = REPO_ROOT / "src" / "tradinghelper" / "features" / f"{module}.py"
+    if not path.exists():
+        pytest.skip(f"features/{module}.py pas encore écrit (tâches F03 T8, T15)")
+    roots, opens = _module_imports_and_opens(path)
+
+    assert not roots & IO_MODULES, roots & IO_MODULES
     assert opens == []
 
 
