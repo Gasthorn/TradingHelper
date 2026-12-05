@@ -5,14 +5,16 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from market_fixtures import BENCHMARK, make_market, sessions
+from market_fixtures import BENCHMARK, make_market, sessions, synthetic_market
+from synthetic import synthetic_bars
 from tradinghelper.data.market import MarketData
 from tradinghelper.features.adjusted import AdjustedBars, adjusted_bars
 from tradinghelper.features.builder import (
@@ -21,6 +23,7 @@ from tradinghelper.features.builder import (
     FEATURE_COLUMNS,
     FEATURE_SET_VERSION,
     benchmark_features,
+    build,
     symbol_features,
 )
 from tradinghelper.features.indicators import (
@@ -374,3 +377,122 @@ def test_scale_invariance(matrix_reference: dict[str, Any]) -> None:
         np.testing.assert_allclose(
             scaled[column], base[column], rtol=1e-12, atol=1e-12, err_msg=column
         )
+
+
+# --- T12 : assemblage de `build` -----------------------------------------------------------------
+
+DAYS_300 = sessions(date(2015, 1, 5), 300)
+UNIVERSE = ("AAA", "BBB", "CCC")
+
+
+@pytest.fixture(scope="module")
+def market() -> MarketData:
+    return synthetic_market(UNIVERSE, DAYS_300, seed=11)
+
+
+def _dates_of(frame: pd.DataFrame) -> list[date]:
+    return list(frame.index.get_level_values("date"))
+
+
+def _symbols_of(frame: pd.DataFrame) -> list[str]:
+    return list(frame.index.get_level_values("symbol"))
+
+
+def test_index_sorted_unique_and_typed(market: MarketData) -> None:
+    frame = build(market, DAYS_300[-1])
+
+    assert isinstance(frame.index, pd.MultiIndex)
+    assert list(frame.index.names) == ["date", "symbol"]
+    assert frame.index.is_unique
+    assert frame.index.is_monotonic_increasing  # trié par date puis symbole
+    assert all(type(day) is date for day in _dates_of(frame))
+    assert all(isinstance(symbol, str) for symbol in _symbols_of(frame))
+    assert tuple(frame.columns) == FEATURE_COLUMNS
+    assert (frame.dtypes == np.float64).all()
+    assert np.isfinite(frame.to_numpy()).all()
+    assert len(frame) == 3 * (300 - 251)
+
+
+def test_until_inclusive_and_non_session(market: MarketData) -> None:
+    session = DAYS_300[280]
+    saturday = next(d for d in (session + timedelta(days=k) for k in range(7)) if d.weekday() == 5)
+    last_session_before = max(d for d in DAYS_300 if d <= saturday)
+
+    assert max(_dates_of(build(market, session))) == session
+    assert max(_dates_of(build(market, saturday))) == last_session_before
+
+
+def test_until_row_present_for_up_to_date_symbol(market: MarketData) -> None:
+    until = DAYS_300[280]
+
+    frame = build(market, until)
+
+    for symbol in UNIVERSE:
+        assert (until, symbol) in frame.index
+
+
+def test_no_row_before_index_251(market: MarketData) -> None:
+    frame = build(market, DAYS_300[-1])
+
+    for symbol in UNIVERSE:
+        rows = [d for d, s in frame.index if s == symbol]
+        assert rows[0] == DAYS_300[251]
+
+
+def test_benchmark_not_a_row(market: MarketData) -> None:
+    frame = build(market, DAYS_300[-1])
+
+    assert BENCHMARK not in set(_symbols_of(frame))
+    assert set(_symbols_of(frame)) == set(UNIVERSE)
+
+
+def test_spy_columns_match_direct_computation(market: MarketData) -> None:
+    until = DAYS_300[-1]
+    direct = benchmark_features(adjusted_bars(market, BENCHMARK, until))
+    position = {d: i for i, d in enumerate(DAYS_300)}
+
+    frame = build(market, until)
+
+    for (day, _symbol), row in frame.iterrows():
+        for column in BENCHMARK_COLUMNS:
+            assert row[column] == direct[column][position[day]], (day, column)
+
+
+def test_date_without_benchmark_bar_dropped() -> None:
+    rng = np.random.default_rng(12)
+    hole = DAYS_300[270]
+    prices = {
+        "AAA": synthetic_bars(DAYS_300, rng),
+        BENCHMARK: [bar for bar in synthetic_bars(DAYS_300, rng) if bar[0] != hole],
+    }
+
+    frame = build(make_market(prices), DAYS_300[-1])
+
+    assert hole not in set(_dates_of(frame))
+    assert DAYS_300[269] in set(_dates_of(frame))
+    assert DAYS_300[271] in set(_dates_of(frame))
+
+
+def test_zero_volume_window_drops_row() -> None:
+    """20 volumes nuls (270 à 289) : `volume_rel_20` indéfini à 289 seulement, ligne supprimée
+    sans remplissage par la précédente."""
+    rng = np.random.default_rng(13)
+    bars = synthetic_bars(DAYS_300, rng)
+    bars = [(*bar[:6], 0 if 270 <= i <= 289 else bar[6]) for i, bar in enumerate(bars)]
+    prices = {"AAA": bars, BENCHMARK: synthetic_bars(DAYS_300, rng)}
+
+    dates = set(_dates_of(build(make_market(prices), DAYS_300[-1])))
+
+    assert DAYS_300[289] not in dates
+    assert {DAYS_300[288], DAYS_300[290]} <= dates
+
+
+def test_rows_before_t_independent_of_until(market: MarketData) -> None:
+    """Les lignes `<= t` ne dépendent pas de `until >= t` (R3)."""
+    t = DAYS_300[270]
+    short = build(market, t)
+    full = build(market, DAYS_300[-1])
+
+    head = full[[day <= t for day in _dates_of(full)]]
+
+    pd.testing.assert_frame_equal(short, head)

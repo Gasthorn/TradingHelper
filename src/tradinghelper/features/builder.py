@@ -2,18 +2,23 @@
 
 Calcul en numpy, symbole par symbole, sur les barres en prix ajustés (`features.adjusted`).
 Toutes les colonnes sont sans unité de prix (ratios, rendements, oscillateurs) et ne lisent que
-les barres `<= t` (P1, R3) : aucune normalisation calculée hors de la fenêtre passée.
+les barres `<= t` (P1, R3) : aucune normalisation calculée hors de la fenêtre passée. pandas ne
+sert qu'à l'assemblage final de `build` (décision Q5). Rien n'est écrit sur disque (R8). La
+matrice ne contient aucun label : ceux-ci viennent de `features.labels`, réservés à
+l'entraînement (R7).
 """
 
 from __future__ import annotations
 
 import math
+from datetime import date
 from typing import Final
 
 import numpy as np
+import pandas as pd
 
-from tradinghelper.data.market import FloatArray
-from tradinghelper.features.adjusted import AdjustedBars
+from tradinghelper.data.market import FloatArray, PriceHistory
+from tradinghelper.features.adjusted import AdjustedBars, adjusted_bars
 from tradinghelper.features.indicators import (
     atr_wilder,
     bollinger,
@@ -130,3 +135,64 @@ def _relative_volume(volume: FloatArray, n: int) -> FloatArray:
     with np.errstate(divide="ignore", invalid="ignore"):
         relative: FloatArray = np.where(mean > 0, volume / mean, np.nan)
     return relative
+
+
+def build(market_data: PriceHistory, until: date) -> pd.DataFrame:
+    """Matrice de features de l'univers à `until` inclus (R4).
+
+    - Une ligne par barre de chaque symbole de `market_data.universe` (benchmark exclu), de
+      date `<= until` ; les colonnes `spy_*` sont jointes par date depuis les barres du
+      benchmark.
+    - Une ligne est conservée si et seulement si ses 28 features sont finies : warm-up, date
+      sans barre du benchmark et valeurs indéfinies sont supprimés, jamais comblés.
+    - Index `MultiIndex` (`date` : `datetime.date`, `symbol` : `str`) trié par date puis
+      symbole ; colonnes `FEATURE_COLUMNS` en `float64`.
+
+    `market_data` est un `MarketData` ou une `MarketDataView` (P1 : une vue borne les données).
+    """
+    benchmark = adjusted_bars(market_data, market_data.benchmark, until)
+    spy = benchmark_features(benchmark)
+    spy_matrix = np.column_stack([spy[name] for name in BENCHMARK_COLUMNS])
+    symbol_columns = FEATURE_COLUMNS[: -len(BENCHMARK_COLUMNS)]
+
+    dates: list[np.ndarray] = []
+    symbols: list[np.ndarray] = []
+    blocks: list[FloatArray] = []
+    for symbol in sorted(market_data.universe):
+        bars = adjusted_bars(market_data, symbol, until)
+        own = symbol_features(bars)
+        values = np.column_stack(
+            [own[name] for name in symbol_columns] + [_join_by_date(bars, benchmark, spy_matrix)]
+        )
+        keep = np.isfinite(values).all(axis=1)
+        dates.append(bars.dates[keep])
+        symbols.append(np.full(int(keep.sum()), symbol, dtype=object))
+        blocks.append(values[keep])
+
+    all_dates = np.concatenate(dates) if dates else np.array([], dtype="datetime64[D]")
+    all_symbols = np.concatenate(symbols) if symbols else np.array([], dtype=object)
+    matrix = np.vstack(blocks) if blocks else np.empty((0, len(FEATURE_COLUMNS)))
+    order = np.lexsort((all_symbols.astype(str), all_dates))  # date puis symbole, stable
+    index = pd.MultiIndex.from_arrays(
+        [all_dates[order].astype(object), all_symbols[order]], names=["date", "symbol"]
+    )
+    return pd.DataFrame(
+        matrix[order].reshape(-1, len(FEATURE_COLUMNS)),
+        index=index,
+        columns=list(FEATURE_COLUMNS),
+        dtype=np.float64,
+    )
+
+
+def _join_by_date(bars: AdjustedBars, benchmark: AdjustedBars, spy: FloatArray) -> FloatArray:
+    """Lignes de `spy` (une par barre du benchmark) reportées sur les dates de `bars` ; `NaN`
+    pour une date sans barre du benchmark."""
+    joined: FloatArray = np.full((bars.dates.size, spy.shape[1]), np.nan)
+    if benchmark.dates.size == 0:
+        return joined
+    position = np.searchsorted(benchmark.dates, bars.dates)
+    inside = position < benchmark.dates.size
+    found = np.zeros(bars.dates.size, dtype=bool)
+    found[inside] = benchmark.dates[position[inside]] == bars.dates[inside]
+    joined[found] = spy[position[found]]
+    return joined

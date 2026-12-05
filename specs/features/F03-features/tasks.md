@@ -142,7 +142,7 @@
     - `tests/fixtures/features/matrix_reference.json`.
   - Fini quand : `make_reference.py --check` sort en 0 ; tests verts ; qualité verte.
 
-- [ ] **T12** `build` : assemblage — R4
+- [x] **T12** `build` : assemblage — R4
   - Tests : `test_builder.py` :
     - `::test_index_sorted_unique_and_typed` (`MultiIndex` `("date", "symbol")`, `datetime.date`, colonnes
       `FEATURE_COLUMNS` en `float64`) ;
