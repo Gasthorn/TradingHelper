@@ -71,7 +71,7 @@
 
 ## Prix ajustés et hygiène
 
-- [ ] **T6** `adjusted_bars` — R2, R3
+- [x] **T6** `adjusted_bars` — R2, R3
   - Tests : `tests/features/test_adjusted.py` :
     - `::test_factor_applied_to_ohlc` (dividende : `adj_close ≠ close`, `a_open = open × adj_close / close`) ;
     - `::test_close_is_adj_close_and_volume_as_stored` ;
