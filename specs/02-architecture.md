@@ -63,7 +63,7 @@ TradingHelper/
 ├── models/
 │   └── registry/
 │       ├── registry.json        # Index : champion par famille, historique
-│       └── {model_id}/          # model.txt (LightGBM), model_card.json
+│       └── {model_id}/          # model.txt (LightGBM), model_card.json, oos_equity.json
 ├── src/tradinghelper/
 │   ├── cli.py
 │   ├── config.py
@@ -103,7 +103,7 @@ TradingHelper/
 
 ```python
 class Strategy(Protocol):
-    id: str                                  # ex. "buy_hold", "random_s42", "lgbm_dir5_v3"
+    id: str                                  # ex. "buy_hold", "random_s42", "lgbm_dir5"
     seed: int | None                         # recopié dans le portefeuille (P4)
     def fit(self, history: MarketDataView, until: date) -> None: ...         # vue limitée à `until` ; no-op pour les baselines
     def decide(self, ctx: DecisionContext) -> TargetWeights | None: ...     # None = ne rien changer
