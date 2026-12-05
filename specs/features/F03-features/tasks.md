@@ -179,7 +179,7 @@
 
 ## Labels
 
-- [ ] **T15** `direction` et `label_name` — R6
+- [x] **T15** `direction` et `label_name` — R6
   - Tests : `tests/features/test_labels.py` :
     - `::test_up_down_equal_threshold` (1.0 / 0.0 / 0.0) ;
     - `::test_h3_threshold_001` ;
