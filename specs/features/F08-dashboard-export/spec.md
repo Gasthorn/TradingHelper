@@ -109,7 +109,7 @@ compacts, pré-calculés, validés par schéma et optimisés pour le navigateur,
   les trades, les événements `model_switch` et les métriques live calculées par `backtest/metrics.py` (aucun calcul de
   métrique dupliqué dans `export/`).
 - **R18** `[M3]` `models.json` DOIT contenir les model cards (contrat §5), les métriques OOS, la distribution des random
-  traders (percentiles 5/25/50/75/95 par métrique, F05 R3) et les courbes de calibration par décile (F06 R3).
+  traders (percentiles 5/25/50/75/95 par métrique, F05 R13–R14) et les courbes de calibration par décile (F06 R3).
 
 ### Performance
 - **R19** `[M1]` Pour 20 tickers × 15 ans (≈ 3 780 séances), l'export DOIT durer moins de 30 s et chaque fichier DOIT
@@ -177,7 +177,7 @@ compacts, pré-calculés, validés par schéma et optimisés pour le navigateur,
 ## Pré-requis de contrat pour M3 (à régler dans les specs concernées avant l'implémentation M3)
 - §3 / F07 : ajouter au portefeuille les événements `model_switch` (F07 R4) et `pending_orders` (F07 R6).
 - §5 / F06 : stocker la calibration par décile (F06 R3) dans `model_card.json` (ou un fichier voisin).
-- F05 R3 : définir l'emplacement et le format de la distribution des random traders.
+- F05 R13–R14 : emplacement et format de la distribution des random traders — réglé : `data/backtests/baselines.json`, contrat §8 (revue F05 du 2026-12-05).
 - §7 : détailler les formats `portfolios/{strategy_id}.json` et `models.json` une fois ces points réglés.
 
 ## Décisions (2026-11-24, à valider avec la spec)

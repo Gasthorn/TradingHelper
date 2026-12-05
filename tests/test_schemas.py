@@ -18,24 +18,28 @@ from typer.testing import CliRunner
 
 from synthetic import sample_export_files
 from tradinghelper.cli import app
+from tradinghelper.config import BacktestConfig
 from tradinghelper.schemas import (
     HEALTH_RUNS,
     MAX_QUALITY_WARNINGS,
     PRICE_COLUMNS,
     SCHEMA_MODELS,
     SPARK_LENGTH,
+    BaselinesFile,
     ExportSignal,
     HealthFile,
     HealthRun,
     IngestTickerResult,
     IngestWarning,
     ManifestFile,
+    Metrics,
     OverviewFile,
     PortfolioFile,
     PricesFile,
     RunReport,
     Signal,
     SignalsFile,
+    SimulationConfig,
     TickerFile,
     TickerSeries,
     ValidateRun,
@@ -512,6 +516,7 @@ def test_run_report_requires_schema_version_and_session_date() -> None:
 # --- Génération des JSON Schemas (`th schemas`) -------------------------------------------------
 
 EXPECTED_SCHEMA_FILES = [
+    "baselines.schema.json",
     "export_health.schema.json",
     "export_manifest.schema.json",
     "export_overview.schema.json",
@@ -1162,3 +1167,154 @@ def test_json_schema_detects_contract_violation() -> None:
     schema = json.loads((REPO_ROOT / "schemas" / "export_ticker.schema.json").read_text("utf-8"))
 
     assert list(Draft202012Validator(schema).iter_errors(ticker))
+
+
+# --- Backtests de référence — `data/backtests/baselines.json` (contrat §8, F05 T4) ---------------
+
+METRIC_NAMES = list(Metrics.model_fields)
+
+
+def _metrics(value: float) -> dict[str, Any]:
+    """Toutes les métriques renseignées (`max_drawdown_duration` entier) sauf `hit_rate`."""
+    data: dict[str, Any] = {name: value for name in METRIC_NAMES}
+    data["max_drawdown_duration"] = 12
+    data["hit_rate"] = None
+    return data
+
+
+def _percentiles(values: list[float | None]) -> dict[str, float | None]:
+    return dict(zip(["p5", "p25", "p50", "p75", "p95"], values, strict=True))
+
+
+def _baselines_example() -> dict[str, Any]:
+    seeds = [0, 1, 2]
+    metric_values: dict[str, list[float | None]] = {name: [0.1, 0.3, 0.2] for name in METRIC_NAMES}
+    metric_values["hit_rate"] = [None, 0.5, None]
+    percentiles = {name: _percentiles([0.11, 0.15, 0.2, 0.25, 0.29]) for name in METRIC_NAMES}
+    percentiles["hit_rate"] = _percentiles([0.5] * 5)
+    return {
+        "schema_version": 1,
+        "generated_at": "2026-12-05T03:20:41Z",
+        "git_sha": "430115d4c1f0e2b3a49587c6d1e0f2a3b4c5d6e7",
+        "data_hash": "sha256:" + "ab" * 32,
+        "period": ["2015-01-02", "2026-12-04"],
+        "config": {
+            "initial_capital": 10000.0, "commission_fixed": 1.0, "commission_pct": 0.0,
+            "slippage_bps": 5.0, "min_rebalance": 0.02, "risk_free_rate": 0.0, "train_years": 5,
+        },
+        "baselines": [
+            {"strategy_id": "buy_hold", "type": "buy_hold", "seed": None, "metrics": _metrics(0.1)},
+            {"strategy_id": "random_s42", "type": "random_trader", "seed": 42,
+             "metrics": _metrics(0.05)},
+        ],
+        "random": {
+            "p_trade": 0.1,
+            "seeds": seeds,
+            "metrics": metric_values,
+            "percentiles": percentiles,
+        },
+    }  # fmt: skip
+
+
+def _baselines_with(path: tuple[str | int, ...], value: Any) -> dict[str, Any]:
+    data = _baselines_example()
+    target: Any = data
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = copy.deepcopy(value)
+    return data
+
+
+def _baselines_without(path: tuple[str, ...]) -> dict[str, Any]:
+    data = _baselines_example()
+    target: Any = data
+    for key in path[:-1]:
+        target = target[key]
+    del target[path[-1]]
+    return data
+
+
+def test_baselines_file_valid_instance() -> None:
+    baselines = BaselinesFile.model_validate(_baselines_example())
+
+    assert baselines.period == (date(2015, 1, 2), date(2026, 12, 4))
+    assert [b.strategy_id for b in baselines.baselines] == ["buy_hold", "random_s42"]
+    assert baselines.baselines[0].metrics.max_drawdown_duration == 12
+    assert baselines.random.metrics["hit_rate"] == [None, 0.5, None]
+    assert baselines.random.percentiles["sharpe"].p50 == 0.2
+    dumped = baselines.model_dump(mode="json")
+    assert BaselinesFile.model_validate(dumped) == baselines
+    assert dumped["generated_at"] == "2026-12-05T03:20:41Z"
+
+
+def test_baselines_git_sha_may_be_null() -> None:
+    assert BaselinesFile.model_validate(_baselines_with(("git_sha",), None)).git_sha is None
+
+
+def test_baselines_all_null_percentiles_accepted() -> None:
+    data = _baselines_with(("random", "percentiles", "hit_rate"), _percentiles([None] * 5))
+    data["random"]["metrics"]["hit_rate"] = [None, None, None]
+
+    assert BaselinesFile.model_validate(data).random.percentiles["hit_rate"].p95 is None
+
+
+def test_simulation_config_mirrors_backtest_config() -> None:
+    """Le contrat §8 recopie toute la config de simulation : aucune clé oubliée ni inventée."""
+    assert list(SimulationConfig.model_fields) == list(BacktestConfig.model_fields)
+
+
+INVALID_BASELINES: dict[str, dict[str, Any]] = {
+    "liste_metrique_longueur_seeds": _baselines_with(("random", "metrics", "sharpe"), [0.1, 0.2]),
+    "metrique_manquante_random": _baselines_without(("random", "metrics", "sharpe")),
+    "percentile_manquant": _baselines_without(("random", "percentiles", "sharpe")),
+    "metrique_inconnue_random": _baselines_with(("random", "metrics", "omega"), [0.1, 0.2, 0.3]),
+    "metrique_inconnue_baseline": _baselines_with(("baselines", 0, "metrics", "omega"), 1.0),
+    "periode_inversee": _baselines_with(("period",), ["2026-12-04", "2015-01-02"]),
+    "data_hash_sans_prefixe": _baselines_with(("data_hash",), "ab" * 32),
+    "data_hash_trop_court": _baselines_with(("data_hash",), "sha256:abcd"),
+    "data_hash_majuscules": _baselines_with(("data_hash",), "sha256:" + "AB" * 32),
+    "nan_metrique_random": _baselines_with(("random", "metrics", "cagr"), [0.1, float("nan"), 0.2]),
+    "nan_metrique_baseline": _baselines_with(("baselines", 0, "metrics", "cagr"), float("nan")),
+    "nan_percentile": _baselines_with(("random", "percentiles", "cagr", "p50"), float("inf")),
+    "percentiles_decroissants": _baselines_with(
+        ("random", "percentiles", "cagr"), _percentiles([0.3, 0.2, 0.2, 0.25, 0.29])
+    ),
+    "percentiles_partiellement_nuls": _baselines_with(
+        ("random", "percentiles", "cagr"), _percentiles([None, 0.2, 0.2, 0.25, 0.29])
+    ),
+    "seeds_vides": _baselines_with(("random", "seeds"), []),
+    "seeds_dupliques": _baselines_with(("random", "seeds"), [0, 0, 2]),
+    "seed_negatif": _baselines_with(("random", "seeds"), [-1, 0, 1]),
+    "p_trade_nul": _baselines_with(("random", "p_trade"), 0.0),
+    "p_trade_sup_1": _baselines_with(("random", "p_trade"), 1.5),
+    "sans_buy_hold": _baselines_with(("baselines", 0, "strategy_id"), "buy_and_hold"),
+    "baselines_non_triees": _baselines_with(
+        ("baselines",), list(reversed(_baselines_example()["baselines"]))
+    ),
+    "baseline_dupliquee": _baselines_with(
+        ("baselines",), [_baselines_example()["baselines"][0]] * 2
+    ),
+    "generated_at_non_utc": _baselines_with(("generated_at",), "2026-12-05T03:20:41+01:00"),
+    "config_cle_manquante": _baselines_without(("config", "train_years")),
+    "cle_inconnue": _baselines_with(("extra",), 1),
+    "schema_version_2": _baselines_with(("schema_version",), 2),
+}
+
+
+@pytest.mark.parametrize("data", list(INVALID_BASELINES.values()), ids=list(INVALID_BASELINES))
+def test_baselines_rules(data: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        BaselinesFile.model_validate(data)
+
+
+def test_baselines_model_registered() -> None:
+    assert SCHEMA_MODELS["baselines"] is BaselinesFile
+
+
+def test_baselines_file_validates_json_schema() -> None:
+    schema = json.loads((REPO_ROOT / "schemas" / "baselines.schema.json").read_text("utf-8"))
+    Draft202012Validator.check_schema(schema)
+    valid = BaselinesFile.model_validate(_baselines_example()).model_dump(mode="json")
+
+    assert list(Draft202012Validator(schema).iter_errors(valid)) == []
+    assert list(Draft202012Validator(schema).iter_errors(INVALID_BASELINES["seeds_vides"]))

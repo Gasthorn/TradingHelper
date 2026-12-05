@@ -264,7 +264,12 @@ PURE_F04_MODULES: dict[str, frozenset[str]] = {
     ),
     "backtest/metrics.py": frozenset(
         {"__future__", "typing", "collections", "datetime", "math", "numpy", "pydantic",
-         "tradinghelper.backtest.state"}
+         "tradinghelper.backtest.state", "tradinghelper.schemas"}
+    ),
+    # F05 (plan) : classement dans la distribution des random traders.
+    "backtest/ranking.py": frozenset(
+        {"__future__", "typing", "collections", "math", "types", "numpy",
+         "tradinghelper.schemas"}
     ),
 }  # fmt: skip
 
@@ -309,14 +314,30 @@ def test_features_modules_do_no_io(module: str) -> None:
     assert opens == []
 
 
+def test_reference_module_does_no_io() -> None:
+    """F05 (plan) : `backtest/reference.py` simule et assemble le fichier ; la CLI écrit."""
+    roots, opens = _module_imports_and_opens(
+        REPO_ROOT / "src" / "tradinghelper" / "backtest" / "reference.py"
+    )
+
+    assert not roots & IO_MODULES, roots & IO_MODULES
+    assert opens == []
+
+
 #: F04 T27 (R16, R22) : modules purs du moteur et harnais anti-look-ahead documentés.
-F04_PURE_MODULES_DOC = ("data/market.py", "backtest/costs.py", "backtest/metrics.py")
+F04_PURE_MODULES_DOC = (
+    "data/market.py",
+    "backtest/costs.py",
+    "backtest/metrics.py",
+    "backtest/ranking.py",  # F05
+)
 LOOK_AHEAD_HARNESS = "tests/support/look_ahead.py"
 
 
 @pytest.mark.parametrize("doc", ["CLAUDE.md", "specs/02-architecture.md"])
 def test_docs_list_backtest_modules(doc: str) -> None:
-    """Une même ligne cite les trois modules purs de F04 comme purs ; le harnais est cité."""
+    """Une même ligne cite les modules purs du moteur (F04, `ranking.py` de F05) comme purs ; le
+    harnais est cité."""
     text = (REPO_ROOT / doc).read_text(encoding="utf-8")
     pure_lines = [
         line
@@ -376,6 +397,39 @@ def test_backtest_never_imports_random() -> None:
     ]
 
     assert offenders == []
+
+
+#: F05 R7 : seul module de `src/` autorisé à tirer au sort (exception documentée dans CLAUDE.md).
+RANDOM_TRADER_MODULE = "strategies/random_trader.py"
+
+
+def test_numpy_random_confined_to_random_trader() -> None:
+    package = REPO_ROOT / "src" / "tradinghelper"
+    offenders = [
+        f"{path.relative_to(package).as_posix()}:{line}"
+        for path in sorted(package.rglob("*.py"))
+        if path.relative_to(package).as_posix() != RANDOM_TRADER_MODULE
+        for line in _random_uses(path.read_text(encoding="utf-8"))
+    ]
+
+    assert offenders == []
+    assert _random_uses((package / RANDOM_TRADER_MODULE).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    "expected",
+    ["uv run th backtest random", "backtest/ranking.py", "backtest/reference.py", "random_trader"],
+)
+def test_claude_md_documents_f05(expected: str) -> None:
+    assert expected in (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "expected",
+    ["registry.py", "_common.py", "ranking.py", "reference.py", "data/backtests/baselines.json"],
+)
+def test_architecture_documents_f05_files(expected: str) -> None:
+    assert expected in (REPO_ROOT / "specs" / "02-architecture.md").read_text(encoding="utf-8")
 
 
 #: F08 (plan) : `export/build.py` construit les fichiers en mémoire, sans aucune E/S.
@@ -477,8 +531,24 @@ def test_readme_contains_disclaimer() -> None:
 def test_readme_documents_available_commands() -> None:
     readme = _readme()
 
-    for command in ("uv sync", "uv run th --help", "uv run th version", "npm run build"):
+    for command in (
+        "uv sync", "uv run th --help", "uv run th version", "npm run build",
+        "uv run th backtest random",
+    ):  # fmt: skip
         assert command in readme, command
+
+
+def test_readme_documents_backtest_random() -> None:
+    """F05 (T23) : options, fichier produit, codes de sortie, sensibilité à l'univers."""
+    readme = _readme()
+    start = readme.index("### `th backtest random`")
+    section = readme[start : readme.index("\n## ", start)]
+
+    for expected in (
+        "--n", "--p-trade", "--start", "--end", "data/backtests/baselines.json", "`0`", "`1`",
+        "`2`", "train_years", "univers",
+    ):  # fmt: skip
+        assert expected in section, expected
 
 
 def test_readme_documents_ingest_and_schemas() -> None:
@@ -663,6 +733,23 @@ def test_ci_python_job_runs_quality_gates() -> None:
         COVERAGE_COMMAND,
     ):
         assert command in commands, command
+
+
+PERFORMANCE_TESTS = "tests/backtest/test_performance.py"
+
+
+def test_ci_runs_performance_tests_without_coverage() -> None:
+    """F05 (plan, décision 8) : les budgets de F04 R21 et F05 R11 sont mesurés hors couverture."""
+    steps = [
+        str(step.get("run", ""))
+        for step in _steps("python")
+        if PERFORMANCE_TESTS in str(step.get("run", ""))
+    ]
+
+    assert len(steps) == 1, steps
+    assert "uv run pytest" in steps[0]
+    assert "--no-cov" in steps[0]
+    assert "--cov=" not in steps[0]
 
 
 def test_ci_dashboard_job_runs_quality_gates() -> None:

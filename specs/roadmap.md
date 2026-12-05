@@ -32,7 +32,7 @@ Pages Portfolios/Health complètes, e2e, Lighthouse, documentation.
 | F10 | Orchestration (daily, deploy, backfill) | M1 | F01, F02, F08 | ✔️ Done |
 | F03 | Features & labels | M2 | F01, F02, F04 | ✔️ Done |
 | F04 | Moteur de backtest & métriques | M2 | F01, F02 | ✔️ Done |
-| F05 | Baselines | M2 | F04 | 📝 Draft |
+| F05 | Baselines | M2 | F03 (indicateurs), F04 | 🔍 Verifying |
 | F06 | Modèles IA & registre | M3 | F03, F04, F05 | 📝 Draft |
 | F07 | Signaux & paper trading | M3 | F04–F06 | 📝 Draft |
 | F08 | Export dashboard (complet) | M3 | F04–F07 (pré-requis de contrat : voir spec F08) | ✅ Approved |

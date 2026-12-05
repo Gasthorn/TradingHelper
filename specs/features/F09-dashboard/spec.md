@@ -237,7 +237,7 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
   avant M3.
 - **Q2** Fraîcheur calculée dans le navigateur avec une approximation jours ouvrés (Définitions), sans modifier le
   contrat ; l'alerte globale porte sur `data_as_of` (le symbole le plus en retard), le détail par ticker est sur Health.
-- **Q3** Distribution des random traders en boîtes à moustaches à partir des percentiles exportés (F05 R3, F08 R18) :
+- **Q3** Distribution des random traders en boîtes à moustaches à partir des percentiles exportés (F05 R13–R14, F08 R18) :
   pas d'histogramme, pas de modification de contrat.
 - **Q4** Explication du signal du jour lue dans `overview.latest_signals` ; `tickers/*.json` n'est pas modifié.
 - **Q5** Fixtures d'export commitées dans `dashboard/tests/fixtures/`, générées par `th export` et validées par `pytest`

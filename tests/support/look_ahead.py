@@ -18,7 +18,7 @@ interdite dans `fit`).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Literal
@@ -30,17 +30,27 @@ from tradinghelper.strategies.base import DecisionContext, Strategy, TargetWeigh
 HARNESS_CASH = 10_000.0
 
 
-def _context(view: MarketDataView, day: date) -> DecisionContext:
+def _context(view: MarketDataView, day: date, positions: Mapping[str, int]) -> DecisionContext:
     return DecisionContext(
-        date=day, data=view, cash=HARNESS_CASH, positions={}, weights={}, equity=HARNESS_CASH
-    )
+        date=day, data=view, cash=HARNESS_CASH, positions=dict(positions), weights={},
+        equity=HARNESS_CASH,
+    )  # fmt: skip
 
 
 def assert_no_look_ahead(
-    factory: Callable[[], Strategy], market_data: MarketData, dates: Sequence[date]
+    factory: Callable[[], Strategy],
+    market_data: MarketData,
+    dates: Sequence[date],
+    *,
+    positions: Mapping[str, int] | None = None,
 ) -> None:
     """Lève `AssertionError` si une décision à `t` diffère entre les données complètes et leur
-    copie tronquée à `t` (`fit` puis `decide`, sur des instances neuves)."""
+    copie tronquée à `t` (`fit` puis `decide`, sur des instances neuves).
+
+    `positions` (F05) : portefeuille présenté à `decide` (défaut : vide), pour exercer les
+    stratégies dont la décision dépend des positions détenues. `cash` et `equity` valent
+    `HARNESS_CASH` et `weights` est vide : le harnais compare des décisions, il ne valorise rien.
+    """
     last = market_data.last_date
     if not dates or last is None or any(day > last for day in dates):
         raise ValueError("dates à échantillonner : au moins une, toutes <= last_date des données")
@@ -50,7 +60,7 @@ def assert_no_look_ahead(
         for data in (market_data, truncated):
             strategy = factory()
             strategy.fit(data.view(day), day)
-            decisions.append(strategy.decide(_context(data.view(day), day)))
+            decisions.append(strategy.decide(_context(data.view(day), day, positions or {})))
         full, cut = decisions
         if full != cut:
             raise AssertionError(

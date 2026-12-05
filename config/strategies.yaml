@@ -1,3 +1,30 @@
 # Stratégies actives. Chaque entrée : { id, type, active, params }.
-# Vide en F00 : les baselines (F05) et les modèles ML (F06) y ajouteront leurs entrées.
-strategies: []
+# `type` indexe le registre (`tradinghelper.strategies.REGISTRY`) ; `params` est validé par type
+# (F05 R2) et toute erreur fait sortir les commandes `th` en code 2. Les modèles ML (F06) ajouteront
+# leurs entrées.
+strategies:
+  # Baselines (F05 R3) : suivies en paper trading (F07) et toujours affichées (F08, P3).
+
+  # 1/N des tickers de l'univers cotés au premier jour, jamais rééquilibré (R5). Référence du
+  # classement de `th backtest random`.
+  - id: buy_hold
+    type: buy_hold
+    active: true
+
+  # 100 % benchmark (SPY), seule stratégie à le détenir (R6).
+  - id: buy_hold_spy
+    type: buy_hold_spy
+    active: true
+
+  # Random trader seedé (R7, R8) ; `id` = `random_s{seed}`. `p_trade` : 0.1 par défaut. La
+  # distribution sur N seeds est produite par `th backtest random` (R13), pas en paper trading.
+  - id: random_s42
+    type: random_trader
+    active: true
+    params:
+      seed: 42
+
+  # Équipondéré sur les tickers où SMA50 > SMA200 (sur `close`), sinon cash (R10).
+  - id: sma_cross
+    type: sma_cross
+    active: true

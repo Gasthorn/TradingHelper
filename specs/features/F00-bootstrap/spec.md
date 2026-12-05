@@ -119,6 +119,8 @@ strategies: []            # chaque entrée : { id, type, active, params }
 - **Q1** Dashboard : **Preact** (composants pour F09, ~4 Ko).
 - **Q2** Tickers par défaut : **20 grandes capitalisations du S&P 500 réparties sur ≥ 8 secteurs** (liste fixée dans `plan.md`).
 - **Q3** Benchmark SPY : **ingéré comme ticker de référence, jamais tradé** (modalités d'ingestion dans F01).
+  *Amendé par F05 (revue du 2026-12-05, Q3)* : seule la baseline `buy_hold_spy` détient le benchmark ; aucun modèle ni
+  aucune autre baseline ne le trade.
 - **Q4** Node : **22 LTS**.
 - **Q5** Licence : **MIT**.
 - **Q6** `th version` : **sans SHA git** ; le SHA est capturé par les model cards (F06).

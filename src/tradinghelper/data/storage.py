@@ -8,11 +8,12 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
@@ -66,6 +67,22 @@ def prices_path(root: Path, symbol: str) -> Path:
 def run_report_path(root: Path, session: date) -> Path:
     """`{root}/runs/{YYYY-MM-DD}.json`, nommé d'après la séance `S` (contrat §6)."""
     return root / "runs" / f"{session.isoformat()}.json"
+
+
+def baselines_path(root: Path) -> Path:
+    """`{root}/backtests/baselines.json` : backtest de référence des baselines (contrat §8)."""
+    return root / "backtests" / "baselines.json"
+
+
+def prices_data_hash(root: Path, symbols: Iterable[str]) -> str:
+    """Empreinte des fichiers de prix chargés (contrat §8, F05 R14) : `"sha256:"` + SHA-256
+    hexadécimal de la concaténation, par symbole distinct trié, de `"{SYMBOL}\\n"` (UTF-8) suivi
+    des octets du fichier. `FileNotFoundError` si un fichier manque."""
+    digest = hashlib.sha256()
+    for symbol in sorted(set(symbols)):
+        digest.update(f"{symbol}\n".encode(ENCODING))
+        digest.update(prices_path(root, symbol).read_bytes())
+    return f"sha256:{digest.hexdigest()}"
 
 
 # --- Écriture atomique -------------------------------------------------------------------------

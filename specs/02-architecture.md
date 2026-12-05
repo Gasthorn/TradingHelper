@@ -58,6 +58,7 @@ TradingHelper/
 │   ├── raw/prices/{TICKER}.json
 │   ├── portfolios/{strategy_id}.json
 │   ├── signals/{YYYY-MM-DD}.json + latest.json
+│   ├── backtests/baselines.json  # Métriques des baselines + distribution des random traders (F05, hebdo)
 │   └── runs/{YYYY-MM-DD}.json   # Rapport d'exécution du pipeline
 ├── models/
 │   └── registry/
@@ -69,8 +70,8 @@ TradingHelper/
 │   ├── schemas.py               # Modèles pydantic (source de vérité des contrats)
 │   ├── data/        ingest.py, source.py, bars.py, storage.py, validate.py, quality.py, calendar.py, market.py (pur)
 │   ├── features/    indicators.py, adjusted.py, builder.py, labels.py
-│   ├── strategies/  base.py, buy_hold.py, random_trader.py, sma_cross.py, ml_classifier.py
-│   ├── backtest/    engine.py, state.py, costs.py (pur), metrics.py (pur), walk_forward.py
+│   ├── strategies/  base.py, registry.py, _common.py, buy_hold.py, random_trader.py, sma_cross.py, ml_classifier.py
+│   ├── backtest/    engine.py, state.py, costs.py (pur), metrics.py (pur), ranking.py (pur), reference.py, walk_forward.py
 │   ├── portfolio/   paper.py
 │   ├── models/      train.py, registry.py, evaluate.py
 │   ├── export/      build.py (pur), dashboard.py
@@ -116,9 +117,16 @@ class Strategy(Protocol):
   + raisons facultatives par symbole (champ `reason` des trades).
 - Le moteur (`backtest.engine`) convertit les poids cibles en ordres, applique frais/slippage, exécute à l'open `t+1` ;
   prix ajustés des splits, dividendes versés en cash (F04).
-- Modules purs du moteur : `data/market.py`, `backtest/costs.py`, `backtest/metrics.py` (F04, numpy seulement,
-  sans E/S ni aléa). Toute stratégie passe le harnais `tests/support/look_ahead.py::assert_no_look_ahead`, qui
+- Modules purs du moteur : `data/market.py`, `backtest/costs.py`, `backtest/metrics.py`, `backtest/ranking.py` (F04,
+  F05 ; numpy seulement, sans E/S ni aléa). Toute stratégie passe le harnais `tests/support/look_ahead.py::assert_no_look_ahead`, qui
   compare ses décisions sur les données complètes et sur `MarketData.truncated(t)` (copie physiquement tronquée).
+- **Baselines (F05)** : `strategies.REGISTRY` associe chaque `type` de `config/strategies.yaml` à une fabrique ;
+  `strategies.build(entry)` valide les `params` (`StrategyConfigError`, code 2). Les baselines sont des classes figées,
+  sans état (`_common.py` : candidats, positions détenues, cotation, poids égaux) ; seul `random_trader.py` tire au
+  sort, avec un générateur dérivé de `(seed, date)`. `backtest/reference.py` (sans E/S) simule les baselines et
+  N random traders sur la période out-of-sample du walk-forward ; `th backtest random` écrit le résultat dans
+  `data/backtests/baselines.json` (contrat §8, ADR 0003) et `backtest/ranking.py` classe une stratégie dans cette
+  distribution (`random_percentile`).
 - Les **signaux** affichés (BUY/HOLD/SELL + confiance) sont dérivés de la différence entre poids actuels et poids cibles
   et, pour les modèles ML, de la probabilité prédite.
 

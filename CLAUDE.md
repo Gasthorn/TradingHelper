@@ -36,6 +36,7 @@ uv run th ingest                 # télécharger les cours (réseau) ; TH_DATA_D
 uv run th validate               # valider data/raw/prices/ (lecture seule) ; code 1 si règle bloquante violée
 uv run th export [--out DIR]     # fichiers du dashboard (défaut dashboard/public/data/, reconstruit) ; code 1 si source invalide
 uv run th commit-message --kind daily|backfill|model --since T0   # message de commit des workflows (sans config)
+uv run th backtest random [--n 100] [--p-trade 0.1] [--start D] [--end D]  # baselines + N random traders → data/backtests/baselines.json
 cd dashboard && npm run gen:types         # régénérer src/types/ depuis schemas/ (après `uv run th schemas`)
 cd dashboard && npm ci && npm run dev     # dashboard local (après `uv run th export`)
 cd dashboard && npm test                  # tests unitaires du dashboard (Vitest, src/lib/ et src/data/)
@@ -47,11 +48,12 @@ uv run python tests/features/make_reference.py # régénérer tests/fixtures/fea
 
 ## Conventions de code
 - Python 3.12, typage complet, `from __future__ import annotations`, dataclasses/pydantic plutôt que dicts.
-- Fonctions pures dans `features/` (`indicators.py` et `adjusted.py` — prix ajustés, partagés par features et labels — en numpy seulement), `data/market.py`, `backtest/costs.py`, `backtest/metrics.py` (modules purs du moteur F04, numpy seulement, vérifiés par `test_f04_module_is_pure`), `data/bars.py`, `data/quality.py` (règles de qualité), `export/build.py` (construction des fichiers du dashboard), `orchestration/commit_message.py` (message de commit des workflows), `dashboard/src/lib/` (formats, dates, routes, séries, marqueurs, thème) ; effets de bord (réseau, fichiers) isolés dans `data/source.py` (seul module qui importe yfinance ; pandas aussi autorisé dans `features/builder.py` et `features/labels.py`, F03), `data/storage.py`, `data/ingest.py`, `data/validate.py`, `export/dashboard.py`, `cli.py` ; côté dashboard, `dashboard/src/data/loader.ts` (seul module qui appelle `fetch`).
+- Fonctions pures dans `features/` (`indicators.py` et `adjusted.py` — prix ajustés, partagés par features et labels — en numpy seulement), `data/market.py`, `backtest/costs.py`, `backtest/metrics.py`, `backtest/ranking.py` (modules purs du moteur F04 et du classement F05, numpy seulement, vérifiés par `test_f04_module_is_pure`), `backtest/reference.py` (backtest de référence F05, sans E/S), `data/bars.py`, `data/quality.py` (règles de qualité), `export/build.py` (construction des fichiers du dashboard), `orchestration/commit_message.py` (message de commit des workflows), `dashboard/src/lib/` (formats, dates, routes, séries, marqueurs, thème) ; effets de bord (réseau, fichiers) isolés dans `data/source.py` (seul module qui importe yfinance ; pandas aussi autorisé dans `features/builder.py` et `features/labels.py`, F03), `data/storage.py`, `data/ingest.py`, `data/validate.py`, `export/dashboard.py`, `cli.py` ; côté dashboard, `dashboard/src/data/loader.ts` (seul module qui appelle `fetch`).
 - Workflows GitHub Actions : logique de décision hors du YAML (commandes `th`, `scripts/ci/commit-and-push.sh`), structure vérifiée par `tests/test_workflows.py` ; actions tierces épinglées par SHA.
 - Jamais d'appel réseau dans les tests : utiliser `FakePriceSource` et les fixtures de `tests/fixtures/`.
-- Toute stochasticité passe par un `numpy.random.Generator` seedé reçu en paramètre ; le moteur (`backtest/`) n'en a aucune (R16).
+- Toute stochasticité passe par un `numpy.random.Generator` seedé reçu en paramètre ; le moteur (`backtest/`) n'en a aucune (R16). Exception : `random_trader` dérive son Generator de `(seed, date)` à chaque séance (F05 R7, reproductibilité incrémentale) ; `strategies/random_trader.py` est le seul module de `src/` à importer `numpy.random` (`test_numpy_random_confined_to_random_trader`).
 - Toute stratégie DOIT passer le harnais anti-look-ahead `tests/support/look_ahead.py::assert_no_look_ahead` (P1 ; F05 et F06 l'appliquent à chaque stratégie du registre).
+- Nouvelle stratégie : l'ajouter à `strategies.REGISTRY` (type → fabrique, params validés par un modèle pydantic strict) ; une entrée d'exemple dans `tests/strategies/test_baselines_look_ahead.py` est exigée.
 - Écritures de fichiers de données : toujours atomiques via `storage` (`atomic_write_json` ; prix : `write_prices_if_changed`, sérialisation canonique `dumps_prices`).
 - Dates : `datetime.date` pour les séances, UTC ISO-8601 pour les timestamps.
 - Dashboard : TypeScript strict, types générés depuis `schemas/`, pas de framework lourd.

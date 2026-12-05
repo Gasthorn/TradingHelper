@@ -83,6 +83,40 @@ def test_sma_window_one_is_identity() -> None:
     np.testing.assert_array_equal(sma(x, 1), x)
 
 
+#: Séries de longueur 1 à 400 et d'échelles variées (centimes à 1e6) pour le chemin rapide.
+full_window_series = arrays(
+    np.float64,
+    st.integers(min_value=1, max_value=400),
+    elements=st.floats(min_value=0.0001, max_value=1e6, allow_nan=False, allow_infinity=False),
+)
+
+
+@given(x=full_window_series)
+def test_sma_full_window_bit_identical_to_sliding_path(x: np.ndarray[Any, Any]) -> None:
+    """F05 décision 7 : quand `len(x) == n`, le chemin rapide donne bit à bit la valeur du chemin
+    par fenêtres (`sliding_window_view(x, n).mean(axis=1)`), avec le même warm-up NaN."""
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    n = x.size
+    result = sma(x, n)
+
+    assert np.isnan(result[:-1]).all()
+    assert result[-1] == sliding_window_view(x, n).mean(axis=1)[0]
+    assert sma(np.concatenate(([1.0], x)), n)[-1] == result[-1]  # chemin par fenêtres
+
+
+def test_sma_full_window_skips_sliding_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Le chemin rapide n'appelle pas `_windows` (coût fixe dominant de `sma_cross`, R11)."""
+    import tradinghelper.features.indicators as indicators
+
+    def forbidden(series: np.ndarray[Any, Any], n: int) -> np.ndarray[Any, Any]:
+        raise AssertionError("chemin par fenêtres emprunté")
+
+    monkeypatch.setattr(indicators, "_windows", forbidden)
+
+    assert indicators.sma(np.array([1.0, 2.0, 4.5]), 3)[-1] == 2.5
+
+
 @pytest.mark.parametrize("length", [0, 1, 19])
 def test_short_series_all_nan(length: int) -> None:
     x = np.linspace(10.0, 20.0, length)

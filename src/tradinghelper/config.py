@@ -137,10 +137,11 @@ class UniverseConfig(_Strict):
 
 
 class BacktestConfig(_Strict):
-    """Paramètres de simulation ; sémantique : F04 R9 (frais, slippage) et R17 (clés ajoutées).
+    """Paramètres de simulation ; sémantique : F04 R9 (frais, slippage) et R17 (clés ajoutées),
+    F05 R4 (`train_years`).
 
-    `min_rebalance` et `risk_free_rate` ont une valeur par défaut : un `backtest.yaml` limité aux
-    clés de F00 reste valide.
+    `min_rebalance`, `risk_free_rate` et `train_years` ont une valeur par défaut : un
+    `backtest.yaml` limité aux clés de F00 reste valide.
     """
 
     initial_capital: PositiveFloat
@@ -151,6 +152,9 @@ class BacktestConfig(_Strict):
     min_rebalance: Annotated[float, Field(ge=0, lt=1, allow_inf_nan=False)] = 0.02
     # Taux sans risque annuel simple (Sharpe, Sortino, alpha) ; peut être négatif.
     risk_free_rate: Annotated[float, Field(allow_inf_nan=False)] = 0.0
+    # Années d'entraînement avant la première séance out-of-sample (F05 R4) : période de référence
+    # des baselines et walk-forward de F06. Entier strict (ni booléen, ni décimal).
+    train_years: Annotated[int, Field(ge=1, strict=True)] = 5
 
 
 class StrategyEntry(_Strict):

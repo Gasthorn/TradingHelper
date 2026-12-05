@@ -174,7 +174,7 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
 
 ### Performance et qualité
 - **R21** Un `run` sur 20 tickers + benchmark × 2 520 séances avec une stratégie qui rééquilibre chaque séance DOIT
-  durer moins de 2 s sur `ubuntu-latest` (P6 : 100 random traders hebdomadaires, F05 R3).
+  durer moins de 2 s sur `ubuntu-latest` (P6 : 100 random traders hebdomadaires, F05 R13–R14).
 - **R22** La couverture de `src/tradinghelper/backtest/` et `src/tradinghelper/strategies/` DOIT être ≥ 90 %, vérifiée
   en CI (P9, F00).
 
