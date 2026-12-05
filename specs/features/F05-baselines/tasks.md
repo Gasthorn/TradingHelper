@@ -36,7 +36,7 @@
     `src/tradinghelper/backtest/metrics.py` (import et ré-export), `tests/test_repo_hygiene.py`.
   - Fini quand : tests verts ; `uv run th schemas` ne change pas `schemas/portfolio.schema.json` ; qualité verte.
 
-- [ ] **T4** Contrat `BaselinesFile` (§8) et schémas générés — R14
+- [x] **T4** Contrat `BaselinesFile` (§8) et schémas générés — R14
   - Tests : `tests/test_schemas.py` :
     - `::test_baselines_file_valid_instance` (instance construite, aller-retour `model_dump(mode="json")`) ;
     - `::test_baselines_rules[...]`, paramétré sur :

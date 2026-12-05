@@ -731,6 +731,109 @@ class HealthFile(_Contract):
         return self
 
 
+# --- Backtests de référence — `data/backtests/baselines.json` (contrat §8, F05) -----------------
+
+MetricName = Literal[
+    "total_return", "cagr", "volatility", "sharpe", "sortino", "max_drawdown",
+    "max_drawdown_duration", "calmar", "hit_rate", "turnover", "exposure", "beta", "alpha",
+    "excess_vs_buy_hold",
+]  # fmt: skip
+
+DataHash = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
+
+
+class PercentileSummary(_Contract):
+    """P5, P25, P50, P75, P95 d'une métrique sur les seeds (valeurs non nulles) ; tous `None`
+    s'il n'y a aucune valeur (F05 R14)."""
+
+    p5: OptionalFinite
+    p25: OptionalFinite
+    p50: OptionalFinite
+    p75: OptionalFinite
+    p95: OptionalFinite
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        values = [self.p5, self.p25, self.p50, self.p75, self.p95]
+        if all(v is None for v in values):
+            return self
+        if any(v is None for v in values):
+            raise ValueError("percentiles : tous renseignés ou tous null")
+        known = [v for v in values if v is not None]
+        if any(later < earlier for earlier, later in pairwise(known)):
+            raise ValueError("percentiles non croissants")
+        return self
+
+
+class SimulationConfig(_Contract):
+    """Configuration de simulation utilisée (copie de `BacktestConfig`, F04 R17, F05 R4)."""
+
+    initial_capital: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    commission_fixed: NonNegativeFinite
+    commission_pct: NonNegativeFinite
+    slippage_bps: NonNegativeFinite
+    min_rebalance: Annotated[float, Field(ge=0, lt=1, allow_inf_nan=False)]
+    risk_free_rate: Annotated[float, Field(allow_inf_nan=False)]
+    train_years: Annotated[int, Field(ge=1)]
+
+
+class BaselineRun(_Contract):
+    """Métriques d'une baseline sur la période de référence."""
+
+    strategy_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.\-]+$")]
+    type: str
+    seed: Annotated[int, Field(ge=0)] | None
+    metrics: Metrics
+
+
+class RandomDistribution(_Contract):
+    """Distribution des métriques des random traders, une valeur par seed (F05 R13, R14)."""
+
+    p_trade: Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
+    seeds: Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=1)]
+    metrics: dict[MetricName, list[OptionalFinite]]
+    percentiles: dict[MetricName, PercentileSummary]
+
+    @model_validator(mode="after")
+    def _complete(self) -> Self:
+        if len(set(self.seeds)) != len(self.seeds):
+            raise ValueError("`seeds` : valeurs uniques attendues")
+        expected = set(Metrics.model_fields)
+        for name, mapping in (("metrics", self.metrics), ("percentiles", self.percentiles)):
+            missing = sorted(expected - set(mapping))
+            if missing:
+                raise ValueError(f"`random.{name}` : métriques manquantes {missing}")
+        for metric, values in self.metrics.items():
+            if len(values) != len(self.seeds):
+                raise ValueError(f"`random.metrics.{metric}` : une valeur par seed attendue")
+        return self
+
+
+class BaselinesFile(_Contract):
+    """Backtests de référence — `data/backtests/baselines.json` (contrat §8, ADR 0003)."""
+
+    schema_version: Literal[1]
+    generated_at: UtcDatetime
+    git_sha: GitSha | None
+    data_hash: DataHash
+    period: tuple[date, date]
+    config: SimulationConfig
+    baselines: list[BaselineRun]
+    random: RandomDistribution
+
+    @model_validator(mode="after")
+    def _invariants(self) -> Self:
+        start, end = self.period
+        if start > end:
+            raise ValueError("`period` : début postérieur à la fin")
+        ids = [run.strategy_id for run in self.baselines]
+        if ids != sorted(set(ids)):
+            raise ValueError("`baselines` : `strategy_id` uniques, triés")
+        if "buy_hold" not in ids:
+            raise ValueError("`baselines` : `buy_hold` obligatoire (référence de P3)")
+        return self
+
+
 # --- Génération des JSON Schemas (`th schemas`) -------------------------------------------------
 
 JSON_SCHEMA_DIALECT: Final = "https://json-schema.org/draft/2020-12/schema"
@@ -745,6 +848,7 @@ SCHEMA_MODELS: Final[dict[str, type[BaseModel]]] = {
     "export_ticker": TickerFile,
     "export_overview": OverviewFile,
     "export_health": HealthFile,
+    "baselines": BaselinesFile,
 }
 
 
