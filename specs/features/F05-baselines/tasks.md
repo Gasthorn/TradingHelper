@@ -60,7 +60,7 @@
 
 ## Classement
 
-- [ ] **T5** `random_percentile` et `HIGHER_IS_BETTER` — R17
+- [x] **T5** `random_percentile` et `HIGHER_IS_BETTER` — R17
   - Tests : `tests/backtest/test_ranking.py` :
     - `::test_above_all_is_1`, `::test_below_all_is_0`, `::test_ties_half_weight` ;
     - `::test_lower_is_better_inverted` ;

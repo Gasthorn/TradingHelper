@@ -266,6 +266,11 @@ PURE_F04_MODULES: dict[str, frozenset[str]] = {
         {"__future__", "typing", "collections", "datetime", "math", "numpy", "pydantic",
          "tradinghelper.backtest.state", "tradinghelper.schemas"}
     ),
+    # F05 (plan) : classement dans la distribution des random traders.
+    "backtest/ranking.py": frozenset(
+        {"__future__", "typing", "collections", "math", "types", "numpy",
+         "tradinghelper.schemas"}
+    ),
 }  # fmt: skip
 
 
