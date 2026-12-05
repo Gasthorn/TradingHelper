@@ -186,7 +186,7 @@
 
 ## Backtest de référence
 
-- [ ] **T17** Première séance de test partagée avec le walk-forward — R13
+- [x] **T17** Première séance de test partagée avec le walk-forward — R13
   - Tests : `tests/backtest/test_walk_forward.py::test_first_test_session_is_first_segment_start`,
     `::test_first_test_session_without_session_raises`, `::test_first_data_date_includes_benchmark` ; tests
     walk-forward existants inchangés.

@@ -59,6 +59,11 @@ def add_years(day: date, years: int) -> date:
     return add_months(day, 12 * years)
 
 
+def _test_begin(first_data_date: date, train_years: int) -> date:
+    """Date à partir de laquelle un test est possible : `train_years` ans après les données."""
+    return add_years(first_data_date, train_years)
+
+
 def split_segments(
     first_data_date: date,
     start: date,
@@ -80,7 +85,7 @@ def split_segments(
         )
     if train_years <= 0 or test_months <= 0:
         raise WalkForwardError("train_years et test_months doivent être strictement positifs")
-    begin = max(start, add_years(first_data_date, train_years))
+    begin = max(start, _test_begin(first_data_date, train_years))
     sessions = calendar.sessions(begin, end)
     if not sessions:
         raise WalkForwardError(
@@ -117,12 +122,35 @@ class WalkForwardResult:
     segments: tuple[Segment, ...]
 
 
-def _first_data_date(market_data: MarketData) -> date:
+def first_data_date(market_data: MarketData) -> date:
+    """Première date présente dans les données, tous symboles confondus (benchmark compris)."""
     firsts = [market_data.dates(s)[0] for s in market_data.symbols if market_data.dates(s).size]
     if not firsts:
         raise WalkForwardError("données de marché vides")
     first: date = min(firsts).astype(object)
     return first
+
+
+def first_test_session(market_data: MarketData, train_years: int, calendar: NyseCalendar) -> date:
+    """Première séance de test du walk-forward lancé depuis le début des données : première
+    séance `>= first_data_date + train_years ans` et `<= last_date` (F04 R20, F05 R13).
+
+    Lève `WalkForwardError` si `train_years <= 0`, si les données sont vides ou s'il n'existe
+    aucune séance dans cet intervalle.
+    """
+    if train_years <= 0:
+        raise WalkForwardError("train_years doit être strictement positif")
+    first = first_data_date(market_data)
+    last = market_data.last_date
+    assert last is not None  # données non vides (sinon first_data_date a levé)
+    begin = _test_begin(first, train_years)
+    found = calendar.sessions(begin, last) if begin <= last else []
+    if not found:
+        raise WalkForwardError(
+            f"aucune séance de test entre {begin.isoformat()} et {last.isoformat()} "
+            f"({train_years} ans d'entraînement après le {first.isoformat()})"
+        )
+    return found[0]
 
 
 def run(
@@ -144,7 +172,7 @@ def run(
         raise WalkForwardError("données de marché vides")
     segments = tuple(
         split_segments(
-            _first_data_date(market_data),
+            first_data_date(market_data),
             start,
             min(end, last),
             calendar,

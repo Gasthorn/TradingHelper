@@ -8,7 +8,7 @@ from itertools import pairwise
 
 import pytest
 
-from market_fixtures import sessions, synthetic_market
+from market_fixtures import BENCHMARK, flat_bars, make_market, sessions, synthetic_market
 from tradinghelper.backtest import engine
 from tradinghelper.backtest.walk_forward import (
     Segment,
@@ -16,6 +16,8 @@ from tradinghelper.backtest.walk_forward import (
     WalkForwardResult,
     add_months,
     add_years,
+    first_data_date,
+    first_test_session,
     run,
     split_segments,
 )
@@ -312,3 +314,70 @@ def test_eight_years_train5_test3_acceptance() -> None:
             segment.test_end, WF_CONFIG, state,
         )  # fmt: skip
     assert result.state == state
+
+
+# --- F05 T17 : période de référence partagée (R13) --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("train_years", "first_day"), [(1, date(2015, 1, 2)), (5, date(2015, 3, 6))]
+)
+def test_first_test_session_is_first_segment_start(train_years: int, first_day: date) -> None:
+    days = sessions(first_day, 7 * 252)
+    market = synthetic_market(list(WF_SYMBOLS), days, seed=3)
+
+    first = first_test_session(market, train_years, CALENDAR)
+    result = run(
+        FittedMomentum, market, days[0], days[-1], WF_CONFIG,
+        train_years=train_years, test_months=3, step_months=3,
+    )  # fmt: skip
+
+    assert first == result.segments[0].test_start
+    assert first == CALENDAR.sessions(add_years(days[0], train_years), days[-1])[0]
+    assert first in days
+
+
+def test_first_test_session_on_non_session_anniversary() -> None:
+    """Anniversaire un dimanche (07/03/2021) : première séance qui suit (lundi 08/03/2021)."""
+    days = sessions(date(2016, 3, 7), 6 * 252)  # lundi 07/03/2016
+    market = synthetic_market(["AAA"], days, seed=1)
+
+    assert add_years(days[0], 5).weekday() == 6  # dimanche 07/03/2021
+    assert first_test_session(market, 5, CALENDAR) == date(2021, 3, 8)
+
+
+@pytest.mark.parametrize("train_years", [7, 30])
+def test_first_test_session_without_session_raises(train_years: int) -> None:
+    days = sessions(date(2015, 1, 2), 6 * 252)
+    market = synthetic_market(["AAA"], days, seed=1)
+
+    with pytest.raises(WalkForwardError, match="aucune séance"):
+        first_test_session(market, train_years, CALENDAR)
+
+
+@pytest.mark.parametrize("train_years", [0, -1])
+def test_first_test_session_rejects_non_positive_train_years(train_years: int) -> None:
+    days = sessions(date(2015, 1, 2), 30)
+    market = synthetic_market(["AAA"], days, seed=1)
+
+    with pytest.raises(WalkForwardError, match="train_years"):
+        first_test_session(market, train_years, CALENDAR)
+
+
+def test_first_data_date_includes_benchmark() -> None:
+    days = sessions(date(2015, 1, 2), 20)
+    market = make_market(
+        {"AAA": flat_bars(days[5:]), "BBB": flat_bars(days[3:]), BENCHMARK: flat_bars(days)},
+        universe=["AAA", "BBB"],
+    )
+
+    assert first_data_date(market) == days[0]
+
+
+def test_first_data_date_empty_market_raises() -> None:
+    market = make_market({BENCHMARK: []}, universe=[])
+
+    with pytest.raises(WalkForwardError, match="vides"):
+        first_data_date(market)
+    with pytest.raises(WalkForwardError, match="vides"):
+        first_test_session(market, 1, CALENDAR)
