@@ -98,7 +98,7 @@
 
 ## Matrice de features
 
-- [ ] **T8** `symbol_features` : rendements, ratios SMA/EMA, RSI — R2, R3
+- [x] **T8** `symbol_features` : rendements, ratios SMA/EMA, RSI — R2, R3
   - Tests : `tests/features/test_builder.py` :
     - `::test_returns_and_logreturns` (valeurs construites à la main sur 25 clôtures) ;
     - `::test_close_sma_ratio_reuses_sma` et `::test_close_ema_ratio` (égalité avec le calcul direct) ;
