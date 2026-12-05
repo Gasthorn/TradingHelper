@@ -314,6 +314,16 @@ def test_features_modules_do_no_io(module: str) -> None:
     assert opens == []
 
 
+def test_reference_module_does_no_io() -> None:
+    """F05 (plan) : `backtest/reference.py` simule et assemble le fichier ; la CLI écrit."""
+    roots, opens = _module_imports_and_opens(
+        REPO_ROOT / "src" / "tradinghelper" / "backtest" / "reference.py"
+    )
+
+    assert not roots & IO_MODULES, roots & IO_MODULES
+    assert opens == []
+
+
 #: F04 T27 (R16, R22) : modules purs du moteur et harnais anti-look-ahead documentés.
 F04_PURE_MODULES_DOC = ("data/market.py", "backtest/costs.py", "backtest/metrics.py")
 LOOK_AHEAD_HARNESS = "tests/support/look_ahead.py"

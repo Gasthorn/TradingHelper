@@ -201,7 +201,7 @@
   - Fichiers : `src/tradinghelper/data/storage.py` (`baselines_path`, `prices_data_hash`).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T19** `run_reference` — R13, R14
+- [x] **T19** `run_reference` — R13, R14
   - Tests : `tests/backtest/test_reference.py` :
     - `::test_runs_buy_hold_active_baselines_and_seeds` ;
     - `::test_buy_hold_always_present_and_deduplicated` (absent de la config, ou présent) ;
