@@ -37,7 +37,7 @@
   - Fichiers : `src/tradinghelper/features/indicators.py`.
   - Fini quand : tests verts, tests F08 inchangés et verts, `test_indicators_module_is_pure` vert ; qualité verte.
 
-- [ ] **T3** `macd` — R1, R3
+- [x] **T3** `macd` — R1, R3
   - Tests : `test_indicators.py` :
     - `::test_macd_reference_values` (ligne, signal, histogramme, 1e-9) ;
     - `::test_macd_warmup` (ligne à partir de 25, signal et histogramme à partir de 33) ;

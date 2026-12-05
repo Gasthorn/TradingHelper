@@ -119,3 +119,20 @@ def ema(x: npt.ArrayLike, n: int) -> FloatArray:
         current = alpha * float(series[t]) + (1.0 - alpha) * current
         out[t] = current
     return out
+
+
+def macd(
+    x: npt.ArrayLike, fast: int = 12, slow: int = 26, signal: int = 9
+) -> tuple[FloatArray, FloatArray, FloatArray]:
+    """MACD `(ligne, signal, histogramme)` (F03 R1).
+
+    Ligne = `ema(x, fast) - ema(x, slow)`, définie à partir de `slow - 1` ; signal = `ema` de la
+    ligne sur ses valeurs définies, à partir de `slow + signal - 2` ; histogramme = ligne - signal.
+    `ValueError` si `fast >= slow`.
+    """
+    if fast >= slow:
+        raise ValueError(f"MACD : fast ({fast}) doit être < slow ({slow})")
+    series = _as_series(x)
+    line: FloatArray = ema(series, fast) - ema(series, slow)
+    signal_line = ema(line, signal)
+    return line, signal_line, line - signal_line

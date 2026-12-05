@@ -14,7 +14,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 
-from tradinghelper.features.indicators import bollinger, ema, rsi_wilder, sma
+from tradinghelper.features.indicators import bollinger, ema, macd, rsi_wilder, sma
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "export" / "indicators_reference.json"
 TOL = 1e-4
@@ -196,8 +196,11 @@ WARMUP = {"sma20": 19, "sma50": 49, "sma200": 199, "bb_upper": 19, "bb_lower": 1
 F03_INDICATORS: dict[str, Indicator] = {
     "ema10": lambda x: ema(x, 10),
     "ema200": lambda x: ema(x, 200),
+    "macd_line": lambda x: macd(x)[0],
+    "macd_signal": lambda x: macd(x)[1],
+    "macd_hist": lambda x: macd(x)[2],
 }
-F03_WARMUP = {"ema10": 9, "ema200": 199}
+F03_WARMUP = {"ema10": 9, "ema200": 199, "macd_line": 25, "macd_signal": 33, "macd_hist": 33}
 
 #: Tous les indicateurs testés : F08 (noms d'export inchangés) puis F03.
 INDICATORS: dict[str, Indicator] = {**EXPORTED, **F03_INDICATORS}
@@ -329,3 +332,53 @@ def test_ema_input_not_modified() -> None:
     ema(x, 10)
 
     np.testing.assert_array_equal(x, before)
+
+
+def test_macd_reference_values(f03_reference: dict[str, Any]) -> None:
+    line, signal, hist = macd(np.asarray(f03_reference["close"]), fast=12, slow=26, signal=9)
+
+    _assert_close_to(line, f03_reference["macd_line"])
+    _assert_close_to(signal, f03_reference["macd_signal"])
+    _assert_close_to(hist, f03_reference["macd_hist"])
+
+
+def test_macd_warmup() -> None:
+    """Ligne définie à partir de `slow - 1` (25), signal et histogramme à partir de
+    `slow + signal - 2` (33)."""
+    line, signal, hist = macd(np.linspace(50.0, 80.0, 60))
+
+    assert np.isnan(line[:25]).all()
+    assert not np.isnan(line[25:]).any()
+    for series in (signal, hist):
+        assert np.isnan(series[:33]).all()
+        assert not np.isnan(series[33:]).any()
+
+
+def test_macd_line_is_fast_minus_slow_ema() -> None:
+    x = np.linspace(10.0, 30.0, 50) + np.sin(np.arange(50.0))
+
+    line, _signal, _hist = macd(x, fast=3, slow=7, signal=4)
+
+    np.testing.assert_allclose(line, ema(x, 3) - ema(x, 7))
+
+
+def test_macd_hist_is_line_minus_signal() -> None:
+    x = np.linspace(10.0, 30.0, 80) + np.cos(np.arange(80.0))
+
+    line, signal, hist = macd(x)
+
+    np.testing.assert_array_equal(hist, line - signal)
+    np.testing.assert_allclose(signal, ema(line, 9))
+
+
+@pytest.mark.parametrize(("fast", "slow"), [(26, 26), (30, 26)])
+def test_macd_fast_ge_slow_raises(fast: int, slow: int) -> None:
+    with pytest.raises(ValueError, match="fast"):
+        macd(np.arange(1.0, 100.0), fast=fast, slow=slow)
+
+
+def test_macd_short_series_all_nan() -> None:
+    line, signal, hist = macd(np.arange(1.0, 26.0))
+
+    for series in (line, signal, hist):
+        assert np.isnan(series).all()
