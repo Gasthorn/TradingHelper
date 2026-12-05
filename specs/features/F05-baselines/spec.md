@@ -1,6 +1,6 @@
 # F05 — Stratégies baselines
 
-- **Statut** : 🚧 In progress
+- **Statut** : 🔍 Verifying
 - **Milestone** : M2
 - **Dépend de** : F04 (moteur, métriques, harnais anti-look-ahead) ; `features/indicators.py` (F08, étendu par F03)
 - **Contrats** : `03-data-contracts.md` §8 (création : backtests de référence) ; `config/strategies.yaml` (premières
@@ -115,38 +115,38 @@ trader seedé, et la distribution des métriques de N random traders sur une pé
   `HIGHER_IS_BETTER` (Définitions) ; la métrique de classement par défaut est `sharpe` (F06 R4, F08 R16).
 
 ## Critères d'acceptation
-- [ ] `REGISTRY` contient les 4 types ; `build` renvoie l'`id` configuré ; type inconnu, paramètre inattendu, `seed`
+- [x] `REGISTRY` contient les 4 types ; `build` renvoie l'`id` configuré ; type inconnu, paramètre inattendu, `seed`
   absent ou négatif, `p_trade` hors `]0, 1]`, `id ≠ random_s{seed}` → `StrategyConfigError` nommant `id` et champ ;
   `th backtest random` sur une telle config → code 2. (R1, R2)
-- [ ] `config/strategies.yaml` livré contient les 4 baselines actives ; `load_config` puis `build` de chaque entrée
+- [x] `config/strategies.yaml` livré contient les 4 baselines actives ; `load_config` puis `build` de chaque entrée
   réussit. (R3)
-- [ ] `BacktestConfig` accepte `train_years` avec défaut 5 et refuse 0. (R4)
-- [ ] Chaque type du registre passe `assert_no_look_ahead` (seeds 0 et 42 pour `random_trader`). (R12)
-- [ ] `buy_hold` sur une fixture où un ticker n'a pas de barre à la première séance : poids `1/(N−1)` sur les autres,
+- [x] `BacktestConfig` accepte `train_years` avec défaut 5 et refuse 0. (R4)
+- [x] Chaque type du registre passe `assert_no_look_ahead` (seeds 0 et 42 pour `random_trader`). (R12)
+- [x] `buy_hold` sur une fixture où un ticker n'a pas de barre à la première séance : poids `1/(N−1)` sur les autres,
   puis `None` à toutes les séances suivantes, même après dérive ; le ticker manquant n'est jamais acheté ; dividende
   conservé en cash. (R5)
-- [ ] `buy_hold_spy` : seul le benchmark est détenu ; aucune autre baseline ne le détient sur la fixture. (R6)
-- [ ] `random_trader` : `decide` à une date `d` donne le même résultat appelé seul, après d'autres dates, dans un ordre
+- [x] `buy_hold_spy` : seul le benchmark est détenu ; aucune autre baseline ne le détient sur la fixture. (R6)
+- [x] `random_trader` : `decide` à une date `d` donne le même résultat appelé seul, après d'autres dates, dans un ordre
   quelconque, ou par une instance neuve ; supprimer la barre d'un candidat à `d` ne change pas les tirages des candidats
   suivants ; `H' == H` → `None`. (R7, R8, R9)
-- [ ] `random_s42` sur la même période donne deux fois exactement la même courbe ; `run(…, end=T)` puis reprise jusqu'à
+- [x] `random_s42` sur la même période donne deux fois exactement la même courbe ; `run(…, end=T)` puis reprise jusqu'à
   `T+k` == `run` en une fois, pour chaque baseline et plusieurs points de coupure (P2). (R7, R9)
-- [ ] `sma_cross` : aucun poids `> 0` pour un ticker avant sa 200ᵉ barre ; sa première position apparaît au plus tôt à
+- [x] `sma_cross` : aucun poids `> 0` pour un ticker avant sa 200ᵉ barre ; sa première position apparaît au plus tôt à
   l'ouverture de la 201ᵉ ; sur une fixture construite, croisements haussier et baissier aux dates attendues ; égalité
   `SMA50 == SMA200` → pas éligible ; ensemble inchangé → `None` ; calcul sur `close` (fixture avec dividende :
   `adj_close ≠ close` ne change pas la décision). (R10)
 - [ ] Test de performance en CI (21 symboles × 2 520 séances) : chaque baseline `< 2 s`. (R11)
-- [ ] Test de cohérence : fixture synthétique seedée de 5 tickers × 10 ans (marche géométrique, même dérive),
+- [x] Test de cohérence : fixture synthétique seedée de 5 tickers × 10 ans (marche géométrique, même dérive),
   frais, slippage et `min_rebalance` nuls, seeds `0..99` : `|médiane(CAGR random) − CAGR(buy_hold)| < 3 pts`. (R13)
-- [ ] `th backtest random --n 5` sur fixtures : code 0, `data/backtests/baselines.json` valide son modèle pydantic et
+- [x] `th backtest random --n 5` sur fixtures : code 0, `data/backtests/baselines.json` valide son modèle pydantic et
   son JSON Schema (`schemas/` régénéré) ; contient période, config, `git_sha`, `data_hash`, seeds `0..4`, 5 valeurs par
   métrique et des percentiles égaux à `numpy.percentile` ; `buy_hold`, les baselines actives et `random_s42` présents ;
   `--start/--end` respectés ; période par défaut conforme aux Définitions. (R13, R14)
-- [ ] Fichier de prix corrompu → code 1, fichier existant inchangé ; run qui lève en cours → code 1, pas de fichier
+- [x] Fichier de prix corrompu → code 1, fichier existant inchangé ; run qui lève en cours → code 1, pas de fichier
   partiel ; `--n 0`, `start > end` → code 2 ; aucun fichier écrit dans `data/portfolios/`, `data/signals/`,
   `data/runs/`. (R15)
-- [ ] Deux exécutions, horloge et `git_sha` figés → fichiers identiques (SHA-256). (R16)
-- [ ] `random_percentile` sur des cas construits : valeur au-dessus de tout → 1, en dessous → 0, égalités → demi-poids,
+- [x] Deux exécutions, horloge et `git_sha` figés → fichiers identiques (SHA-256). (R16)
+- [x] `random_percentile` sur des cas construits : valeur au-dessus de tout → 1, en dessous → 0, égalités → demi-poids,
   `higher_is_better=False` inversé, `None` dans la distribution ignorés, `value=None` ou distribution vide → `None`.
   (R17)
 - [ ] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI (P9).

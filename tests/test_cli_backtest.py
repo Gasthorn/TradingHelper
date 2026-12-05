@@ -110,7 +110,7 @@ def test_help_lists_random(th: _Cli) -> None:
 
 
 def test_random_writes_baselines_file(th: _Cli) -> None:
-    result = th("--n", "3")
+    result = th("--n", "5")
 
     assert result.exit_code == 0, result.output
     raw = _json(th.output_file)
@@ -125,14 +125,23 @@ def test_random_writes_baselines_file(th: _Cli) -> None:
     assert [b.strategy_id for b in file.baselines] == [
         "buy_hold", "buy_hold_spy", "random_s42", "sma_cross",
     ]  # fmt: skip
-    assert file.random.seeds == [0, 1, 2]
+    assert file.random.seeds == [0, 1, 2, 3, 4]
     assert file.random.p_trade == 0.1
-    assert all(len(v) == 3 for v in file.random.metrics.values())
+    assert all(len(v) == 5 for v in file.random.metrics.values())
     assert set(file.random.metrics) == set(Metrics.model_fields)
+    for name, values in file.random.metrics.items():  # percentiles = numpy.percentile (R14)
+        known = [v for v in values if v is not None]
+        summary = file.random.percentiles[name]
+        expected = (
+            [float(x) for x in np.percentile(known, [5, 25, 50, 75, 95], method="linear")]
+            if known
+            else [None] * 5
+        )
+        assert [summary.p5, summary.p25, summary.p50, summary.p75, summary.p95] == expected
     out = result.stdout
     assert "baselines.json" in out
     assert "buy_hold" in out
-    assert "3 seeds" in out
+    assert "5 seeds" in out
     assert market_start.isoformat() in out
 
 
