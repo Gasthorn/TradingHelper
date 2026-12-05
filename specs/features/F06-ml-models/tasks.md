@@ -12,7 +12,7 @@
 
 ## Décision, dépendance et contrat
 
-- [ ] **T1** ADR 0004 : cache de features et contexte de construction — R2, R12, R18
+- [x] **T1** ADR 0004 : cache de features et contexte de construction — R2, R12, R18
   - Tests : aucun (document).
   - Fichiers : `specs/adr/0004-cache-de-features-et-contexte-de-construction.md` (template `specs/_templates/adr.md`).
   - Fini quand : l'ADR est au statut « Acceptée » et contient :
