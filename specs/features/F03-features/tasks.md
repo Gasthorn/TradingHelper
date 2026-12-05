@@ -25,7 +25,7 @@
   - Fini quand : `uv run python tests/features/make_reference.py --check` sort en 0 ; une modification manuelle de la
     fixture le fait sortir en 1 (vérifié par un test) ; qualité verte.
 
-- [ ] **T2** `ema` — R1, R3
+- [x] **T2** `ema` — R1, R3
   - Tests : `tests/features/test_indicators.py` :
     - `::test_ema_reference_values` (1e-9, fixture T1) ;
     - `::test_ema_warmup` (`NaN` pour `t < n-1`, valeur `n-1` = moyenne simple) ;

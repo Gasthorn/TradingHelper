@@ -1,4 +1,4 @@
-"""Indicateurs techniques purs et vectorisés (F08 R7, R8 ; repris et étendus par F03 R1).
+"""Indicateurs techniques purs (F08 R7, R8 ; repris et étendus par F03 R1, R3).
 
 Conventions communes :
 - entrée : série 1-D de prix (`float64`), du plus ancien au plus récent, jamais modifiée ;
@@ -89,4 +89,33 @@ def rsi_wilder(x: npt.ArrayLike, n: int = 14) -> FloatArray:
         avg_gain = (avg_gain * (n - 1) + float(gains[t - 1])) / n
         avg_loss = (avg_loss * (n - 1) + float(losses[t - 1])) / n
         out[t] = _rsi_value(avg_gain, avg_loss)
+    return out
+
+
+def ema(x: npt.ArrayLike, n: int) -> FloatArray:
+    """Moyenne mobile exponentielle sur `n` valeurs, `alpha = 2 / (n + 1)` (F03, Définitions).
+
+    Les `NaN` de tête sont sautés (ligne MACD avant la signal, F03 R1) : soit `s` le premier
+    index fini ; la première valeur, à `s + n - 1`, est la moyenne simple de `x[s : s + n]` ;
+    ensuite `ema_t = alpha·x_t + (1 - alpha)·ema_{t-1}`. `NaN` avant, et partout si la série définie
+    compte moins de `n` valeurs. Un `NaN` après `s` lève `ValueError`. La récurrence ne lit que
+    le passé (P1).
+    """
+    _check_window(n)
+    series = _as_series(x)
+    out: FloatArray = np.full(series.shape, np.nan)
+    finite = ~np.isnan(series)
+    if not finite.any():
+        return out
+    start = int(np.argmax(finite))
+    if not finite[start:].all():
+        raise ValueError("NaN après le début de la série : EMA indéfinie")
+    if series.size - start < n:
+        return out
+    alpha = 2.0 / (n + 1)
+    current = float(series[start : start + n].mean())
+    out[start + n - 1] = current
+    for t in range(start + n, series.size):
+        current = alpha * float(series[t]) + (1.0 - alpha) * current
+        out[t] = current
     return out

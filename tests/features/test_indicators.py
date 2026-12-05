@@ -1,4 +1,4 @@
-"""Tests des indicateurs techniques purs (F08 — R7, R8)."""
+"""Tests des indicateurs techniques purs (F08 — R7, R8 ; F03 — R1, R3)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 
-from tradinghelper.features.indicators import bollinger, rsi_wilder, sma
+from tradinghelper.features.indicators import bollinger, ema, rsi_wilder, sma
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "export" / "indicators_reference.json"
 TOL = 1e-4
@@ -192,6 +192,17 @@ EXPORTED: dict[str, Indicator] = {
 #: Nombre de `NaN` de warm-up attendus (critère d'acceptation R8).
 WARMUP = {"sma20": 19, "sma50": 49, "sma200": 199, "bb_upper": 19, "bb_lower": 19, "rsi14": 14}
 
+#: Indicateurs ajoutés par F03 (R1), soumis aux mêmes propriétés (R3).
+F03_INDICATORS: dict[str, Indicator] = {
+    "ema10": lambda x: ema(x, 10),
+    "ema200": lambda x: ema(x, 200),
+}
+F03_WARMUP = {"ema10": 9, "ema200": 199}
+
+#: Tous les indicateurs testés : F08 (noms d'export inchangés) puis F03.
+INDICATORS: dict[str, Indicator] = {**EXPORTED, **F03_INDICATORS}
+ALL_WARMUP = {**WARMUP, **F03_WARMUP}
+
 #: Longueur tirée explicitement : `st.lists` ne dépasse guère une dizaine d'éléments, ce qui
 #: laisserait tous les indicateurs en warm-up et rendrait la propriété vide (vérifié par mutation).
 prices = arrays(
@@ -208,7 +219,7 @@ def _lookahead_free_at(indicator: Indicator, x: np.ndarray[Any, Any], t: int) ->
     return bool(np.array_equal(truncated, full, equal_nan=True))
 
 
-@pytest.mark.parametrize("name", sorted(EXPORTED))
+@pytest.mark.parametrize("name", sorted(INDICATORS))
 @given(x=prices, data=st.data())
 def test_no_lookahead(name: str, x: np.ndarray[Any, Any], data: st.DataObject) -> None:
     """P1 / R8 : un indicateur à la date `t` ne dépend que des barres `<= t`.
@@ -217,7 +228,7 @@ def test_no_lookahead(name: str, x: np.ndarray[Any, Any], data: st.DataObject) -
     """
     t = data.draw(st.integers(min_value=0, max_value=x.size - 2), label="t")
 
-    assert _lookahead_free_at(EXPORTED[name], x, t)
+    assert _lookahead_free_at(INDICATORS[name], x, t)
 
 
 def test_lookahead_detector_catches_centered_window() -> None:
@@ -234,9 +245,87 @@ def test_lookahead_detector_catches_centered_window() -> None:
     assert not _lookahead_free_at(centered, x, 2)
 
 
-@pytest.mark.parametrize("name", sorted(EXPORTED))
+@pytest.mark.parametrize("name", sorted(INDICATORS))
 def test_warmup_lengths(name: str) -> None:
-    result = EXPORTED[name](np.linspace(50.0, 150.0, 300))
+    result = INDICATORS[name](np.linspace(50.0, 150.0, 300))
 
-    assert np.isnan(result[: WARMUP[name]]).all()
-    assert not np.isnan(result[WARMUP[name] :]).any()
+    assert np.isnan(result[: ALL_WARMUP[name]]).all()
+    assert not np.isnan(result[ALL_WARMUP[name] :]).any()
+
+
+# --- Indicateurs ajoutés par F03 (R1) : références sans numpy ------------------------------------
+
+F03_FIXTURE = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "features" / "indicators_reference.json"
+)
+F03_TOL = 1e-9
+
+
+@pytest.fixture(scope="module")
+def f03_reference() -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(F03_FIXTURE.read_text(encoding="utf-8"))
+    return data
+
+
+def _assert_close_to(actual: np.ndarray[Any, Any], expected: list[float | None]) -> None:
+    assert actual.shape == (len(expected),)
+    for index, (value, wanted) in enumerate(zip(actual.tolist(), expected, strict=True)):
+        if wanted is None:
+            assert math.isnan(value), f"index {index} : NaN attendu, obtenu {value}"
+        else:
+            assert value == pytest.approx(wanted, abs=F03_TOL), f"index {index}"
+
+
+@pytest.mark.parametrize("n", [10, 12, 26])
+def test_ema_reference_values(f03_reference: dict[str, Any], n: int) -> None:
+    _assert_close_to(ema(np.asarray(f03_reference["close"]), n), f03_reference[f"ema{n}"])
+
+
+def test_ema_warmup() -> None:
+    """`NaN` pour `t < n-1` ; à `n-1`, moyenne des `n` premières valeurs ; puis récurrence."""
+    x = np.array([1.0, 2.0, 3.0, 4.0, 10.0])
+
+    result = ema(x, 3)
+
+    assert np.isnan(result[:2]).all()
+    assert result[2] == pytest.approx(2.0)
+    assert result[3] == pytest.approx(0.5 * 4.0 + 0.5 * 2.0)
+    assert result[4] == pytest.approx(0.5 * 10.0 + 0.5 * 3.0)
+
+
+def test_ema_skips_leading_nan() -> None:
+    """Les `NaN` de tête sont sautés : première valeur à « premier index fini + n - 1 »."""
+    x = np.array([np.nan, np.nan, 1.0, 2.0, 3.0, 4.0])
+
+    result = ema(x, 3)
+
+    assert np.isnan(result[:4]).all()
+    np.testing.assert_allclose(result[4:], ema(x[2:], 3)[2:])
+
+
+def test_ema_nan_after_start_raises() -> None:
+    with pytest.raises(ValueError, match="NaN"):
+        ema(np.array([1.0, 2.0, np.nan, 4.0]), 2)
+
+
+@pytest.mark.parametrize("x", [np.array([]), np.array([1.0, 2.0]), np.full(5, np.nan)])
+def test_ema_short_or_undefined_series_all_nan(x: np.ndarray[Any, Any]) -> None:
+    result = ema(x, 3)
+
+    assert result.shape == x.shape
+    assert np.isnan(result).all()
+
+
+@pytest.mark.parametrize("n", [0, -1])
+def test_ema_invalid_window_raises(n: int) -> None:
+    with pytest.raises(ValueError, match="fenêtre"):
+        ema(np.arange(10.0), n)
+
+
+def test_ema_input_not_modified() -> None:
+    x = np.linspace(1.0, 2.0, 30)
+    before = x.copy()
+
+    ema(x, 10)
+
+    np.testing.assert_array_equal(x, before)
