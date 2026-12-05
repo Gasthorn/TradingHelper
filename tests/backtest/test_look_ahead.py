@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 import pytest
@@ -16,7 +17,8 @@ from support.look_ahead import (
 )
 from tradinghelper.backtest.engine import run
 from tradinghelper.config import BacktestConfig
-from tradinghelper.data.market import LookAheadError
+from tradinghelper.data.market import LookAheadError, MarketDataView
+from tradinghelper.strategies.base import DecisionContext, TargetWeights
 
 DAYS = sessions(date(2025, 1, 2), 60)
 SYMBOLS = ("AAA", "BBB", "CCC")
@@ -83,4 +85,61 @@ def test_harness_rejects_dates_outside_data() -> None:
     with pytest.raises(ValueError, match="dates"):
         assert_no_look_ahead(
             lambda: HonestStrategy(SYMBOLS), MARKET, [DAYS[-1] + timedelta(days=1)]
+        )
+
+
+# --- F05 T7 : harnais avec un portefeuille détenu ----------------------------------------------
+
+
+@dataclass
+class HeldMomentumStrategy:
+    """Honnête, mais dépend des positions : conserve les symboles détenus encore en hausse."""
+
+    id: str = "held_momentum"
+    seed: int | None = None
+    seen: list[dict[str, int]] = field(default_factory=list)
+
+    def fit(self, history: MarketDataView, until: date) -> None:
+        return None
+
+    def decide(self, ctx: DecisionContext) -> TargetWeights | None:
+        self.seen.append(dict(ctx.positions))
+        keep = []
+        for symbol, qty in sorted(ctx.positions.items()):
+            closes = ctx.data.column(symbol, "close")
+            if qty > 0 and closes.size >= 6 and closes[-1] > closes[-6]:
+                keep.append(symbol)
+        return TargetWeights({s: 0.9 / len(keep) for s in keep}) if keep else TargetWeights({})
+
+
+def test_harness_accepts_positions() -> None:
+    calls: list[HeldMomentumStrategy] = []
+    positions = {SYMBOLS[0]: 10, SYMBOLS[1]: 5}
+
+    def factory() -> HeldMomentumStrategy:
+        calls.append(HeldMomentumStrategy())
+        return calls[-1]
+
+    assert_no_look_ahead(factory, MARKET, SAMPLE, positions=positions)
+
+    assert calls
+    assert all(c.seen == [positions] for c in calls)
+
+
+def test_harness_default_positions_empty() -> None:
+    calls: list[HeldMomentumStrategy] = []
+
+    def factory() -> HeldMomentumStrategy:
+        calls.append(HeldMomentumStrategy())
+        return calls[-1]
+
+    assert_no_look_ahead(factory, MARKET, SAMPLE)
+
+    assert all(c.seen == [{}] for c in calls)
+
+
+def test_harness_with_positions_still_fails_on_leaky_strategy() -> None:
+    with pytest.raises(AssertionError, match="look-ahead"):
+        assert_no_look_ahead(
+            lambda: LeakyStrategy(SYMBOLS), MARKET, SAMPLE, positions={SYMBOLS[0]: 10}
         )

@@ -81,7 +81,7 @@
 
 ## Stratégies
 
-- [ ] **T7** Fonctions communes et harnais étendu — R9, R12
+- [x] **T7** Fonctions communes et harnais étendu — R9, R12
   - Tests :
     - `tests/strategies/test_common.py` :
       - `::test_candidates_exclude_benchmark_sorted` ;
