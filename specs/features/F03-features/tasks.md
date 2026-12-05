@@ -107,7 +107,7 @@
   - Fichiers : `src/tradinghelper/features/builder.py` (`symbol_features`, première moitié des colonnes).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T9** `symbol_features` : MACD, Bollinger, ATR, volatilité, volume, drawdown — R2, R3
+- [x] **T9** `symbol_features` : MACD, Bollinger, ATR, volatilité, volume, drawdown — R2, R3
   - Tests : `test_builder.py` :
     - `::test_macd_columns_divided_by_close` ;
     - `::test_bollinger_pctb_and_width` ;

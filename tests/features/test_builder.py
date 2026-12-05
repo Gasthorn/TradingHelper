@@ -11,8 +11,17 @@ import pytest
 
 from market_fixtures import sessions
 from tradinghelper.features.adjusted import AdjustedBars
-from tradinghelper.features.builder import symbol_features
-from tradinghelper.features.indicators import ema, rsi_wilder, sma
+from tradinghelper.features.builder import BB_FLAT_TOLERANCE, symbol_features
+from tradinghelper.features.indicators import (
+    atr_wilder,
+    bollinger,
+    ema,
+    macd,
+    rolling_max,
+    rolling_std,
+    rsi_wilder,
+    sma,
+)
 
 FloatArray = np.ndarray[tuple[int], np.dtype[np.float64]]
 
@@ -116,3 +125,137 @@ def test_first_defined_index(column: str) -> None:
     assert values.dtype == np.float64
     assert np.isnan(values[:first]).all()
     assert np.isfinite(values[first:]).all()
+
+
+# --- T9 : MACD, Bollinger, ATR, volatilité, volume relatif, drawdown --------------------------
+
+#: Les 24 colonnes propres au symbole, dans l'ordre de R2.
+SYMBOL_COLUMNS = (
+    "ret_1", "ret_5", "ret_20", "logret_1", "logret_5", "logret_20",
+    "close_sma_10", "close_sma_20", "close_sma_50", "close_sma_200",
+    "close_ema_10", "close_ema_20", "close_ema_50", "close_ema_200",
+    "rsi_14", "macd", "macd_signal", "macd_hist", "bb_pctb_20", "bb_width_20",
+    "atr_14", "vol_20", "volume_rel_20", "drawdown_252",
+)  # fmt: skip
+
+PART2_FIRST_INDEX = {
+    "macd": 25,
+    "macd_signal": 33,
+    "macd_hist": 33,
+    "bb_pctb_20": 19,
+    "bb_width_20": 19,
+    "atr_14": 14,
+    "vol_20": 20,
+    "volume_rel_20": 19,
+    "drawdown_252": 251,
+}
+
+
+def test_symbol_features_column_order() -> None:
+    assert tuple(symbol_features(_bars(_wavy(30)))) == SYMBOL_COLUMNS
+
+
+def test_macd_columns_divided_by_close() -> None:
+    close = _wavy(120, seed=4)
+
+    features = symbol_features(_bars(close))
+
+    for name, series in zip(
+        ("macd", "macd_signal", "macd_hist"), macd(close, 12, 26, 9), strict=True
+    ):
+        np.testing.assert_allclose(features[name], series / close, err_msg=name)
+
+
+def test_bollinger_pctb_and_width() -> None:
+    close = _wavy(80, seed=5)
+    middle, upper, lower = bollinger(close, 20, 2.0)
+
+    features = symbol_features(_bars(close))
+
+    np.testing.assert_allclose(features["bb_pctb_20"], (close - lower) / (upper - lower))
+    np.testing.assert_allclose(features["bb_width_20"], (upper - lower) / middle)
+
+
+@pytest.mark.parametrize("price", [0.1, 123.4567])
+def test_flat_series_bollinger(price: float) -> None:
+    """Amendement A1 : l'écart-type numpy d'une fenêtre constante n'est pas exactement nul ;
+    bandes « confondues » si `haut - bas <= 1e-9 * milieu` → `%B = 0.5`, largeur 0."""
+    _middle, upper, lower = bollinger(np.full(40, price), 20, 2.0)
+    assert (upper - lower)[19:].max() <= BB_FLAT_TOLERANCE * price  # cas réel du piège
+
+    features = symbol_features(_bars([price] * 40))
+
+    np.testing.assert_array_equal(features["bb_pctb_20"][19:], 0.5)
+    np.testing.assert_array_equal(features["bb_width_20"][19:], 0.0)
+    for name, values in features.items():
+        assert not np.isinf(values).any(), name
+
+
+def test_atr_14_relative() -> None:
+    close = _wavy(60, seed=6)
+    high, low = close * 1.02, close * 0.97
+
+    features = symbol_features(_bars(close, high=high, low=low))
+
+    np.testing.assert_allclose(features["atr_14"], atr_wilder(high, low, close, 14) / close)
+
+
+def test_vol_20_annualized_ddof1() -> None:
+    close = _wavy(60, seed=7)
+    logret = np.concatenate(([np.nan], np.log(close[1:] / close[:-1])))
+
+    features = symbol_features(_bars(close))
+
+    np.testing.assert_allclose(features["vol_20"], rolling_std(logret, 20, ddof=1) * np.sqrt(252))
+    assert features["vol_20"][20] == pytest.approx(np.std(logret[1:21], ddof=1) * np.sqrt(252))
+
+
+def test_volume_rel_20_includes_t() -> None:
+    volume = np.arange(1.0, 31.0) * 1_000
+
+    features = symbol_features(_bars(_wavy(30), volume=volume))
+
+    assert features["volume_rel_20"][19] == pytest.approx(20_000 / np.mean(volume[:20]))
+    assert features["volume_rel_20"][29] == pytest.approx(30_000 / np.mean(volume[10:30]))
+
+
+def test_volume_rel_20_nan_when_window_all_zero() -> None:
+    volume = np.concatenate((np.full(25, 1e6), np.zeros(20), np.full(5, 1e6)))
+
+    rel = symbol_features(_bars(_wavy(50), volume=volume))["volume_rel_20"]
+
+    assert rel[43] == 0.0  # un volume non nul dans la fenêtre : 0 / moyenne > 0
+    assert np.isnan(rel[44])  # 20 volumes nuls : moyenne nulle
+    assert rel[45] == pytest.approx(1e6 / (1e6 / 20))
+
+
+def test_drawdown_252() -> None:
+    close = _wavy(300, seed=8)
+
+    features = symbol_features(_bars(close))
+
+    np.testing.assert_allclose(features["drawdown_252"], close / rolling_max(close, 252) - 1)
+    assert np.nanmax(features["drawdown_252"]) <= 0.0
+
+
+@pytest.mark.parametrize("column", sorted(PART2_FIRST_INDEX))
+def test_first_defined_index_part2(column: str) -> None:
+    values = symbol_features(_bars(_wavy(300, seed=3)))[column]
+    first = PART2_FIRST_INDEX[column]
+
+    assert values.shape == (300,)
+    assert values.dtype == np.float64
+    assert np.isnan(values[:first]).all()
+    assert np.isfinite(values[first:]).all()
+
+
+def test_symbol_features_no_infinite_values() -> None:
+    """Série synthétique avec des volumes nuls (isolés et sur 20 séances) : aucune valeur ±inf."""
+    rng = np.random.default_rng(9)
+    volume = rng.integers(0, 3, 400).astype(np.float64) * 1e6
+    volume[100:130] = 0.0
+
+    features = symbol_features(_bars(_wavy(400, seed=9), volume=volume))
+
+    for name, values in features.items():
+        assert not np.isinf(values).any(), name
