@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Courbe d'equity out-of-sample du walk-forward — `{model_id}/oos_equity.json` (contrat §5).",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "model_id": {
+      "pattern": "^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$",
+      "title": "Model Id",
+      "type": "string"
+    },
+    "equity_curve": {
+      "items": {
+        "maxItems": 3,
+        "minItems": 3,
+        "prefixItems": [
+          {
+            "format": "date",
+            "type": "string"
+          },
+          {
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "minimum": 0,
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "minItems": 1,
+      "title": "Equity Curve",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "model_id",
+    "equity_curve"
+  ],
+  "title": "OosEquityFile",
+  "type": "object"
+}

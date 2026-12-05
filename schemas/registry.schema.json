@@ -1,0 +1,252 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ChampionChange": {
+      "additionalProperties": false,
+      "description": "Changement de champion (lu par F07 pour l'événement `model_switch`).",
+      "properties": {
+        "session": {
+          "format": "date",
+          "title": "Session",
+          "type": "string"
+        },
+        "family": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Family",
+          "type": "string"
+        },
+        "from_model_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "From Model Id"
+        },
+        "to_model_id": {
+          "pattern": "^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$",
+          "title": "To Model Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "family",
+        "from_model_id",
+        "to_model_id"
+      ],
+      "title": "ChampionChange",
+      "type": "object"
+    },
+    "FamilyRegistry": {
+      "additionalProperties": false,
+      "description": "Modèles d'une famille, triés par séance puis `model_id` ; au plus un champion.",
+      "properties": {
+        "champion": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Champion"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/$defs/RegistryModel"
+          },
+          "title": "Models",
+          "type": "array"
+        }
+      },
+      "required": [
+        "champion",
+        "models"
+      ],
+      "title": "FamilyRegistry",
+      "type": "object"
+    },
+    "OptionalFinite": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "PromotionResult": {
+      "additionalProperties": false,
+      "description": "Résultat de l'évaluation d'un candidat par `th promote` (F06 R5, R7, R8).",
+      "properties": {
+        "evaluated_on": {
+          "format": "date",
+          "title": "Evaluated On",
+          "type": "string"
+        },
+        "promoted": {
+          "title": "Promoted",
+          "type": "boolean"
+        },
+        "random_percentile": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Random Percentile"
+        },
+        "common_period": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "format": "date",
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Common Period"
+        },
+        "sharpe_common": {
+          "$ref": "#/$defs/OptionalFinite"
+        },
+        "champion_sharpe_common": {
+          "$ref": "#/$defs/OptionalFinite"
+        },
+        "refresh": {
+          "title": "Refresh",
+          "type": "boolean"
+        },
+        "failed": {
+          "items": {
+            "enum": [
+              "beats_champion",
+              "random_percentile",
+              "excess_vs_buy_hold"
+            ],
+            "type": "string"
+          },
+          "title": "Failed",
+          "type": "array"
+        }
+      },
+      "required": [
+        "evaluated_on",
+        "promoted",
+        "random_percentile",
+        "common_period",
+        "sharpe_common",
+        "champion_sharpe_common",
+        "refresh",
+        "failed"
+      ],
+      "title": "PromotionResult",
+      "type": "object"
+    },
+    "RegistryModel": {
+      "additionalProperties": false,
+      "description": "Entrée d'un modèle dans le registre ; `promotion` à `null` tant qu'il n'est pas évalué.",
+      "properties": {
+        "model_id": {
+          "pattern": "^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$",
+          "title": "Model Id",
+          "type": "string"
+        },
+        "session": {
+          "format": "date",
+          "title": "Session",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "candidate",
+            "champion",
+            "retired"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "deleted": {
+          "default": false,
+          "title": "Deleted",
+          "type": "boolean"
+        },
+        "promotion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PromotionResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "model_id",
+        "session",
+        "status",
+        "promotion"
+      ],
+      "title": "RegistryModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Index des modèles — `models/registry/registry.json` (contrat §5) ; seule source du statut.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "families": {
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "$ref": "#/$defs/FamilyRegistry"
+        }
+      },
+      "title": "Families",
+      "type": "object"
+    },
+    "history": {
+      "items": {
+        "$ref": "#/$defs/ChampionChange"
+      },
+      "title": "History",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "families",
+    "history"
+  ],
+  "title": "Registry",
+  "type": "object"
+}

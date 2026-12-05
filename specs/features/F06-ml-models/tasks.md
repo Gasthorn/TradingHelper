@@ -35,7 +35,7 @@
   - Fini quand : `uv sync` installe `lightgbm` 4.7 ; `uv run python -c "import lightgbm"` sort en 0 ; tests verts ;
     CI verte sur `ubuntu-latest` (présence de `libgomp` vérifiée) ; qualité verte.
 
-- [ ] **T3** Contrat §5 : `ModelCard`, `OosEquityFile`, `Registry` et schémas générés — R6, R8
+- [x] **T3** Contrat §5 : `ModelCard`, `OosEquityFile`, `Registry` et schémas générés — R6, R8
   - Tests : `tests/test_schemas.py` :
     - `::test_model_card_valid_instance` (exemple du contrat §5, aller-retour `model_dump(mode="json")`) ;
     - `::test_model_card_rules[...]`, paramétré sur : champ `status` présent → refusé ; `data_hash` ou `recipe_hash`

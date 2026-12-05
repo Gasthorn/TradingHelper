@@ -19,6 +19,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    JsonValue,
     NonNegativeFloat,
     NonNegativeInt,
     PositiveInt,
@@ -834,6 +835,261 @@ class BaselinesFile(_Contract):
         return self
 
 
+# --- Registre de modèles — `models/registry/` (contrat §5, F06) ---------------------------------
+
+#: `{family}_{YYYYMMDD}_{6 hex}` (F06 R6) ; la famille peut contenir des `_`.
+MODEL_ID_PATTERN: Final = r"^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$"
+
+ModelId = Annotated[str, Field(pattern=MODEL_ID_PATTERN)]
+FamilyName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
+FeatureName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
+Probability = Annotated[float, Field(gt=0, lt=1, allow_inf_nan=False)]
+
+ModelStatus = Literal["candidate", "champion", "retired"]
+PromotionCondition = Literal["beats_champion", "random_percentile", "excess_vs_buy_hold"]
+
+#: Nombre maximal de classes de calibration (déciles, F06 R4).
+CALIBRATION_BINS: Final = 10
+
+
+def _model_id_matches(model_id: str, family: str, session: date) -> bool:
+    """`model_id` appartient à `family` et porte la date de `session` (F06 R6)."""
+    return model_id == f"{family}_{session:%Y%m%d}_{model_id[-6:]}"
+
+
+def _check_period(name: str, period: tuple[date, date]) -> None:
+    if period[0] > period[1]:
+        raise ValueError(f"`{name}` : début postérieur à la fin")
+
+
+class ModelParams(_Contract):
+    """Paramètres de l'entrée `ml_classifier` recopiés dans la model card (sauf `family` et
+    `seed`)."""
+
+    h: Annotated[int, Field(ge=1)]
+    threshold: Annotated[float, Field(allow_inf_nan=False)]
+    buy_threshold: Probability
+    sell_threshold: Probability
+    max_weight: Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
+    test_months: Annotated[int, Field(ge=1)]
+    val_months: Annotated[int, Field(ge=1)]
+    hyperparams: dict[str, JsonValue]
+
+    @model_validator(mode="after")
+    def _thresholds(self) -> Self:
+        if not self.sell_threshold <= 0.5 <= self.buy_threshold:
+            raise ValueError("seuils : 0 < sell_threshold <= 0.5 <= buy_threshold < 1 attendu")
+        return self
+
+
+class SegmentInfo(_Contract):
+    """Segment du walk-forward (F04 R20) et nombre d'itérations retenu pour son modèle (F06 R3)."""
+
+    train_start: date
+    train_end: date
+    test_start: date
+    test_end: date
+    n_iter: PositiveInt
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if not self.train_start <= self.train_end < self.test_start <= self.test_end:
+            raise ValueError("segment : train_start <= train_end < test_start <= test_end attendu")
+        return self
+
+
+class MlMetrics(_Contract):
+    """Métriques ML sur les prédictions out-of-sample (F06 R4) ; `auc` à `null` si une seule
+    classe."""
+
+    auc: Annotated[float | None, Field(ge=0, le=1, allow_inf_nan=False)]
+    log_loss: NonNegativeFinite
+    accuracy: UnitFloat
+    n_predictions: PositiveInt
+    positive_rate: UnitFloat
+
+
+class CalibrationBin(_Contract):
+    """Classe de calibration : `p` moyen prédit, fréquence observée du label, effectif."""
+
+    p_mean: UnitFloat
+    observed: UnitFloat
+    n: PositiveInt
+
+
+class OosMetrics(_Contract):
+    """Métriques out-of-sample : financières (F04 R18), ML et calibration (F06 R4)."""
+
+    financial: Metrics
+    ml: MlMetrics
+    calibration: Annotated[list[CalibrationBin], Field(min_length=1, max_length=CALIBRATION_BINS)]
+
+    @model_validator(mode="after")
+    def _calibration_covers_predictions(self) -> Self:
+        if sum(b.n for b in self.calibration) != self.ml.n_predictions:
+            raise ValueError("calibration : la somme des effectifs doit valoir n_predictions")
+        return self
+
+
+class ModelCard(_Contract):
+    """Fiche immuable d'un modèle — `models/registry/{model_id}/model_card.json` (contrat §5).
+
+    Aucun statut : il vit dans `registry.json` (F06 R6).
+    """
+
+    schema_version: Literal[1]
+    model_id: ModelId
+    family: FamilyName
+    created_at: UtcDatetime
+    session: date
+    git_sha: GitSha | None
+    data_hash: DataHash
+    recipe_hash: DataHash
+    feature_set_version: PositiveInt
+    features: Annotated[list[FeatureName], Field(min_length=1)]
+    seed: Annotated[int, Field(ge=0)]
+    params: ModelParams
+    backtest_config: SimulationConfig
+    train_period: tuple[date, date]
+    n_iter: PositiveInt
+    oos_period: tuple[date, date]
+    segments: Annotated[list[SegmentInfo], Field(min_length=1)]
+    metrics_oos: OosMetrics
+
+    @model_validator(mode="after")
+    def _invariants(self) -> Self:
+        if not _model_id_matches(self.model_id, self.family, self.session):
+            raise ValueError("`model_id` : `{family}_{session:%Y%m%d}_{6 hex}` attendu")
+        if len(set(self.features)) != len(self.features):
+            raise ValueError("`features` : noms uniques attendus")
+        _check_period("train_period", self.train_period)
+        _check_period("oos_period", self.oos_period)
+        if self.train_period[1] != self.session or self.oos_period[1] != self.session:
+            raise ValueError("`train_period` et `oos_period` doivent finir à `session`")
+        for earlier, later in pairwise(self.segments):
+            if later.test_start <= earlier.test_end:
+                raise ValueError("`segments` : segments de test croissants, sans chevauchement")
+        if (self.segments[0].test_start, self.segments[-1].test_end) != self.oos_period:
+            raise ValueError("`oos_period` : du début du premier segment à la fin du dernier")
+        return self
+
+
+class OosEquityFile(_Contract):
+    """Courbe d'equity out-of-sample du walk-forward — `{model_id}/oos_equity.json` (contrat §5)."""
+
+    schema_version: Literal[1]
+    model_id: ModelId
+    equity_curve: Annotated[list[EquityPoint], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def _dates_increasing(self) -> Self:
+        if any(b[0] <= a[0] for a, b in pairwise(self.equity_curve)):
+            raise ValueError("`equity_curve` : dates strictement croissantes")
+        return self
+
+
+class PromotionResult(_Contract):
+    """Résultat de l'évaluation d'un candidat par `th promote` (F06 R5, R7, R8)."""
+
+    evaluated_on: date
+    promoted: bool
+    random_percentile: Annotated[float | None, Field(ge=0, le=1, allow_inf_nan=False)]
+    common_period: tuple[date, date] | None
+    sharpe_common: OptionalFinite
+    champion_sharpe_common: OptionalFinite
+    refresh: bool
+    failed: list[PromotionCondition]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if len(set(self.failed)) != len(self.failed):
+            raise ValueError("`failed` : conditions uniques")
+        if self.promoted == bool(self.failed):
+            raise ValueError("`promoted` vrai si et seulement si aucune condition n'a échoué")
+        if self.common_period is not None:
+            _check_period("common_period", self.common_period)
+        return self
+
+
+class RegistryModel(_Contract):
+    """Entrée d'un modèle dans le registre ; `promotion` à `null` tant qu'il n'est pas évalué."""
+
+    model_id: ModelId
+    session: date
+    status: ModelStatus
+    deleted: bool = False
+    promotion: PromotionResult | None
+
+    @model_validator(mode="after")
+    def _deleted_is_retired(self) -> Self:
+        if self.deleted and self.status != "retired":
+            raise ValueError("un modèle supprimé (rétention, F06 R10) doit être `retired`")
+        return self
+
+
+class FamilyRegistry(_Contract):
+    """Modèles d'une famille, triés par séance puis `model_id` ; au plus un champion."""
+
+    champion: ModelId | None
+    models: list[RegistryModel]
+
+    @model_validator(mode="after")
+    def _invariants(self) -> Self:
+        ids = [m.model_id for m in self.models]
+        if len(set(ids)) != len(ids):
+            raise ValueError("`models` : `model_id` uniques")
+        keys = [(m.session, m.model_id) for m in self.models]
+        if keys != sorted(keys):
+            raise ValueError("`models` : triés par `session` puis `model_id`")
+        champions = [m.model_id for m in self.models if m.status == "champion"]
+        if len(champions) > 1:
+            raise ValueError("au plus un `champion` par famille")
+        if (champions[0] if champions else None) != self.champion:
+            raise ValueError("`champion` : doit désigner le modèle de statut `champion`")
+        return self
+
+
+class ChampionChange(_Contract):
+    """Changement de champion (lu par F07 pour l'événement `model_switch`)."""
+
+    session: date
+    family: FamilyName
+    from_model_id: ModelId | None
+    to_model_id: ModelId
+
+
+class Registry(_Contract):
+    """Index des modèles — `models/registry/registry.json` (contrat §5) ; seule source du statut."""
+
+    schema_version: Literal[1]
+    families: dict[FamilyName, FamilyRegistry]
+    history: list[ChampionChange]
+
+    @model_validator(mode="after")
+    def _invariants(self) -> Self:
+        for family, entry in self.families.items():
+            for model in entry.models:
+                if not _model_id_matches(model.model_id, family, model.session):
+                    raise ValueError(f"`{model.model_id}` : n'appartient pas à `{family}`")
+        if any(b.session < a.session for a, b in pairwise(self.history)):
+            raise ValueError("`history` : ordre chronologique attendu")
+        last: dict[str, str] = {}
+        for change in self.history:
+            family_entry = self.families.get(change.family)
+            if family_entry is None:
+                raise ValueError(f"`history` : famille inconnue `{change.family}`")
+            known = {m.model_id for m in family_entry.models}
+            if change.to_model_id not in known or (
+                change.from_model_id is not None and change.from_model_id not in known
+            ):
+                raise ValueError("`history` : modèle absent de sa famille")
+            last[change.family] = change.to_model_id
+        for family, entry in self.families.items():
+            if last.get(family) != entry.champion:
+                raise ValueError(f"`{family}` : champion différent du dernier changement")
+        return self
+
+
 # --- Génération des JSON Schemas (`th schemas`) -------------------------------------------------
 
 JSON_SCHEMA_DIALECT: Final = "https://json-schema.org/draft/2020-12/schema"
@@ -849,6 +1105,9 @@ SCHEMA_MODELS: Final[dict[str, type[BaseModel]]] = {
     "export_overview": OverviewFile,
     "export_health": HealthFile,
     "baselines": BaselinesFile,
+    "model_card": ModelCard,
+    "oos_equity": OosEquityFile,
+    "registry": Registry,
 }
 
 

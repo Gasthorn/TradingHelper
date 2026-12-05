@@ -1,0 +1,497 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "CalibrationBin": {
+      "additionalProperties": false,
+      "description": "Classe de calibration : `p` moyen prédit, fréquence observée du label, effectif.",
+      "properties": {
+        "p_mean": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "P Mean",
+          "type": "number"
+        },
+        "observed": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Observed",
+          "type": "number"
+        },
+        "n": {
+          "exclusiveMinimum": 0,
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p_mean",
+        "observed",
+        "n"
+      ],
+      "title": "CalibrationBin",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "Metrics": {
+      "additionalProperties": false,
+      "description": "Métriques d'une courbe d'equity (F04 R18) ; `None` si indéfinie (R19), jamais `NaN`.\n\nCalculées par `backtest.metrics.compute` (qui ré-exporte ce modèle) ; partie du contrat §8\n(F05) et de l'export des portefeuilles (F08 R17).",
+      "properties": {
+        "total_return": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "cagr": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "volatility": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "sharpe": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "sortino": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "max_drawdown": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "max_drawdown_duration": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Drawdown Duration"
+        },
+        "calmar": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "hit_rate": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "turnover": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "exposure": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "beta": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "alpha": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "excess_vs_buy_hold": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        }
+      },
+      "title": "Metrics",
+      "type": "object"
+    },
+    "MlMetrics": {
+      "additionalProperties": false,
+      "description": "Métriques ML sur les prédictions out-of-sample (F06 R4) ; `auc` à `null` si une seule\nclasse.",
+      "properties": {
+        "auc": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Auc"
+        },
+        "log_loss": {
+          "minimum": 0,
+          "title": "Log Loss",
+          "type": "number"
+        },
+        "accuracy": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Accuracy",
+          "type": "number"
+        },
+        "n_predictions": {
+          "exclusiveMinimum": 0,
+          "title": "N Predictions",
+          "type": "integer"
+        },
+        "positive_rate": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Positive Rate",
+          "type": "number"
+        }
+      },
+      "required": [
+        "auc",
+        "log_loss",
+        "accuracy",
+        "n_predictions",
+        "positive_rate"
+      ],
+      "title": "MlMetrics",
+      "type": "object"
+    },
+    "ModelParams": {
+      "additionalProperties": false,
+      "description": "Paramètres de l'entrée `ml_classifier` recopiés dans la model card (sauf `family` et\n`seed`).",
+      "properties": {
+        "h": {
+          "minimum": 1,
+          "title": "H",
+          "type": "integer"
+        },
+        "threshold": {
+          "title": "Threshold",
+          "type": "number"
+        },
+        "buy_threshold": {
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Buy Threshold",
+          "type": "number"
+        },
+        "sell_threshold": {
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Sell Threshold",
+          "type": "number"
+        },
+        "max_weight": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Max Weight",
+          "type": "number"
+        },
+        "test_months": {
+          "minimum": 1,
+          "title": "Test Months",
+          "type": "integer"
+        },
+        "val_months": {
+          "minimum": 1,
+          "title": "Val Months",
+          "type": "integer"
+        },
+        "hyperparams": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Hyperparams",
+          "type": "object"
+        }
+      },
+      "required": [
+        "h",
+        "threshold",
+        "buy_threshold",
+        "sell_threshold",
+        "max_weight",
+        "test_months",
+        "val_months",
+        "hyperparams"
+      ],
+      "title": "ModelParams",
+      "type": "object"
+    },
+    "OosMetrics": {
+      "additionalProperties": false,
+      "description": "Métriques out-of-sample : financières (F04 R18), ML et calibration (F06 R4).",
+      "properties": {
+        "financial": {
+          "$ref": "#/$defs/Metrics"
+        },
+        "ml": {
+          "$ref": "#/$defs/MlMetrics"
+        },
+        "calibration": {
+          "items": {
+            "$ref": "#/$defs/CalibrationBin"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Calibration",
+          "type": "array"
+        }
+      },
+      "required": [
+        "financial",
+        "ml",
+        "calibration"
+      ],
+      "title": "OosMetrics",
+      "type": "object"
+    },
+    "OptionalFinite": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "SegmentInfo": {
+      "additionalProperties": false,
+      "description": "Segment du walk-forward (F04 R20) et nombre d'itérations retenu pour son modèle (F06 R3).",
+      "properties": {
+        "train_start": {
+          "format": "date",
+          "title": "Train Start",
+          "type": "string"
+        },
+        "train_end": {
+          "format": "date",
+          "title": "Train End",
+          "type": "string"
+        },
+        "test_start": {
+          "format": "date",
+          "title": "Test Start",
+          "type": "string"
+        },
+        "test_end": {
+          "format": "date",
+          "title": "Test End",
+          "type": "string"
+        },
+        "n_iter": {
+          "exclusiveMinimum": 0,
+          "title": "N Iter",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "train_start",
+        "train_end",
+        "test_start",
+        "test_end",
+        "n_iter"
+      ],
+      "title": "SegmentInfo",
+      "type": "object"
+    },
+    "SimulationConfig": {
+      "additionalProperties": false,
+      "description": "Configuration de simulation utilisée (copie de `BacktestConfig`, F04 R17, F05 R4).",
+      "properties": {
+        "initial_capital": {
+          "exclusiveMinimum": 0,
+          "title": "Initial Capital",
+          "type": "number"
+        },
+        "commission_fixed": {
+          "minimum": 0,
+          "title": "Commission Fixed",
+          "type": "number"
+        },
+        "commission_pct": {
+          "minimum": 0,
+          "title": "Commission Pct",
+          "type": "number"
+        },
+        "slippage_bps": {
+          "minimum": 0,
+          "title": "Slippage Bps",
+          "type": "number"
+        },
+        "min_rebalance": {
+          "exclusiveMaximum": 1,
+          "minimum": 0,
+          "title": "Min Rebalance",
+          "type": "number"
+        },
+        "risk_free_rate": {
+          "title": "Risk Free Rate",
+          "type": "number"
+        },
+        "train_years": {
+          "minimum": 1,
+          "title": "Train Years",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "initial_capital",
+        "commission_fixed",
+        "commission_pct",
+        "slippage_bps",
+        "min_rebalance",
+        "risk_free_rate",
+        "train_years"
+      ],
+      "title": "SimulationConfig",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Fiche immuable d'un modèle — `models/registry/{model_id}/model_card.json` (contrat §5).\n\nAucun statut : il vit dans `registry.json` (F06 R6).",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "model_id": {
+      "pattern": "^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$",
+      "title": "Model Id",
+      "type": "string"
+    },
+    "family": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Family",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "session": {
+      "format": "date",
+      "title": "Session",
+      "type": "string"
+    },
+    "git_sha": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{7,40}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Git Sha"
+    },
+    "data_hash": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Data Hash",
+      "type": "string"
+    },
+    "recipe_hash": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Recipe Hash",
+      "type": "string"
+    },
+    "feature_set_version": {
+      "exclusiveMinimum": 0,
+      "title": "Feature Set Version",
+      "type": "integer"
+    },
+    "features": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Features",
+      "type": "array"
+    },
+    "seed": {
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "params": {
+      "$ref": "#/$defs/ModelParams"
+    },
+    "backtest_config": {
+      "$ref": "#/$defs/SimulationConfig"
+    },
+    "train_period": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "format": "date",
+          "type": "string"
+        }
+      ],
+      "title": "Train Period",
+      "type": "array"
+    },
+    "n_iter": {
+      "exclusiveMinimum": 0,
+      "title": "N Iter",
+      "type": "integer"
+    },
+    "oos_period": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "format": "date",
+          "type": "string"
+        }
+      ],
+      "title": "Oos Period",
+      "type": "array"
+    },
+    "segments": {
+      "items": {
+        "$ref": "#/$defs/SegmentInfo"
+      },
+      "minItems": 1,
+      "title": "Segments",
+      "type": "array"
+    },
+    "metrics_oos": {
+      "$ref": "#/$defs/OosMetrics"
+    }
+  },
+  "required": [
+    "schema_version",
+    "model_id",
+    "family",
+    "created_at",
+    "session",
+    "git_sha",
+    "data_hash",
+    "recipe_hash",
+    "feature_set_version",
+    "features",
+    "seed",
+    "params",
+    "backtest_config",
+    "train_period",
+    "n_iter",
+    "oos_period",
+    "segments",
+    "metrics_oos"
+  ],
+  "title": "ModelCard",
+  "type": "object"
+}
