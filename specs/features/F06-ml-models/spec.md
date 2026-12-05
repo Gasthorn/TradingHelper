@@ -1,6 +1,6 @@
 # F06 — Modèles d'IA : entraînement, évaluation, registre
 
-- **Statut** : 📝 Draft (revue du 2026-12-05 intégrée, en attente d'approbation)
+- **Statut** : 🧭 Planned (2026-12-05)
 - **Milestone** : M3
 - **Dépend de** : F03 (features, labels, `FEATURE_SET_VERSION`), F04 (moteur, walk-forward, métriques, harnais
   anti-look-ahead), F05 (registre de stratégies, `train_years`, `baselines.json`, `random_percentile`)
