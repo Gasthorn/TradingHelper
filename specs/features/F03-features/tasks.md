@@ -225,7 +225,7 @@
 
 ## Documentation
 
-- [ ] **T18** Documentation et rattachement de R7 — R7, R8
+- [x] **T18** Documentation et rattachement de R7 — R7, R8
   - Tests : `tests/strategies/test_base.py::test_context_exposes_no_labels_nor_full_data` (existant, F04 ; vérifié
     vert, non modifié).
   - Fichiers :
