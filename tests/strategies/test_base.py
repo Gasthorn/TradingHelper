@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import math
 from datetime import date
 from typing import Any
@@ -182,6 +183,32 @@ def test_minimal_strategy_satisfies_protocol() -> None:
 
     assert isinstance(strategy, Strategy)
     assert strategy.decide(_context()) is None
+
+
+@dataclasses.dataclass(frozen=True)
+class _FrozenStrategy:
+    id: str
+    seed: int | None = None
+
+    def fit(self, history: MarketDataView, until: date) -> None:
+        return None
+
+    def decide(self, ctx: DecisionContext) -> TargetWeights | None:
+        return None
+
+
+def test_protocol_identity_members_are_read_only() -> None:
+    """F05 (plan, décision 6) : `id` et `seed` sont des propriétés en lecture seule du protocole,
+    pour qu'une stratégie figée (baselines sans état, R9) le satisfasse."""
+    assert isinstance(inspect.getattr_static(Strategy, "id"), property)
+    assert isinstance(inspect.getattr_static(Strategy, "seed"), property)
+
+
+def test_frozen_strategy_satisfies_protocol() -> None:
+    strategy: Strategy = _FrozenStrategy("frozen", seed=3)
+
+    assert isinstance(strategy, Strategy)
+    assert (strategy.id, strategy.seed) == ("frozen", 3)
 
 
 def test_incomplete_strategy_does_not_satisfy_protocol() -> None:

@@ -290,6 +290,10 @@ L'aléa dérivé de `(seed, date)` est déjà justifié dans la spec (Q6) et dan
    Il est exclu par défaut en local et exécuté en CI (`-m slow` ajouté à l'étape Tests), sans modifier le critère de
    la spec.
 5. **ADR 0003** (« backtests de référence commités ») écrit en première tâche.
+6. **Protocole `Strategy` en propriétés** (validée pendant T8) : une dataclass figée ne satisfait pas, pour
+   `mypy --strict`, un protocole dont `id` et `seed` sont des attributs modifiables. `id` et `seed` deviennent des
+   propriétés en lecture seule dans `strategies/base.py` (F04). Le moteur ne fait que les lire ; les classes à
+   attributs ordinaires restent conformes. Les baselines restent figées (R9).
 
 ## Questions pour l'humain
 Aucune.

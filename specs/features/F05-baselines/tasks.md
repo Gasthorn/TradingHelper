@@ -95,7 +95,7 @@
     `positions`, défaut vide).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T8** `BuyHold` et `BuyHoldBenchmark` — R5, R6
+- [x] **T8** `BuyHold` et `BuyHoldBenchmark` — R5, R6
   - Tests : `tests/strategies/test_buy_hold.py` (contextes construits, sans moteur) :
     - `::test_empty_portfolio_equal_weights_on_quoted`, `::test_none_once_invested`,
       `::test_no_quoted_candidate_returns_none`, `::test_benchmark_excluded`, `::test_reason_buy_hold` ;

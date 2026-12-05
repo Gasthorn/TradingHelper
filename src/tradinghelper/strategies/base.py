@@ -88,10 +88,17 @@ class DecisionContext:
 @runtime_checkable
 class Strategy(Protocol):
     """Stratégie de trading (R3). `fit` reçoit une vue limitée à `until` (jamais les données
-    complètes) ; `decide` renvoie des poids cibles, ou `None` pour ne passer aucun ordre."""
+    complètes) ; `decide` renvoie des poids cibles, ou `None` pour ne passer aucun ordre.
 
-    id: str
-    seed: int | None
+    `id` et `seed` sont en lecture seule : un simple attribut les satisfait, une dataclass figée
+    aussi (baselines sans état, F05 R9 ; plan F05, décision 6). Le moteur ne fait que les lire.
+    """
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def seed(self) -> int | None: ...
 
     def fit(self, history: MarketDataView, until: date) -> None: ...
 
