@@ -104,7 +104,7 @@
   - Fichiers : `src/tradinghelper/strategies/buy_hold.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T9** Tirages de `RandomTrader` — R7
+- [x] **T9** Tirages de `RandomTrader` — R7
   - Tests : `tests/strategies/test_random_trader.py` :
     - `::test_draws_depend_only_on_seed_and_date` ;
     - `::test_call_order_irrelevant` (dates mélangées, instance neuve à chaque appel) ;
