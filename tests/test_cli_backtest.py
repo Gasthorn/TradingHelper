@@ -189,3 +189,121 @@ def test_data_dir_env_respected(th: _Cli, tmp_path: Path, monkeypatch: pytest.Mo
     assert result.exit_code == 0, result.output
     assert (other / "backtests" / "baselines.json").is_file()
     assert not th.output_file.exists()
+
+
+# --- Erreurs et absence d'effets de bord (T22 : R15, R2) ---------------------------------------
+
+PREVIOUS = b'{"previous": true}\n'
+
+
+def _seed_previous(th: _Cli) -> None:
+    th.output_file.parent.mkdir(parents=True, exist_ok=True)
+    th.output_file.write_bytes(PREVIOUS)
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and p.relative_to(root).parts[0] != "backtests"
+    }
+
+
+def test_corrupted_price_file_exits_1_file_unchanged(th: _Cli) -> None:
+    _seed_previous(th)
+    (th.data / "raw" / "prices" / "MSFT.json").write_text("{ pas du json", encoding="utf-8")
+
+    result = th("--n", "1")
+
+    assert result.exit_code == 1
+    assert "MSFT" in result.stderr
+    assert "unreadable" in result.stderr
+    assert th.output_file.read_bytes() == PREVIOUS
+
+
+def test_failing_run_exits_1_no_partial_file(th: _Cli, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tradinghelper.backtest import reference
+
+    _seed_previous(th)
+    real_run = reference.engine.run
+
+    def failing(strategy, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if strategy.id == "random_s1":
+            raise RuntimeError("panne simulée")
+        return real_run(strategy, *args, **kwargs)
+
+    monkeypatch.setattr(reference.engine, "run", failing)
+
+    result = th("--n", "3")
+
+    assert result.exit_code == 1
+    assert "panne simulée" in result.stderr
+    assert th.output_file.read_bytes() == PREVIOUS
+    assert sorted(p.name for p in th.output_file.parent.iterdir()) == ["baselines.json"]
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--n", "0"], "--n"),
+        (["--p-trade", "0"], "--p-trade"),
+        (["--p-trade", "1.5"], "--p-trade"),
+        (["--start", "2026-03-31", "--end", "2025-06-01"], "start"),
+        (["--start", "2025-13-01"], "--start"),
+        (["--start", "2026-12-01", "--end", "2026-12-20"], "aucune séance"),
+    ],
+    ids=["n_0", "p_trade_0", "p_trade_gt_1", "start_after_end", "bad_date", "no_session"],
+)
+def test_invalid_args_exit_2(th: _Cli, args: list[str], message: str) -> None:
+    _seed_previous(th)
+
+    result = th(*args)
+
+    assert result.exit_code == 2, result.output
+    assert message in result.stderr
+    assert th.output_file.read_bytes() == PREVIOUS
+
+
+def test_default_period_without_session_exits_2(
+    th: _Cli, write_config: WriteConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_dir = write_config(
+        universe=UNIVERSE, backtest={**BACKTEST, "train_years": 10}, strategies=STRATEGIES
+    )
+    monkeypatch.setenv("TH_CONFIG_DIR", str(config_dir))
+
+    result = th("--n", "1")
+
+    assert result.exit_code == 2
+    assert "aucune séance" in result.stderr
+    assert not th.output_file.exists()
+
+
+def test_invalid_strategy_config_exits_2(
+    th: _Cli, write_config: WriteConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_previous(th)
+    bad = {"strategies": [{"id": "random_s7", "type": "random_trader", "params": {"seed": 42}}]}
+    monkeypatch.setenv(
+        "TH_CONFIG_DIR", str(write_config(universe=UNIVERSE, backtest=BACKTEST, strategies=bad))
+    )
+
+    result = th("--n", "1")
+
+    assert result.exit_code == 2
+    assert "random_s7" in result.stderr
+    assert th.output_file.read_bytes() == PREVIOUS
+
+
+def test_writes_nothing_else(th: _Cli) -> None:
+    before = _snapshot(th.data)
+
+    result = th("--n", "2")
+
+    assert result.exit_code == 0, result.output
+    assert _snapshot(th.data) == before
+    assert [p.relative_to(th.data).as_posix() for p in (th.data / "backtests").rglob("*")] == [
+        "backtests/baselines.json"
+    ]
+    for forbidden in ("portfolios", "signals", "runs"):
+        assert not (th.data / forbidden).exists()

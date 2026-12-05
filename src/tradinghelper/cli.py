@@ -16,7 +16,7 @@ from typer._click import Context as _ClickContext
 from typer.core import TyperGroup
 
 from tradinghelper import __version__
-from tradinghelper.backtest.reference import default_period, run_reference
+from tradinghelper.backtest.reference import ReferenceError, default_period, run_reference
 from tradinghelper.config import (
     AppConfig,
     ConfigError,
@@ -27,6 +27,7 @@ from tradinghelper.config import (
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.ingest import IngestOutcome, IngestRequest
 from tradinghelper.data.ingest import ingest as run_ingest
+from tradinghelper.data.market import MarketDataError
 from tradinghelper.data.source import PriceSource, YFinanceSource
 from tradinghelper.data.storage import (
     RunReportError,
@@ -51,6 +52,7 @@ from tradinghelper.export.dashboard import (
 from tradinghelper.export.dashboard import export as run_export
 from tradinghelper.orchestration.commit_message import PREFIX, CommitKind, build_commit_message
 from tradinghelper.schemas import BaselinesFile, ValidateViolation, write_json_schemas
+from tradinghelper.strategies import StrategyConfigError
 
 # Commandes qui n'ont pas besoin d'une config valide.
 CONFIG_EXEMPT_COMMANDS: frozenset[str] = frozenset({"schemas", "commit-message"})
@@ -435,8 +437,13 @@ app.add_typer(backtest_app, name="backtest")
 
 
 def _parse_date(option: str, value: str | None) -> date | None:
-    """Date ISO `YYYY-MM-DD` d'une option, `None` si absente."""
-    return None if value is None else date.fromisoformat(value)
+    """Date ISO `YYYY-MM-DD` d'une option, `None` si absente ; sinon code 2."""
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise _usage_error(f"{option} invalide : {value!r} (YYYY-MM-DD attendu)") from None
 
 
 def _percent(value: float | None) -> str:
@@ -484,26 +491,46 @@ def backtest_random(
     """Simule les baselines et N random traders ; écrit data/backtests/baselines.json.
 
     Période par défaut : `train_years` ans après le début des données jusqu'à la dernière date
-    (même période que le walk-forward de F06). Lecture seule sur les prix.
+    (même période que le walk-forward de F06). Lecture seule sur les prix ; n'écrit que ce
+    fichier, une fois tous les runs terminés. Code 1 si les données sont inutilisables ou si un
+    run échoue (fichier existant inchangé), 2 si un argument ou la config est invalide.
     """
     config: AppConfig = ctx.obj
+    if n < 1:
+        raise _usage_error(f"--n doit valoir au moins 1 (reçu {n})")
+    if not 0 < p_trade <= 1:
+        raise _usage_error(f"--p-trade doit être dans ]0, 1] (reçu {p_trade})")
+    first, last = _parse_date("--start", start), _parse_date("--end", end)
+    if first is not None and last is not None and first > last:
+        raise _usage_error(f"--start {first.isoformat()} postérieur à --end {last.isoformat()}")
     calendar = NyseCalendar()
     root = data_dir()
-    market = load_market_data(
-        root, config.universe, calendar=calendar,
-        last_session=calendar.last_closed_session(_now()),
-    )  # fmt: skip
-    first, last = _parse_date("--start", start), _parse_date("--end", end)
-    if first is None:
-        first, default_end = default_period(market, config.backtest, calendar)
-    else:
-        default_end = market.last_date or first
-    file = run_reference(
-        market, config.strategies.strategies, config.backtest,
-        start=first, end=last if last is not None else default_end, n=n, p_trade=p_trade,
-        calendar=calendar, generated_at=_now().replace(microsecond=0), git_sha=_git_sha(),
-        data_hash=prices_data_hash(root, market.symbols),
-    )  # fmt: skip
+    try:
+        market = load_market_data(
+            root, config.universe, calendar=calendar,
+            last_session=calendar.last_closed_session(_now()),
+        )  # fmt: skip
+    except MarketDataError as err:
+        for problem in err.problems:
+            typer.echo(_violation_line(problem), err=True)
+        typer.echo("Backtest annulé : données de marché inutilisables, rien n'est écrit.", err=True)
+        raise typer.Exit(code=1) from None
+    try:
+        if first is None:
+            first, default_end = default_period(market, config.backtest, calendar)
+        else:
+            default_end = market.last_date or first
+        file = run_reference(
+            market, config.strategies.strategies, config.backtest,
+            start=first, end=last if last is not None else default_end, n=n, p_trade=p_trade,
+            calendar=calendar, generated_at=_now().replace(microsecond=0), git_sha=_git_sha(),
+            data_hash=prices_data_hash(root, market.symbols),
+        )  # fmt: skip
+    except (ReferenceError, StrategyConfigError) as err:
+        raise _usage_error(str(err)) from None
+    except Exception as err:  # tout échec de run : code 1, aucune écriture (R15)
+        typer.echo(f"Backtest annulé : un run a échoué : {err}", err=True)
+        raise typer.Exit(code=1) from None
     path = baselines_path(root)
     atomic_write_json(path, file.model_dump(mode="json"))
     for line in _reference_summary(file, path):

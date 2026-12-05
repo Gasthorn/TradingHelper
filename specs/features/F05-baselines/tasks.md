@@ -235,7 +235,7 @@
   - Fichiers : `src/tradinghelper/cli.py` (sous-application `backtest`, commande `random`).
   - Fini quand : tests verts ; `uv run th backtest random --help` en code 0 ; qualité verte.
 
-- [ ] **T22** Commande `th backtest random` : erreurs et absence d'effets de bord — R15, R2
+- [x] **T22** Commande `th backtest random` : erreurs et absence d'effets de bord — R15, R2
   - Tests : `test_cli_backtest.py` :
     - `::test_corrupted_price_file_exits_1_file_unchanged` ;
     - `::test_failing_run_exits_1_no_partial_file` (stratégie injectée qui lève) ;
