@@ -23,9 +23,10 @@ from tradinghelper.features.labels import DirectionArrays, direction_arrays
 from tradinghelper.models.dataset import FeatureCache, TrainingSet, training_rows
 from tradinghelper.models.family import FAMILIES, TrainingError
 from tradinghelper.models.lgbm import LgbmParams
+from tradinghelper.schemas import FeatureContribution, Signal
 from tradinghelper.strategies import REGISTRY, StrategyConfigError, build
 from tradinghelper.strategies.base import DecisionContext, Strategy, validate_weights
-from tradinghelper.strategies.ml_classifier import MlClassifier, MlClassifierParams
+from tradinghelper.strategies.ml_classifier import MlClassifier, MlClassifierParams, Prediction
 from tradinghelper.strategies.registry import BuildContext
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
@@ -603,3 +604,136 @@ def test_weights_valid_for_engine(
             w <= max(max_weight, max(weights.values(), default=0)) + 1e-12
             for w in target.weights.values()
         )
+
+
+# --- T16 : prédictions et explication (R13) ------------------------------------------------------
+
+
+@dataclass
+class ContribModel:
+    """Modèle factice : contributions = ligne de features, `p` = sigmoïde(biais + somme)."""
+
+    bias: float = 0.1
+    n_iter: int = 1
+    contribution_calls: int = 0
+
+    def predict(self, x: np.ndarray) -> np.ndarray:
+        return np.asarray(1.0 / (1.0 + np.exp(-(self.bias + x.sum(axis=1)))))
+
+    def contributions(self, x: np.ndarray) -> np.ndarray:
+        self.contribution_calls += 1
+        return np.asarray(x, dtype=np.float64)
+
+    def to_text(self) -> str:
+        return "contrib\n"
+
+
+def _rows_strategy(rows: dict[str, np.ndarray], model: Any) -> MlClassifier:
+    symbols = sorted(rows)
+    cache = FeatureCache(
+        until=POLICY_DAYS[-1],
+        dates=np.full(len(symbols), np.datetime64(POLICY_DAY, "D")),
+        symbols=np.array(symbols, dtype=np.str_),
+        matrix=np.vstack([rows[s] for s in symbols]),
+    )
+    return _strategy(cache, model=model)
+
+
+def _row(**values: float) -> np.ndarray:
+    row = np.zeros(N_FEATURES)
+    for name, value in values.items():
+        row[FEATURE_COLUMNS.index(name)] = value
+    return row
+
+
+def test_predictions_fields(policy_market: MarketData) -> None:
+    strategy = _policy({"AAA": 0.7, "BBB": 0.3, "CCC": 0.5})
+
+    predictions = strategy.predictions(_ctx(policy_market))
+
+    assert set(predictions) == {"AAA", "BBB", "CCC"}  # DDD, EEE : pas de ligne
+    aaa = predictions["AAA"]
+    assert isinstance(aaa, Prediction)
+    assert (aaa.symbol, aaa.p, aaa.status) == ("AAA", 0.7, "BUY")
+    assert aaa.confidence == pytest.approx(0.7)
+    assert predictions["BBB"].status == "SELL"
+    assert predictions["BBB"].confidence == pytest.approx(0.7)  # max(p, 1 - p)
+    assert predictions["CCC"].status == "HOLD"
+    assert predictions["CCC"].confidence == 0.5
+    assert all(p.explanation == () for p in predictions.values())
+
+
+def test_predictions_exclude_benchmark_and_empty_without_model(policy_market: MarketData) -> None:
+    strategy = _policy({"AAA": 0.7, BENCHMARK: 0.9})
+    family = SpyFamily()
+    untrained = MlClassifier(
+        id=family.name,
+        params=MlClassifierParams(family=family.name, seed=0),
+        cache=strategy.cache,
+        family=family,
+        hyperparams=family.validate_hyperparams({}),
+    )
+
+    assert set(strategy.predictions(_ctx(policy_market))) == {"AAA"}
+    assert untrained.predictions(_ctx(policy_market), explain=True) == {}
+
+
+def test_explanation_top5_without_bias(policy_market: MarketData) -> None:
+    """Les 5 contributions de plus grande valeur absolue, biais exclu (il serait la plus
+    grande ici)."""
+    row = _row(ret_1=0.5, ret_5=-0.9, rsi_14=0.2, macd=-0.05, vol_20=0.3, atr_14=0.01)
+    model = ContribModel(bias=5.0)
+    strategy = _rows_strategy({"AAA": row}, model)
+
+    explanation = strategy.predictions(_ctx(policy_market), explain=True)["AAA"].explanation
+
+    assert explanation == (
+        ("ret_5", -0.9),
+        ("ret_1", 0.5),
+        ("vol_20", 0.3),
+        ("rsi_14", 0.2),
+        ("macd", -0.05),
+    )
+    assert all(name in FEATURE_COLUMNS for name, _ in explanation)
+
+
+def test_explanation_order_and_names(policy_market: MarketData) -> None:
+    """Ex aequo de |valeur| départagés par le nom de la feature ; convertible en
+    `FeatureContribution` (contrat §4)."""
+    row = _row(rsi_14=0.4, ret_1=-0.4, macd=0.4, ret_20=0.1, spy_ret_1=0.1, vol_20=0.1)
+    strategy = _rows_strategy({"AAA": row}, ContribModel())
+
+    explanation = strategy.predictions(_ctx(policy_market), explain=True)["AAA"].explanation
+
+    assert [name for name, _ in explanation] == ["macd", "ret_1", "rsi_14", "ret_20", "spy_ret_1"]
+    contributions = [FeatureContribution(feature=n, contribution=c) for n, c in explanation]
+    signal = Signal(
+        strategy_id="lgbm_dir5", symbol="AAA", action="BUY", confidence=0.6,
+        target_weight=0.1, horizon_days=5, explanation=contributions,
+    )  # fmt: skip
+    assert signal.explanation is not None
+    assert len(signal.explanation) == 5
+
+
+def test_explanation_values_match_model(policy_market: MarketData) -> None:
+    """Avec LightGBM : les valeurs viennent de `contributions` (log-odds) de la ligne."""
+    row_a = _row(ret_1=0.3, rsi_14=-0.2)
+    row_b = _row(ret_5=0.7)
+    model = ContribModel()
+    strategy = _rows_strategy({"AAA": row_a, "BBB": row_b}, model)
+
+    predictions = strategy.predictions(_ctx(policy_market), explain=True)
+
+    assert predictions["BBB"].explanation[0] == ("ret_5", 0.7)
+    assert predictions["AAA"].explanation[:2] == (("ret_1", 0.3), ("rsi_14", -0.2))
+    assert model.contribution_calls == 1  # une seule passe pour toutes les lignes de la séance
+
+
+def test_explain_false_skips_contributions(policy_market: MarketData) -> None:
+    model = ContribModel()
+    strategy = _rows_strategy({"AAA": _row(ret_1=0.4)}, model)
+
+    strategy.predictions(_ctx(policy_market))
+    strategy.decide(_ctx(policy_market))
+
+    assert model.contribution_calls == 0

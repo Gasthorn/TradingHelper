@@ -14,22 +14,44 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Annotated, Literal
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from tradinghelper.features.builder import FEATURE_COLUMNS
 from tradinghelper.features.labels import DirectionArrays, direction_arrays
 from tradinghelper.models.dataset import FeatureCache, temporal_split, training_rows
 from tradinghelper.strategies._common import candidates, held
 from tradinghelper.strategies.base import TargetWeights
 
 if TYPE_CHECKING:
-    from tradinghelper.data.market import MarketDataView, PriceHistory
+    from tradinghelper.data.market import FloatArray, MarketDataView, PriceHistory
     from tradinghelper.models.family import FittedModel, ModelFamily
     from tradinghelper.strategies.base import DecisionContext
 
 Status = Literal["BUY", "SELL", "HOLD"]
+
+#: Nombre de contributions de l'explication d'un signal (R13, contrat §4 `MAX_EXPLANATION`).
+EXPLANATION_SIZE = 5
+
+
+@dataclass(frozen=True)
+class Prediction:
+    """Prédiction d'un candidat à une séance (R12, R13).
+
+    `confidence = max(p, 1 - p)` (F07, P8) ; `explanation` : les 5 contributions de plus grande
+    valeur absolue (log-odds, biais exclu), triées par `(-|valeur|, nom)`, vide si non demandée.
+    """
+
+    symbol: str
+    p: float
+    status: Status
+    confidence: float
+    explanation: tuple[tuple[str, float], ...] = ()
+
 
 #: Labels d'entraînement d'une vue (point d'injection des tests d'apprentissage, critère 1).
 #: Par défaut : `direction_arrays(history, until, params.h, params.threshold)`.
@@ -134,32 +156,45 @@ class MlClassifier:
           du plafond reste en cash ;
         - `None` sans modèle, ou s'il n'y a ni BUY ni SELL portant sur une position détenue.
         """
-        if self._model is None:
-            return None
-        probabilities = self._probabilities(ctx.date)
+        predictions = self.predictions(ctx)
         universe = candidates(ctx)
-        statuses = {s: self._status(probabilities.get(s)) for s in universe}
-        holding = held(ctx)
+        statuses = {s: predictions[s].status if s in predictions else "HOLD" for s in universe}
         buys = [s for s in universe if statuses[s] == "BUY"]
-        if not buys and not any(statuses[s] == "SELL" for s in holding):
+        if not buys and not any(statuses[s] == "SELL" for s in held(ctx)):
             return None
+        probabilities = {s: prediction.p for s, prediction in predictions.items()}
         return TargetWeights(
             self._target_weights(ctx.weights, statuses, probabilities, buys),
-            {s: f"signal p={probabilities[s]:.4f}" for s in universe if s in probabilities},
+            {s: f"signal p={prediction.p:.4f}" for s, prediction in predictions.items()},
         )
 
-    def _probabilities(self, day: date) -> dict[str, float]:
-        """`p` de chaque symbole qui a une ligne de features à `day` (`rows_on`, P1)."""
-        assert self._model is not None
-        symbols, matrix = self.cache.rows_on(day)
-        if symbols.size == 0:
+    def predictions(self, ctx: DecisionContext, *, explain: bool = False) -> dict[str, Prediction]:
+        """Prédiction de chaque candidat (benchmark exclu) qui a une ligne de features à
+        `ctx.date` ; seules ces lignes du cache sont lues (P1). Vide sans modèle. Avec
+        `explain`, ajoute les 5 contributions principales (une passe `contributions`)."""
+        if self._model is None:
             return {}
+        symbols, matrix = self.cache.rows_on(ctx.date)
+        universe = set(candidates(ctx))
+        keep = np.array([s in universe for s in symbols.tolist()], dtype=bool)
+        if not keep.any():
+            return {}
+        symbols, matrix = symbols[keep], matrix[keep]
         p = self._model.predict(matrix)
-        return {str(s): float(v) for s, v in zip(symbols.tolist(), p.tolist(), strict=True)}
+        contributions = self._model.contributions(matrix) if explain else None
+        result: dict[str, Prediction] = {}
+        for i, symbol in enumerate(symbols.tolist()):
+            value = float(p[i])
+            result[str(symbol)] = Prediction(
+                symbol=str(symbol),
+                p=value,
+                status=self._status(value),
+                confidence=max(value, 1.0 - value),
+                explanation=() if contributions is None else _top_contributions(contributions[i]),
+            )
+        return result
 
-    def _status(self, p: float | None) -> Status:
-        if p is None:
-            return "HOLD"
+    def _status(self, p: float) -> Status:
         if p > self.params.buy_threshold:
             return "BUY"
         if p < self.params.sell_threshold:
@@ -189,3 +224,12 @@ class MlClassifier:
 
     def __repr__(self) -> str:
         return f"MlClassifier(id={self._id!r}, family={self.params.family!r})"
+
+
+def _top_contributions(row: FloatArray) -> tuple[tuple[str, float], ...]:
+    """Les `EXPLANATION_SIZE` contributions de plus grande valeur absolue, triées par
+    `(-|valeur|, nom de feature)`."""
+    pairs = sorted(
+        zip(FEATURE_COLUMNS, row.tolist(), strict=True), key=lambda item: (-abs(item[1]), item[0])
+    )
+    return tuple((name, float(value)) for name, value in pairs[:EXPLANATION_SIZE])

@@ -204,7 +204,7 @@
     `tests/strategies/test_ml_classifier.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T16** Prédictions et explication — R13
+- [x] **T16** Prédictions et explication — R13
   - Tests : `tests/strategies/test_ml_classifier.py` :
     - `::test_predictions_fields` (`p`, statut, confiance `max(p, 1 − p)`) ;
     - `::test_explanation_top5_without_bias` ;
