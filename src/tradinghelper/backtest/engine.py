@@ -5,7 +5,8 @@ Pour chaque séance NYSE `t` simulée :
 1. dividendes dont la date ex est `t` (R12) ;
 2. exécution à l'ouverture des ordres décidés à la séance précédente (R9) ;
 3. valorisation à la clôture de référence et ajout de `(t, E_t, cash_t)` à la courbe (R7) ;
-4. décision de la stratégie sur une vue limitée à `t` (P1), transformée en ordres (R8).
+4. décision de la stratégie sur une vue limitée à `t` (P1), transformée en ordres (R8), puis
+   appel de l'observateur facultatif `on_decision` (F04 A7, ADR 0005).
 
 Les données sont alignées une fois sur la grille des séances (matrices `séances x symboles`) :
 la boucle ne fait que des lectures indexées (R21).
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from fractions import Fraction
@@ -40,6 +42,13 @@ if TYPE_CHECKING:
     from tradinghelper.config import BacktestConfig
     from tradinghelper.data.market import FloatArray, MarketData
     from tradinghelper.strategies.base import Strategy, TargetWeights
+
+#: Observateur de décision (F04 A7, ADR 0005) : appelé à la fin de l'étape 4 de chaque séance
+#: simulée avec le contexte, le résultat de `decide` et les ordres en attente créés à cette séance
+#: (`()` si `decide` renvoie `None`). En lecture seule : il ne modifie ni l'état ni la décision.
+type DecisionObserver = Callable[
+    [DecisionContext, TargetWeights | None, tuple[PendingOrder, ...]], None
+]
 
 #: Seuil de détection d'un dividende : `1 - f_{t-1} / f_t` (R12).
 DIVIDEND_MIN_RATIO: Final = 5e-4
@@ -396,12 +405,16 @@ def run(
     state: PortfolioState | None = None,
     *,
     calendar: NyseCalendar | None = None,
+    on_decision: DecisionObserver | None = None,
 ) -> PortfolioState:
     """Simule les séances NYSE de `[start, end]` (bornées par `market_data.last_date`).
 
     Sans `state` : nouveau portefeuille né à la première séance `>= start`. Avec `state` :
     reprise à la séance qui suit `state.as_of` (`start` doit valoir `None`). L'état reçu n'est
     jamais modifié : un nouvel état est renvoyé.
+
+    `on_decision` (F04 A7) est appelé après la décision de chaque séance simulée ; sans lui, le
+    résultat est identique (R16).
     """
     calendar = calendar or NyseCalendar()
     if state is None:
@@ -475,6 +488,7 @@ def run(
             equity=equity,
         )
         target = strategy.decide(ctx)
+        pending = ()
         if target is not None:
             validate_weights(target, market_data.tradable)
             pending = _orders(
@@ -489,6 +503,8 @@ def run(
                 tradable=market_data.tradable,
                 min_rebalance=config.min_rebalance,
             )
+        if on_decision is not None:
+            on_decision(ctx, target, pending)
 
     return dataclasses.replace(
         state,

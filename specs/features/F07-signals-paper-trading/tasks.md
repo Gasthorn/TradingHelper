@@ -88,16 +88,19 @@
 
 ## Moteur et stratégies
 
-- [ ] **T6** Observateur de décision de `engine.run` (F04 A7) — R9
+- [x] **T6** Observateur de décision de `engine.run` (F04 A7) — R9
   - Tests : `tests/backtest/test_engine.py` :
-    - `::test_observer_called_each_session` (une fois par séance simulée, dans l'ordre, `ctx.date` correct) ;
-    - `::test_observer_receives_result_and_orders` (`TargetWeights` ou `None` ; ordres de la séance égaux aux
-      `pending_orders` de l'état final à la dernière séance ; `()` quand `decide` renvoie `None`) ;
-    - `::test_observer_does_not_change_result` (états égaux avec et sans observateur, sur la fixture du test de
-      propriété existant) ;
+    - `::test_observer_called_each_session` (une fois par séance simulée, dans l'ordre, même contexte que `decide`),
+      `::test_observer_called_for_resumed_sessions_only`, `::test_observer_not_called_when_already_up_to_date` ;
+    - `::test_observer_receives_result_and_orders` (`TargetWeights` ou `None` ; ordres de la dernière séance égaux aux
+      `pending_orders` de l'état final ; `()` quand `decide` renvoie `None`), `::test_observer_sees_orders_of_each_session`
+      (ordres décidés à `t`, exécutés à `t+1`) ;
+    - `::test_observer_does_not_change_result` et
+      `tests/backtest/test_engine_properties.py::test_observer_does_not_change_result` (propriété hypothesis, marché
+      aléatoire du test d'invariants) ;
     - `::test_observer_exception_propagates`.
   - Fichiers : `src/tradinghelper/backtest/engine.py` (`DecisionObserver`, paramètre `on_decision`),
-    `tests/backtest/test_engine.py`.
+    `tests/backtest/test_engine.py`, `tests/backtest/test_engine_properties.py`.
   - Fini quand : tests verts ; couverture de `backtest/` ≥ 90 % ; qualité verte.
 
 - [ ] **T7** Protocole `SignalAnnotator` et `MlClassifier.annotate` (F06 A1) — R9, R10

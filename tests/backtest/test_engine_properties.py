@@ -131,6 +131,27 @@ def test_invariants_hold_every_session(
     state.to_file()  # invariants du contrat §3
 
 
+@settings(max_examples=50, deadline=None)
+@given(seed=st.integers(0, 2**32 - 1), n_symbols=st.integers(1, 4))
+def test_observer_does_not_change_result(seed: int, n_symbols: int) -> None:
+    """F04 A7 (F07 T6) : un observateur ne change aucun résultat (R16)."""
+    symbols = ["AAA", "BBB", "CCC", "DDD"][:n_symbols]
+    market = _random_market(np.random.default_rng(seed), symbols)
+    config = BacktestConfig(
+        initial_capital=10_000.0, commission_fixed=1.0, commission_pct=0.001, slippage_bps=5.0
+    )
+    calls: list[date] = []
+
+    plain = run(RandomWeights(seed, (*symbols, BENCHMARK)), market, DAYS[0], DAYS[-1], config)
+    observed = run(
+        RandomWeights(seed, (*symbols, BENCHMARK)), market, DAYS[0], DAYS[-1], config,
+        on_decision=lambda ctx, _result, _orders: calls.append(ctx.date),
+    )  # fmt: skip
+
+    assert observed == plain
+    assert calls == DAYS
+
+
 def test_two_runs_equal() -> None:
     market = synthetic_market(["AAA", "BBB", "CCC"], DAYS, seed=11)
     config = BacktestConfig(

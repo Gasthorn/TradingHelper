@@ -673,3 +673,99 @@ def test_dividend_with_previous_row_before_simulation() -> None:
     state = run(Idle(), market, None, DAYS[6], NO_COSTS, held)
 
     assert state.events == (Event(DAYS[5], "dividend", "AAPL", 20.0),)
+
+
+# --- F04 A7 (F07 T6) : observateur de décision ------------------------------------------------
+
+
+@dataclass
+class Recorder:
+    """Observateur qui enregistre `(ctx, résultat, ordres)` de chaque séance."""
+
+    calls: list[tuple[DecisionContext, TargetWeights | None, tuple[PendingOrder, ...]]] = field(
+        default_factory=list
+    )
+
+    def __call__(
+        self, ctx: DecisionContext, result: TargetWeights | None, orders: tuple[PendingOrder, ...]
+    ) -> None:
+        self.calls.append((ctx, result, orders))
+
+
+def test_observer_called_each_session() -> None:
+    recorder = Recorder()
+    strategy = Idle()
+
+    run(strategy, _market(AAPL=[100.0] * 10), DAYS[0], DAYS[-1], CONFIG, on_decision=recorder)
+
+    assert [ctx.date for ctx, _, _ in recorder.calls] == DAYS
+    assert [ctx for ctx, _, _ in recorder.calls] == strategy.seen  # le contexte passé à decide
+    assert all(result is None and orders == () for _, result, orders in recorder.calls)
+
+
+def test_observer_called_for_resumed_sessions_only() -> None:
+    market = _market(AAPL=[100.0] * 10)
+    first = run(Idle(), market, DAYS[0], DAYS[4], CONFIG)
+    recorder = Recorder()
+
+    run(Idle(), market, None, DAYS[-1], CONFIG, first, on_decision=recorder)
+
+    assert [ctx.date for ctx, _, _ in recorder.calls] == DAYS[5:]
+
+
+def test_observer_not_called_when_already_up_to_date() -> None:
+    market = _market(AAPL=[100.0] * 10)
+    state = run(Idle(), market, DAYS[0], DAYS[-1], CONFIG)
+    recorder = Recorder()
+
+    assert run(Idle(), market, None, DAYS[-1], CONFIG, state, on_decision=recorder) == state
+    assert recorder.calls == []
+
+
+def test_observer_receives_result_and_orders() -> None:
+    market = _market(AAPL=[100.0] * 10)
+    target = TargetWeights({"AAPL": 0.5}, {"AAPL": "signal p=0.6100"})
+    recorder = Recorder()
+
+    state = run(DecideOn(DAYS[-1], target), market, DAYS[0], DAYS[-1], CONFIG, on_decision=recorder)
+
+    *before, (ctx, result, orders) = recorder.calls
+    assert all(r is None and o == () for _, r, o in before)
+    assert ctx.date == DAYS[-1]
+    assert result is target
+    assert orders == state.pending_orders
+    assert _summary(orders) == [("AAPL", "BUY", 50)]
+    assert orders[0].reason == "signal p=0.6100"
+
+
+def test_observer_sees_orders_of_each_session() -> None:
+    """Les ordres reçus à `t` sont ceux décidés à `t`, exécutés à `t+1` (P1)."""
+    market = _priced(AAPL=([100.0] * 10, [100.0] * 10))
+    recorder = Recorder()
+
+    state = run(
+        Scripted({DAYS[0]: {"AAPL": 0.4}, DAYS[2]: {}}),
+        market, DAYS[0], DAYS[3], NO_COSTS, on_decision=recorder,
+    )  # fmt: skip
+
+    summaries = [_summary(orders) for _, _, orders in recorder.calls]
+    assert summaries == [[("AAPL", "BUY", 40)], [], [("AAPL", "SELL", 40)], []]
+    assert [(t.date, t.side) for t in state.trades] == [(DAYS[1], "BUY"), (DAYS[3], "SELL")]
+
+
+def test_observer_does_not_change_result() -> None:
+    market = _priced(AAPL=([100.0 + i for i in range(10)], [100.5 + i for i in range(10)]))
+    plan = {DAYS[0]: {"AAPL": 0.4}, DAYS[3]: {"AAPL": 0.9}, DAYS[6]: {}, DAYS[8]: {"AAPL": 0.2}}
+
+    plain = run(Scripted(plan), market, DAYS[0], DAYS[-1], CONFIG)
+    observed = run(Scripted(plan), market, DAYS[0], DAYS[-1], CONFIG, on_decision=Recorder())
+
+    assert observed == plain
+
+
+def test_observer_exception_propagates() -> None:
+    def failing(*_: object) -> None:
+        raise RuntimeError("observateur en échec")
+
+    with pytest.raises(RuntimeError, match="observateur en échec"):
+        run(Idle(), _market(AAPL=[100.0] * 10), DAYS[0], DAYS[-1], CONFIG, on_decision=failing)
