@@ -7,7 +7,8 @@ prix synthétiques seedés, rapports de run et signaux de `tests/fixtures/export
 - `empty` : univers sans aucun fichier de prix (`data_as_of: null`, premier run) ;
 - `m1` : AAPL (300 séances, dates des signaux incluses), BRK.B (150 séances : `sma200`
   entièrement nulle, symbole à point), NVDA (cours sous 1 $), SPY (benchmark), rapports de run ;
-- `m1-signals` : `m1` + signaux (BUY le 2026-11-20 et SELL le 2026-11-23 sur AAPL).
+- `m1-signals` : `m1` + signaux (BUY le 2026-11-20 et SELL le 2026-11-23 sur AAPL ; BUY de la
+  baseline `sma_cross` à confiance `null` sur NVDA le 2026-11-23, F07 R17).
 
 Régénération : `uv run python tests/dashboard_fixtures.py` (`--check` : code 1 si périmé).
 """

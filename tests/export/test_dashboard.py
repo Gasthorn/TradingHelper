@@ -446,7 +446,7 @@ def test_signals_fixture_markers_on_aapl(tmp_path: Path) -> None:
         {"date": "2026-11-23", "strategy_id": "lgbm_dir5_v3", "action": "SELL", "confidence": 0.38},
     ]
     msft = _json(paths["out"] / "tickers" / "MSFT.json")
-    assert [m["strategy_id"] for m in msft["markers"]] == ["sma_cross"]
+    assert [(m["strategy_id"], m["confidence"]) for m in msft["markers"]] == [("sma_cross", None)]
 
 
 def _digests(root: Path) -> dict[str, str]:

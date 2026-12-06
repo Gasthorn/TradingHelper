@@ -48,7 +48,7 @@
   - Note : la partie Python de T3 a été déplacée ici. Avec une confiance de signal facultative, `export/build.py` ne
     passait plus `mypy --strict` sans le marqueur facultatif.
 
-- [ ] **T3** Marqueurs à confiance `null` : fixture et dashboard M1 — R17
+- [x] **T3** Marqueurs à confiance `null` : fixture et dashboard M1 — R17
   - Tests (écrits d'abord) :
     - `dashboard/src/lib/markers.test.ts` : un marqueur à confiance `null` est filtré et trié comme les autres ;
     - `dashboard/e2e/ticker.spec.ts` : fixture `m1-signals`, symbole autre qu'AAPL, détail « confiance — » ; les

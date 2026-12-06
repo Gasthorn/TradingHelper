@@ -71,6 +71,24 @@ describe("visibleMarkers (R17, P8)", () => {
     expect(visibleMarkers(MARKERS, "buy_hold", DATES, STRATEGIES)).toEqual([]);
   });
 
+  it("garde un marqueur de baseline à confiance null, filtré et trié comme les autres (F07 R17)", () => {
+    const withNull: ExportMarker[] = [
+      ...MARKERS.slice(0, 2),
+      { date: "2026-11-20", strategy_id: "zeta", action: "BUY", confidence: null },
+      ...MARKERS.slice(2),
+    ];
+    const all = visibleMarkers(withNull, null, DATES, STRATEGIES);
+    expect(all.map((m) => [m.date, m.strategy_id])).toEqual([
+      ["2026-11-20", "lgbm_dir5_v3"],
+      ["2026-11-20", "sma_cross"],
+      ["2026-11-20", "zeta"],
+      ["2026-11-23", "lgbm_dir5_v3"],
+    ]);
+    const [only] = visibleMarkers(withNull, "zeta", DATES, STRATEGIES);
+    expect(only).toMatchObject({ strategy_id: "zeta", confidence: null, known: false });
+    expect(strategyOptions(withNull)).toEqual(["lgbm_dir5_v3", "sma_cross", "zeta"]);
+  });
+
   it("ne modifie pas les marqueurs d'entrée", () => {
     const copy = structuredClone(MARKERS);
     visibleMarkers(MARKERS, null, DATES, STRATEGIES);
