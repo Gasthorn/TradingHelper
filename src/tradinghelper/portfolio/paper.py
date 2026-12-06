@@ -7,6 +7,7 @@ les séances, en reprise incrémentale depuis `as_of` (P2 : un seul moteur).
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING
@@ -83,6 +84,19 @@ def last_model_used(state: PortfolioState) -> str | None:
     return None
 
 
+def held_symbols(states: Iterable[PortfolioState]) -> set[str]:
+    """Symboles détenus (positions et ordres en attente) de `states` : à charger même s'ils ont
+    quitté l'univers (`extra_symbols` de `load_market_data`, R1)."""
+    return {
+        symbol
+        for state in states
+        for symbol in (
+            *(p.symbol for p in state.positions),
+            *(o.symbol for o in state.pending_orders),
+        )
+    }
+
+
 def advance(
     entry: StrategyEntry,
     strategy: Strategy,
@@ -106,6 +120,10 @@ def advance(
       les précède donc, R6) ; plus de champion alors qu'un modèle a déjà décidé : `failed` ;
     - sinon `engine.run(strategy, market, None, D, config, state)` : reprise à la séance qui
       suit `as_of` (ou à `inception`), jusqu'à `D` ; `as_of == D` donne `unchanged`.
+
+    Toute erreur levée pendant `engine.run` (`EngineError`, `InvalidTargetWeights`, symbole
+    détenu absent des données, erreur de la stratégie) donne `failed` avec `error` = type et
+    message (R13) ; l'état reçu n'est jamais modifié (les états sont immuables).
 
     La décision du moteur à `D` est capturée par l'observateur `on_decision` (R9, P2) : `decide`
     n'est appelé que par le moteur ; `annotate` (`SignalAnnotator`) une seule fois, avec le
@@ -172,9 +190,13 @@ def advance(
             )
         )
 
-    simulated = engine.run(
-        strategy, market, None, signal_date, config, state, calendar=calendar, on_decision=observe
-    )
+    try:
+        simulated = engine.run(
+            strategy, market, None, signal_date, config, state, calendar=calendar,
+            on_decision=observe,
+        )  # fmt: skip
+    except Exception as exc:  # R13, P7 : une stratégie en échec n'arrête pas les autres
+        return result("failed", None, error=f"{type(exc).__name__}: {exc}")
     sessions = len(simulated.equity_curve) - len(state.equity_curve)
     if not sessions:
         return result("unchanged", simulated)

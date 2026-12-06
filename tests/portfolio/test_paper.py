@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -11,7 +11,7 @@ import pytest
 
 from market_fixtures import BASELINE_DAYS, BASELINE_EX_DATE, baseline_market
 from paper_fixtures import CALENDAR, CONFIG, PAPER_DAYS, PAPER_MARKET, entry, market_until
-from tradinghelper.backtest.state import PortfolioState
+from tradinghelper.backtest.state import PortfolioState, Position
 from tradinghelper.config import BacktestConfig, StrategyEntry
 from tradinghelper.data.market import MarketDataView
 from tradinghelper.portfolio.paper import (
@@ -19,6 +19,7 @@ from tradinghelper.portfolio.paper import (
     advance,
     check_inception,
     first_session,
+    held_symbols,
     last_model_used,
 )
 from tradinghelper.portfolio.signals import signals_for
@@ -436,3 +437,111 @@ def test_last_model_used() -> None:
     assert last_model_used(_ml(None, D, None).state) is None  # type: ignore[arg-type]
     assert last_model_used(first) == MODEL_A
     assert last_model_used(second) == MODEL_C
+
+
+# --- T17 : isolation des erreurs d'une stratégie (R13) -------------------------------------------
+
+
+@dataclass
+class Faulty:
+    """Stratégie dont `decide` renvoie des poids invalides ou lève une erreur quelconque."""
+
+    mode: str
+    id: str = "buy_hold"
+    seed: int | None = None
+
+    def fit(self, history: MarketDataView, until: date) -> None:
+        return None
+
+    def decide(self, ctx: DecisionContext) -> TargetWeights | None:
+        if self.mode == "poids_invalides":
+            return TargetWeights({"AAA": 0.8, "BBB": 0.8})
+        raise RuntimeError("bug de la stratégie")
+
+
+def _holding_unknown(state: PortfolioState) -> PortfolioState:
+    """État qui détient un symbole absent des données de marché."""
+    ghost = Position(symbol="ZZZ", qty=1, avg_cost=10.0, last_close=10.0)
+    _, equity, cash = state.equity_curve[-1]
+    curve = (*state.equity_curve[:-1], (state.as_of, equity + 10.0, cash))
+    return replace(
+        state, positions=tuple(sorted((*state.positions, ghost), key=lambda p: p.symbol)),
+        equity_curve=curve,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("poids_invalides", "InvalidTargetWeights: somme des poids"),
+        ("symbole_absent", "EngineError: symboles détenus absents des données de marché : ZZZ"),
+        ("erreur_strategie", "RuntimeError: bug de la stratégie"),
+    ],
+)
+def test_engine_error_marks_failed(case: str, expected: str) -> None:
+    """Erreur levée pendant `engine.run` : statut `failed`, `error` = type et message, aucun
+    état renvoyé ; l'état reçu n'est pas modifié."""
+    state = _advance(entry(), None, D).state
+    assert state is not None
+    if case == "symbole_absent":
+        state = _holding_unknown(state)
+        strategy: Strategy = build(entry())
+    else:
+        strategy = Faulty(case)
+    before = state.to_file()
+
+    run = _advance(entry(), state, PAPER_DAYS[12], strategy=strategy)
+
+    assert run.status == "failed"
+    assert (run.state, run.changed, run.sessions, run.snapshot) == (None, False, 0, None)
+    assert run.error is not None
+    assert run.error.startswith(expected)
+    assert state.to_file() == before
+
+
+def test_failed_ml_keeps_received_state() -> None:
+    """Échec après l'insertion du `model_switch` (champion changé) : l'état reçu reste sans
+    l'événement."""
+    state = _ml(None, D, MODEL_A).state
+    assert state is not None
+    ghost = _holding_unknown(state)
+    before = ghost.to_file()
+
+    run = _ml(ghost, PAPER_DAYS[12], MODEL_B)
+
+    assert run.status == "failed"
+    assert run.error is not None
+    assert run.error.startswith("EngineError: ")
+    assert ghost.to_file() == before
+    assert _switches(ghost) == [(D, None, MODEL_A)]
+
+
+def test_keyboard_interrupt_not_swallowed() -> None:
+    """Seules les erreurs (`Exception`) sont isolées : une interruption arrête la commande."""
+
+    @dataclass
+    class Interrupted(Faulty):
+        def decide(self, ctx: DecisionContext) -> TargetWeights | None:
+            raise KeyboardInterrupt
+
+    state = _advance(entry(), None, D).state
+    with pytest.raises(KeyboardInterrupt):
+        _advance(entry(), state, PAPER_DAYS[12], strategy=Interrupted("x"))
+
+
+def test_held_symbols() -> None:
+    """Union des symboles des positions et des ordres en attente de plusieurs états (symboles
+    à charger hors univers, R1)."""
+    started = _advance(entry(), None, D).state  # ordres en attente, pas encore de position
+    holding = _advance(entry(), started, PAPER_DAYS[12]).state
+    assert started is not None
+    assert holding is not None
+    pending_only = {o.symbol for o in started.pending_orders}
+    ghost = _holding_unknown(holding)
+
+    assert held_symbols([]) == set()
+    assert held_symbols([PortfolioState.initial("x", D, 1.0, None)]) == set()
+    assert held_symbols([started]) == pending_only
+    assert held_symbols([started, ghost]) == pending_only | {
+        p.symbol for p in holding.positions
+    } | {"ZZZ"} | {o.symbol for o in holding.pending_orders}

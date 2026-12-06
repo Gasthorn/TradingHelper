@@ -223,7 +223,7 @@
     `tests/portfolio/test_paper.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T17** [P] Isolation des erreurs d'une stratégie — R13
+- [x] **T17** [P] Isolation des erreurs d'une stratégie — R13
   - Tests : `tests/portfolio/test_paper.py::test_engine_error_marks_failed[...]` (`EngineError`,
     `InvalidTargetWeights`, symbole détenu absent des données → statut `failed`, `error` = type et message, état
     `None`, état reçu inchangé) ; `::test_held_symbols` (positions et ordres en attente de plusieurs états, union).
