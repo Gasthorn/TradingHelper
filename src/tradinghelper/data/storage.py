@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import JsonValue, ValidationError
 
+from tradinghelper.backtest.state import PortfolioState
 from tradinghelper.config import UniverseConfig, find_repo_root
 from tradinghelper.data.market import MarketData, MarketDataError
 from tradinghelper.data.quality import check_file
@@ -30,6 +31,7 @@ from tradinghelper.schemas import (
     IngestRun,
     OosEquityFile,
     PaperRun,
+    PortfolioFile,
     PricesFile,
     RunReport,
     ValidateRun,
@@ -77,6 +79,16 @@ def baselines_path(root: Path) -> Path:
     return root / "backtests" / "baselines.json"
 
 
+def portfolios_dir(root: Path) -> Path:
+    """`{root}/portfolios` : portefeuilles fictifs de `th paper` (contrat §3, F07)."""
+    return root / "portfolios"
+
+
+def portfolio_path(root: Path, strategy_id: str) -> Path:
+    """`{root}/portfolios/{strategy_id}.json` (contrat §3)."""
+    return portfolios_dir(root) / f"{strategy_id}.json"
+
+
 def prices_data_hash(root: Path, symbols: Iterable[str]) -> str:
     """Empreinte des fichiers de prix chargés (contrat §8, F05 R14) : `"sha256:"` + SHA-256
     hexadécimal de la concaténation, par symbole distinct trié, de `"{SYMBOL}\\n"` (UTF-8) suivi
@@ -114,6 +126,18 @@ def atomic_write_text(path: Path, text: str) -> None:
 def atomic_write_json(path: Path, data: JsonValue) -> None:
     """JSON indenté de 2 espaces, UTF-8 non échappé, saut de ligne final, écrit atomiquement."""
     atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def write_text_if_changed(path: Path, text: str) -> bool:
+    """Écrit `text` atomiquement sauf si le fichier contient déjà exactement ces octets
+    (F07 R7 : relance idempotente, `mtime` inchangé). Renvoie `True` si le fichier a été écrit.
+    Un fichier existant illisible est remplacé."""
+    data = text.encode(ENCODING)
+    with contextlib.suppress(OSError):
+        if path.read_bytes() == data:
+            return False
+    atomic_write_text(path, text)
+    return True
 
 
 def _dumps_bar(bar: Bar) -> str:
@@ -164,6 +188,73 @@ def dumps_oos_equity(curve: OosEquityFile) -> str:
         f'  "equity_curve": [\n{rows}\n  ]\n'
         "}\n"
     )
+
+
+def _json_list(key: str, items: Sequence[JsonValue], *, last: bool = False) -> str:
+    """`"key": [...]` : un élément JSON par ligne (indentation 4), `[]` si vide."""
+    end = "" if last else ","
+    if not items:
+        return f'  "{key}": []{end}'
+    lines = ",\n".join(f"    {json.dumps(item, ensure_ascii=False)}" for item in items)
+    return f'  "{key}": [\n{lines}\n  ]{end}'
+
+
+def dumps_portfolio(file: PortfolioFile) -> str:
+    """Sérialisation canonique d'un portefeuille fictif (contrat §3, F07 R7).
+
+    Clés dans l'ordre du contrat, indentation 2, chaque élément de `positions`, `equity_curve`,
+    `trades`, `pending_orders` et `events` sur une ligne (clés dans l'ordre du contrat),
+    flottants en représentation la plus courte (`repr`, aller-retour exact), LF, saut de ligne
+    final. Deux sérialisations d'un même état sont identiques octet pour octet.
+    """
+    data = file.model_dump(mode="json")
+    header = [
+        f'  "{key}": {json.dumps(data[key], ensure_ascii=False)},'
+        for key in ("schema_version", "strategy_id", "inception", "initial_capital", "seed",
+                    "as_of", "cash")
+    ]  # fmt: skip
+    lists = [
+        _json_list(key, data[key], last=key == "events")
+        for key in ("positions", "equity_curve", "trades", "pending_orders", "events")
+    ]
+    return "{\n" + "\n".join(header + lists) + "\n}\n"
+
+
+# --- Portefeuilles fictifs (F07) ----------------------------------------------------------------
+
+
+class PortfolioFileError(Exception):
+    """Portefeuille illisible ou non conforme au contrat §3 (F07 R13 : seule sa stratégie
+    échoue)."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        self.path = path
+        self.reason = reason
+        super().__init__(f"{path.as_posix()}: {reason}")
+
+
+def read_portfolio(path: Path) -> PortfolioState | None:
+    """État du portefeuille de `path` ; `None` s'il n'existe pas. `PortfolioFileError` s'il est
+    illisible, n'est pas du JSON UTF-8 valide ou viole le contrat §3 (invariants compris)."""
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise PortfolioFileError(path, f"fichier illisible ({exc.strerror})") from exc
+    try:
+        data = json.loads(raw.decode(ENCODING))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PortfolioFileError(path, f"JSON invalide ({exc})") from exc
+    try:
+        file = PortfolioFile.model_validate(data)
+    except ValidationError as exc:
+        error = exc.errors(include_url=False)[0]
+        location = ".".join(str(part) for part in error["loc"])
+        message = str(error["msg"]).removeprefix("Value error, ")
+        where = f"{location}: " if location else ""
+        raise PortfolioFileError(path, f"non conforme au contrat : {where}{message}") from exc
+    return PortfolioState.from_file(file)
 
 
 # --- Lecture et écriture des fichiers de prix --------------------------------------------------

@@ -127,7 +127,7 @@
 
 ## Stockage
 
-- [ ] **T9** Portefeuilles : chemins, lecture, sérialisation canonique — R7
+- [x] **T9** Portefeuilles : chemins, lecture, sérialisation canonique — R7
   - Tests : `tests/data/test_storage.py` :
     - `::test_dumps_portfolio_canonical` (clés dans l'ordre §3, indentation 2, LF, saut final, un élément de
       `positions`, `equity_curve`, `trades`, `pending_orders`, `events` par ligne, flottants en représentation la plus

@@ -13,10 +13,12 @@ import numpy as np
 import pytest
 
 from synthetic import sample_universe, write_synthetic_prices
+from tradinghelper.backtest.state import Event, PendingOrder, PortfolioState, Position, Trade
 from tradinghelper.data import storage
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.market import MarketData, MarketDataError
 from tradinghelper.data.storage import (
+    PortfolioFileError,
     PricesFileError,
     RunReportError,
     append_run_report_entry,
@@ -25,16 +27,21 @@ from tradinghelper.data.storage import (
     baselines_path,
     data_dir,
     dumps_oos_equity,
+    dumps_portfolio,
     dumps_prices,
     load_market_data,
+    portfolio_path,
+    portfolios_dir,
     prices_data_hash,
     prices_dir,
     prices_path,
+    read_portfolio,
     read_prices,
     read_run_reports,
     run_report_path,
     update_run_report,
     write_prices_if_changed,
+    write_text_if_changed,
 )
 from tradinghelper.schemas import (
     PRICE_COLUMNS,
@@ -1000,3 +1007,193 @@ def test_load_market_data_is_read_only(tmp_path: Path) -> None:
     assert sorted(p.name for p in prices_dir(tmp_path).iterdir()) == sorted(
         f"{s}.json" for s in paths
     )
+
+
+# --- Portefeuilles fictifs (F07 T9, R7 ; contrat §3) --------------------------------------------
+
+PF_INCEPTION = date(2026, 12, 1)
+PF_AS_OF = date(2026, 12, 2)
+
+
+def _portfolio_state(*, as_of: date | None = PF_AS_OF) -> PortfolioState:
+    """État complet : position, deux séances, trades d'achat et de vente, ordre en attente,
+    événements `model_switch`, `split`, `dividend` ; flottants non ronds (repr la plus courte)."""
+    if as_of is None:
+        return PortfolioState.initial("lgbm_dir5", PF_INCEPTION, 10000.0, seed=None)
+    return PortfolioState(
+        strategy_id="lgbm_dir5",
+        inception=PF_INCEPTION,
+        initial_capital=10000.0,
+        seed=None,
+        as_of=PF_AS_OF,
+        cash=7798.3,
+        positions=(Position(symbol="AAPL", qty=10, avg_cost=220.1, last_close=223.34),),
+        equity_curve=(
+            (PF_INCEPTION, 10000.0, 10000.0),
+            (PF_AS_OF, 10031.7, 7798.3),
+        ),
+        trades=(
+            Trade(
+                date=PF_AS_OF,
+                symbol="AAPL",
+                side="BUY",
+                qty=10,
+                price=220.1,
+                fees=1.0,
+                reason="signal p=0.6700",
+                realized_pnl=None,
+            ),
+            Trade(
+                date=PF_AS_OF,
+                symbol="MSFT",
+                side="SELL",
+                qty=2,
+                price=0.1 + 0.2,
+                fees=1.0,
+                reason="signal p=0.3000",
+                realized_pnl=-0.7,
+            ),
+        ),
+        pending_orders=(
+            PendingOrder(
+                decided_on=PF_AS_OF, symbol="MSFT", side="BUY", qty=4, reason="signal p=0.6100"
+            ),
+        ),
+        events=(
+            Event(
+                date=PF_AS_OF,
+                type="model_switch",
+                symbol=None,
+                value=None,
+                from_model_id=None,
+                to_model_id="lgbm_dir5_20261122_ab12cd",
+            ),
+            Event(date=PF_AS_OF, type="split", symbol="AAPL", value=4.0),
+            Event(date=PF_AS_OF, type="dividend", symbol="AAPL", value=2.4),
+        ),
+    )
+
+
+CANONICAL_PORTFOLIO = """{
+  "schema_version": 1,
+  "strategy_id": "lgbm_dir5",
+  "inception": "2026-12-01",
+  "initial_capital": 10000.0,
+  "seed": null,
+  "as_of": "2026-12-02",
+  "cash": 7798.3,
+  "positions": [
+    {"symbol": "AAPL", "qty": 10, "avg_cost": 220.1, "last_close": 223.34}
+  ],
+  "equity_curve": [
+    ["2026-12-01", 10000.0, 10000.0],
+    ["2026-12-02", 10031.7, 7798.3]
+  ],
+  "trades": [
+    {"date": "2026-12-02", "symbol": "AAPL", "side": "BUY", "qty": 10, "price": 220.1, "fees": 1.0, "reason": "signal p=0.6700", "realized_pnl": null},
+    {"date": "2026-12-02", "symbol": "MSFT", "side": "SELL", "qty": 2, "price": 0.30000000000000004, "fees": 1.0, "reason": "signal p=0.3000", "realized_pnl": -0.7}
+  ],
+  "pending_orders": [
+    {"decided_on": "2026-12-02", "symbol": "MSFT", "side": "BUY", "qty": 4, "reason": "signal p=0.6100"}
+  ],
+  "events": [
+    {"date": "2026-12-02", "type": "model_switch", "symbol": null, "value": null, "from_model_id": null, "to_model_id": "lgbm_dir5_20261122_ab12cd"},
+    {"date": "2026-12-02", "type": "split", "symbol": "AAPL", "value": 4.0, "from_model_id": null, "to_model_id": null},
+    {"date": "2026-12-02", "type": "dividend", "symbol": "AAPL", "value": 2.4, "from_model_id": null, "to_model_id": null}
+  ]
+}
+"""  # noqa: E501
+
+
+def test_portfolio_paths(tmp_path: Path) -> None:
+    assert portfolios_dir(tmp_path) == tmp_path / "portfolios"
+    assert portfolio_path(tmp_path, "lgbm_dir5") == tmp_path / "portfolios" / "lgbm_dir5.json"
+
+
+def test_dumps_portfolio_canonical() -> None:
+    """Clés dans l'ordre §3, indentation 2, un élément de liste par ligne, LF, saut final,
+    flottants en représentation la plus courte."""
+    text = dumps_portfolio(_portfolio_state().to_file())
+
+    assert text == CANONICAL_PORTFOLIO
+    assert "\r" not in text
+    assert json.loads(text) == _portfolio_state().to_file().model_dump(mode="json")
+
+
+def test_dumps_portfolio_empty_lists() -> None:
+    text = dumps_portfolio(_portfolio_state(as_of=None).to_file())
+
+    assert '  "as_of": null,\n' in text
+    for key in ("positions", "equity_curve", "trades", "pending_orders"):
+        assert f'  "{key}": [],\n' in text
+    assert text.endswith('  "events": []\n}\n')
+    assert json.loads(text)["cash"] == 10000.0
+
+
+@pytest.mark.parametrize("as_of", [PF_AS_OF, None], ids=["complet", "initial"])
+def test_portfolio_round_trip(tmp_path: Path, as_of: date | None) -> None:
+    state = _portfolio_state(as_of=as_of)
+    path = portfolio_path(tmp_path, state.strategy_id)
+
+    assert write_text_if_changed(path, dumps_portfolio(state.to_file())) is True
+
+    assert read_portfolio(path) == state
+    reread = read_portfolio(path)
+    assert reread is not None
+    assert dumps_portfolio(reread.to_file()) == path.read_bytes().decode("utf-8")
+
+
+def test_read_portfolio_missing_none(tmp_path: Path) -> None:
+    assert read_portfolio(portfolio_path(tmp_path, "absent")) is None
+
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        (b"{not json", "JSON invalide"),
+        (b"\xff\xfe", "JSON invalide"),
+        (b'{"schema_version": 1}', "non conforme au contrat"),
+        (CANONICAL_PORTFOLIO.replace('"cash": 7798.3', '"cash": 1.0').encode(), "non conforme"),
+    ],
+    ids=["json", "utf8", "champs", "invariant"],
+)
+def test_read_portfolio_invalid_raises(tmp_path: Path, content: bytes, reason: str) -> None:
+    path = portfolio_path(tmp_path, "lgbm_dir5")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(content)
+
+    with pytest.raises(PortfolioFileError, match=reason) as info:
+        read_portfolio(path)
+    assert info.value.path == path
+
+
+def test_write_text_if_changed(tmp_path: Path) -> None:
+    path = tmp_path / "sub" / "file.json"
+
+    assert write_text_if_changed(path, "a\n") is True  # dossier créé
+    assert path.read_bytes() == b"a\n"
+    past = 1_000_000_000
+    os.utime(path, (past, past))
+
+    assert write_text_if_changed(path, "a\n") is False
+    assert path.stat().st_mtime == past
+
+    assert write_text_if_changed(path, "b\n") is True
+    assert path.read_bytes() == b"b\n"
+    assert path.stat().st_mtime != past
+    assert [p.name for p in path.parent.iterdir()] == ["file.json"]  # aucun temporaire
+
+
+def test_write_text_if_changed_is_atomic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "file.json"
+    path.write_bytes(b"old\n")
+
+    def failing_replace(src: str, dst: str) -> None:
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(storage.os, "replace", failing_replace)
+    with pytest.raises(OSError, match="disque plein"):
+        write_text_if_changed(path, "new\n")
+
+    assert path.read_bytes() == b"old\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["file.json"]
