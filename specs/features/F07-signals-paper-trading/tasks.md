@@ -209,7 +209,7 @@
   - Fichiers : `src/tradinghelper/portfolio/paper.py` (`first_session`, observateur), `tests/portfolio/test_paper.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T16** Événement `model_switch` — R6
+- [x] **T16** Événement `model_switch` — R6
   - Tests : `tests/portfolio/test_paper.py` (stratégie ML de test dont on fixe `model_id`) :
     - `::test_no_champion_no_event` (HOLD partout, cash, aucun événement) ;
     - `::test_first_champion_from_null` ;

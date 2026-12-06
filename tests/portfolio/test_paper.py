@@ -5,14 +5,23 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from typing import Any
 
 import pytest
 
+from market_fixtures import BASELINE_DAYS, BASELINE_EX_DATE, baseline_market
 from paper_fixtures import CALENDAR, CONFIG, PAPER_DAYS, PAPER_MARKET, entry, market_until
 from tradinghelper.backtest.state import PortfolioState
 from tradinghelper.config import BacktestConfig, StrategyEntry
 from tradinghelper.data.market import MarketDataView
-from tradinghelper.portfolio.paper import StrategyRun, advance, check_inception, first_session
+from tradinghelper.portfolio.paper import (
+    StrategyRun,
+    advance,
+    check_inception,
+    first_session,
+    last_model_used,
+)
+from tradinghelper.portfolio.signals import signals_for
 from tradinghelper.strategies import StrategyConfigError, build
 from tradinghelper.strategies.base import (
     DecisionContext,
@@ -278,3 +287,152 @@ def test_created_at_d_has_snapshot() -> None:
     assert run.snapshot is not None
     assert run.snapshot.date == D
     assert run.snapshot.target is not None
+
+
+# --- T16 : événement `model_switch` (R6) ---------------------------------------------------------
+
+MODEL_A = "lgbm_dir5_20261115_9f8e7d"
+MODEL_B = "lgbm_dir5_20261122_ab12cd"
+MODEL_C = "lgbm_dir5_20261129_cd34ef"
+ML = entry(id="ml")
+
+
+@dataclass
+class FakeMl:
+    """Stratégie ML de test dont on fixe le champion courant (`current`) : sans champion,
+    `decide` renvoie `None` (F06 R12) ; sinon décisions de `buy_hold`."""
+
+    current: str | None
+    id: str = "ml"
+    seed: int | None = None
+    inner: Strategy = field(default_factory=lambda: build(entry()))
+
+    @property
+    def model_id(self) -> str | None:
+        return self.current
+
+    @property
+    def horizon_days(self) -> int:
+        return 5
+
+    def fit(self, history: MarketDataView, until: date) -> None:
+        return None
+
+    def decide(self, ctx: DecisionContext) -> TargetWeights | None:
+        return None if self.current is None else self.inner.decide(ctx)
+
+    def annotate(self, ctx: DecisionContext) -> Mapping[str, SignalAnnotation]:
+        return {}
+
+
+def _switches(state: PortfolioState | None) -> list[tuple[date, str | None, str | None]]:
+    assert state is not None
+    return [
+        (e.date, e.from_model_id, e.to_model_id) for e in state.events if e.type == "model_switch"
+    ]
+
+
+def _ml(state: PortfolioState | None, day: date, current: str | None, **kw: Any) -> StrategyRun:
+    return _advance(ML, state, day, strategy=FakeMl(current), **kw)
+
+
+def test_no_champion_no_event() -> None:
+    """Sans champion : aucune décision (HOLD partout), tout en cash, aucun événement."""
+    created = _ml(None, D, None)
+    run = _ml(created.state, PAPER_DAYS[12], None)
+
+    assert run.status == "advanced"
+    assert run.state is not None
+    assert (run.state.events, run.state.positions, run.state.trades) == ((), (), ())
+    assert run.state.cash == CONFIG.initial_capital
+    assert run.snapshot is not None
+    assert {s.action for s in signals_for(run.snapshot)} == {"HOLD"}
+    assert run.model_id is None
+
+
+def test_first_champion_from_null() -> None:
+    created = _ml(None, D, MODEL_A)
+
+    assert _switches(created.state) == [(D, None, MODEL_A)]
+    assert created.model_id == MODEL_A
+
+    started_later = _ml(_ml(None, D, None).state, PAPER_DAYS[12], MODEL_A)
+    assert _switches(started_later.state) == [(PAPER_DAYS[11], None, MODEL_A)]
+
+
+def test_two_promotions_one_event() -> None:
+    """Dernier modèle utilisé `A`, champion courant `C` (après `B`, qui n'a décidé d'aucune
+    séance) : un seul événement `A → C`, daté de la première séance simulée."""
+    state = _ml(None, D, MODEL_A).state
+
+    run = _ml(state, PAPER_DAYS[13], MODEL_C)
+
+    assert _switches(run.state) == [(D, None, MODEL_A), (PAPER_DAYS[11], MODEL_A, MODEL_C)]
+    assert MODEL_B not in str(run.state)
+    same = _ml(run.state, PAPER_DAYS[14], MODEL_C)
+    assert _switches(same.state) == _switches(run.state)  # même champion : aucun événement
+
+
+def test_switch_dated_first_simulated_session_before_dividend() -> None:
+    """Rattrapage : `model_switch` daté de la première séance simulée, placé avant le dividende
+    versé ce jour-là (contrat §3)."""
+    market = baseline_market()
+    days = list(BASELINE_DAYS)
+    ex = days.index(BASELINE_EX_DATE)
+
+    def go(state: PortfolioState | None, day: date, current: str) -> StrategyRun:
+        return advance(
+            ML, FakeMl(current), state, market.truncated(day), CONFIG, calendar=CALENDAR,
+            signal_date=day,
+        )  # fmt: skip
+
+    held = go(go(None, days[ex - 3], MODEL_A).state, days[ex - 1], MODEL_A).state
+    assert held is not None
+    assert any(p.symbol == "AAA" for p in held.positions)
+
+    run = go(held, days[ex + 1], MODEL_B)
+
+    assert run.state is not None
+    new_events = run.state.events[len(held.events) :]
+    assert [(e.date, e.type) for e in new_events[:2]] == [
+        (BASELINE_EX_DATE, "model_switch"),
+        (BASELINE_EX_DATE, "dividend"),
+    ]
+    assert run.state.to_file() is not None  # l'état reste conforme au contrat §3
+
+
+def test_rerun_no_duplicate() -> None:
+    """`as_of == D` : aucune séance simulée, donc aucun événement, même si le champion a
+    changé entre-temps."""
+    state = _ml(None, D, MODEL_A).state
+
+    run = _ml(state, D, MODEL_B)
+
+    assert run.status == "unchanged"
+    assert run.state is state
+    assert _switches(run.state) == [(D, None, MODEL_A)]
+
+
+def test_champion_missing_fails() -> None:
+    """Dernier modèle connu mais plus de champion : échec, état non renvoyé (R6, R13)."""
+    state = _ml(None, D, MODEL_A).state
+
+    run = _ml(state, PAPER_DAYS[12], None)
+
+    assert run.status == "failed"
+    assert (run.state, run.changed, run.snapshot) == (None, False, None)
+    assert run.error is not None
+    assert MODEL_A in run.error
+
+
+def test_last_model_used() -> None:
+    initial = PortfolioState.initial("ml", D, 10_000.0, None)
+    first = _ml(None, D, MODEL_A).state
+    assert first is not None
+    second = _ml(first, PAPER_DAYS[12], MODEL_C).state
+    assert second is not None
+
+    assert last_model_used(initial) is None
+    assert last_model_used(_ml(None, D, None).state) is None  # type: ignore[arg-type]
+    assert last_model_used(first) == MODEL_A
+    assert last_model_used(second) == MODEL_C

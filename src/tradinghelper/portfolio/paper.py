@@ -7,12 +7,12 @@ les séances, en reprise incrémentale depuis `as_of` (P2 : un seul moteur).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING
 
 from tradinghelper.backtest import engine
-from tradinghelper.backtest.state import PortfolioState
+from tradinghelper.backtest.state import Event, PortfolioState
 from tradinghelper.portfolio.signals import DecisionSnapshot
 from tradinghelper.schemas import PaperStatus
 from tradinghelper.strategies import StrategyConfigError
@@ -74,6 +74,15 @@ def first_session(state: PortfolioState, calendar: NyseCalendar) -> date:
     return calendar.shift(state.as_of, 1)
 
 
+def last_model_used(state: PortfolioState) -> str | None:
+    """`to_model_id` du dernier `model_switch` du portefeuille ; `None` si aucun modèle n'a
+    encore décidé (R6)."""
+    for event in reversed(state.events):
+        if event.type == "model_switch":
+            return event.to_model_id
+    return None
+
+
 def advance(
     entry: StrategyEntry,
     strategy: Strategy,
@@ -91,6 +100,10 @@ def advance(
       fait foi (son `inception` et son `initial_capital` ne changent jamais) ;
     - `inception > D` : `pending_inception`, moteur non appelé ;
     - `D < as_of` (données revenues en arrière) : `failed`, aucun état renvoyé ;
+    - `SignalAnnotator` dont le `model_id` diffère du dernier modèle utilisé, au moins une
+      séance à simuler : événement `model_switch` daté de `first_session`, ajouté avant l'appel
+      au moteur (qui ajoute ensuite les dividendes, splits et annulations de cette séance : il
+      les précède donc, R6) ; plus de champion alors qu'un modèle a déjà décidé : `failed` ;
     - sinon `engine.run(strategy, market, None, D, config, state)` : reprise à la séance qui
       suit `as_of` (ou à `inception`), jusqu'à `D` ; `as_of == D` donne `unchanged`.
 
@@ -122,6 +135,19 @@ def advance(
             "failed", None, error=f"données revenues en arrière : date de signal "
             f"{signal_date.isoformat()} antérieure à as_of {state.as_of.isoformat()}",
         )  # fmt: skip
+    if annotator is not None and state.as_of != signal_date:
+        last = last_model_used(state)
+        if model_id is None and last is not None:
+            return result(
+                "failed", None, error=f"champion absent : le dernier modèle utilisé ({last}) "
+                "n'a pas de successeur",
+            )  # fmt: skip
+        if model_id is not None and model_id != last:
+            switch = Event(
+                date=first_session(state, calendar), type="model_switch", symbol=None,
+                value=None, from_model_id=last, to_model_id=model_id,
+            )  # fmt: skip
+            state = replace(state, events=(*state.events, switch))
 
     snapshots: list[DecisionSnapshot] = []
 
