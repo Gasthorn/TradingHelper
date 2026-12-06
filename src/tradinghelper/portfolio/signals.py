@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
 
-from tradinghelper.schemas import Action, Signal
+from tradinghelper.schemas import Action, FeatureContribution, Signal
 
 if TYPE_CHECKING:
     from tradinghelper.backtest.state import PendingOrder
@@ -49,21 +49,31 @@ def signals_for(snapshot: DecisionSnapshot) -> list[Signal]:
 
     - `action` : côté de l'ordre décidé à `D` sur le symbole, `HOLD` sans ordre ;
     - `target_weight` : poids cible de `decide` (0 si absent, 0 pour un symbole non négociable
-      liquidé, F04 R8) ; poids courant `w_s(D)` si `decide` a renvoyé `None` ; borné à `[0, 1]`.
+      liquidé, F04 R8) ; poids courant `w_s(D)` si `decide` a renvoyé `None` ; borné à `[0, 1]` ;
+    - `confidence`, `explanation` : ceux de l'annotation du symbole, `null` sans annotation
+      (baseline, candidat ML sans ligne de features) ;
+    - `horizon_days`, `model_id` : ceux du `SignalAnnotator` (`model_id` `null` sans champion),
+      `null` pour une baseline.
     """
     sides: dict[str, Action] = {order.symbol: order.side for order in snapshot.orders}
     symbols = sorted({*snapshot.universe, *snapshot.positions, *sides})
-    return [
-        Signal(
-            strategy_id=snapshot.strategy_id,
-            symbol=symbol,
-            action=sides.get(symbol, "HOLD"),
-            confidence=None,
-            target_weight=_target_weight(snapshot, symbol),
-            horizon_days=None,
+    annotations = snapshot.annotations or {}
+    signals: list[Signal] = []
+    for symbol in symbols:
+        annotation = annotations.get(symbol)
+        signals.append(
+            Signal(
+                strategy_id=snapshot.strategy_id,
+                symbol=symbol,
+                action=sides.get(symbol, "HOLD"),
+                confidence=None if annotation is None else annotation.confidence,
+                target_weight=_target_weight(snapshot, symbol),
+                horizon_days=snapshot.horizon_days,
+                model_id=snapshot.model_id,
+                explanation=None if annotation is None else _explanation(annotation),
+            )
         )
-        for symbol in symbols
-    ]
+    return signals
 
 
 def _target_weight(snapshot: DecisionSnapshot, symbol: str) -> float:
@@ -74,3 +84,10 @@ def _target_weight(snapshot: DecisionSnapshot, symbol: str) -> float:
     else:
         weight = 0.0
     return min(1.0, max(0.0, weight))
+
+
+def _explanation(annotation: SignalAnnotation) -> list[FeatureContribution]:
+    return [
+        FeatureContribution(feature=feature, contribution=value)
+        for feature, value in annotation.explanation
+    ]

@@ -1,4 +1,4 @@
-"""F07 T11 : signaux d'une décision capturée à `D` — action et poids cible (R10)."""
+"""F07 T11, T12 : signaux d'une décision capturée à `D` (R10)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 from tradinghelper.backtest.state import PendingOrder
 from tradinghelper.portfolio.signals import DecisionSnapshot, signals_for
 from tradinghelper.schemas import Signal
-from tradinghelper.strategies.base import TargetWeights
+from tradinghelper.strategies.base import SignalAnnotation, TargetWeights
 
 D = date(2026, 12, 2)
 UNIVERSE = ("AAA", "BBB", "CCC")
@@ -118,3 +118,78 @@ def test_signals_fields_and_order() -> None:
     assert [s.symbol for s in signals] == sorted(UNIVERSE)
     assert all(s.strategy_id == "sma_cross" for s in signals)
     assert all(isinstance(s, Signal) for s in signals)
+
+
+# --- T12 : symboles de signal et champs facultatifs (R10) ---------------------------------------
+
+
+def test_signal_symbols() -> None:
+    """Univers, positions après `D` et ordres de `D` : benchmark de `buy_hold_spy`, symbole retiré
+    de l'univers en liquidation ; triés par symbole, sans doublon."""
+    spy = signals_for(
+        _snapshot(
+            strategy_id="buy_hold_spy",
+            target=TargetWeights({"SPY": 1.0}),
+            orders=(_order("SPY", "BUY"),),
+        )
+    )
+    held = signals_for(_snapshot(positions={"SPY": 3, "AAA": 1}, weights={"SPY": 0.9, "AAA": 0.1}))
+    liquidated = signals_for(
+        _snapshot(
+            positions={"OLD": 4}, weights={"OLD": 0.2}, target=TargetWeights({}),
+            orders=(_order("OLD", "SELL", 4),),
+        )
+    )  # fmt: skip
+
+    assert [s.symbol for s in spy] == ["AAA", "BBB", "CCC", "SPY"]
+    assert _by_symbol(spy)["SPY"].action == "BUY"
+    assert [s.symbol for s in held] == ["AAA", "BBB", "CCC", "SPY"]
+    assert [s.symbol for s in liquidated] == ["AAA", "BBB", "CCC", "OLD"]
+    assert _by_symbol(liquidated)["OLD"].action == "SELL"
+
+
+def test_baseline_nulls() -> None:
+    signals = signals_for(
+        _snapshot(target=TargetWeights({"AAA": 0.5}), orders=(_order("AAA", "BUY"),))
+    )
+
+    for signal in signals:
+        assert signal.confidence is None
+        assert signal.explanation is None
+        assert signal.horizon_days is None
+        assert signal.model_id is None
+    dumped = signals[0].model_dump(mode="json")
+    assert {k: dumped[k] for k in ("confidence", "horizon_days", "model_id", "explanation")} == {
+        "confidence": None, "horizon_days": None, "model_id": None, "explanation": None,
+    }  # fmt: skip
+
+
+EXPLANATION = (("ret_5", -0.9), ("ret_1", 0.5), ("vol_20", 0.3), ("rsi_14", 0.2), ("macd", -0.05))
+
+
+def test_ml_fields() -> None:
+    """Avec annotation : confiance, 5 contributions, horizon et `model_id` ; sans ligne de
+    features : confiance et explication `null`, horizon et `model_id` renseignés ; sans
+    champion : `model_id` `null`."""
+    annotations = {"AAA": SignalAnnotation(confidence=0.67, explanation=EXPLANATION)}
+    ml = _by_symbol(
+        signals_for(
+            _snapshot(
+                strategy_id="lgbm_dir5", annotations=annotations,
+                model_id="lgbm_dir5_20261122_ab12cd", horizon_days=5,
+                target=TargetWeights({"AAA": 0.15}), orders=(_order("AAA", "BUY"),),
+            )
+        )
+    )  # fmt: skip
+    no_champion = signals_for(_snapshot(strategy_id="lgbm_dir5", annotations={}, horizon_days=5))
+
+    aaa = ml["AAA"]
+    assert (aaa.action, aaa.confidence, aaa.horizon_days) == ("BUY", 0.67, 5)
+    assert aaa.model_id == "lgbm_dir5_20261122_ab12cd"
+    assert aaa.explanation is not None
+    assert [(c.feature, c.contribution) for c in aaa.explanation] == list(EXPLANATION)
+    bbb = ml["BBB"]  # candidat sans ligne de features à D
+    assert (bbb.confidence, bbb.explanation) == (None, None)
+    assert (bbb.horizon_days, bbb.model_id) == (5, "lgbm_dir5_20261122_ab12cd")
+    assert all(s.model_id is None and s.confidence is None for s in no_champion)
+    assert all(s.horizon_days == 5 for s in no_champion)

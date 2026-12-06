@@ -161,7 +161,7 @@
     (`DecisionSnapshot`, `signals_for`), `tests/portfolio/__init__.py`, `tests/portfolio/test_signals.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T12** `signals_for` : symboles et champs facultatifs — R10
+- [x] **T12** `signals_for` : symboles et champs facultatifs — R10
   - Tests : `tests/portfolio/test_signals.py` :
     - `::test_signal_symbols` (univers ∪ positions après `D` ∪ ordres de `D` : benchmark pour `buy_hold_spy`, symbole
       retiré de l'univers en liquidation ; résultat trié par symbole) ;
