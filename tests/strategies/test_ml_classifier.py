@@ -9,26 +9,29 @@ from typing import Any
 
 import numpy as np
 import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 from pydantic import BaseModel
 
-from market_fixtures import sessions, synthetic_market
+from market_fixtures import BENCHMARK, flat_bars, make_market, sessions, synthetic_market
 from support.dummy_family import DummyFamily
 from tradinghelper.backtest.walk_forward import add_months
 from tradinghelper.config import StrategyEntry, load_config
 from tradinghelper.data.market import MarketData
-from tradinghelper.features.builder import build_arrays
+from tradinghelper.features.builder import FEATURE_COLUMNS, build_arrays
 from tradinghelper.features.labels import DirectionArrays, direction_arrays
 from tradinghelper.models.dataset import FeatureCache, TrainingSet, training_rows
 from tradinghelper.models.family import FAMILIES, TrainingError
 from tradinghelper.models.lgbm import LgbmParams
 from tradinghelper.strategies import REGISTRY, StrategyConfigError, build
-from tradinghelper.strategies.base import Strategy
+from tradinghelper.strategies.base import DecisionContext, Strategy, validate_weights
 from tradinghelper.strategies.ml_classifier import MlClassifier, MlClassifierParams
 from tradinghelper.strategies.registry import BuildContext
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
 DAYS = sessions(date(2015, 1, 5), 300)
 UNIVERSE = ("AAA", "BBB", "CCC")
+N_FEATURES = len(FEATURE_COLUMNS)
 
 
 @pytest.fixture(scope="module")
@@ -356,3 +359,247 @@ def test_fit_training_error_names_segment(
 
     with pytest.raises(TrainingError, match=rf"segment {LONG_DAYS[0]}\.\.{until} : "):
         _strategy(long_cache).fit(long_market.view(until, LONG_DAYS[0]), until)
+
+
+# --- T15 : politique de décision (R12) -----------------------------------------------------------
+
+POLICY_DAYS = sessions(date(2021, 3, 1), 10)
+POLICY_DAY = POLICY_DAYS[5]
+POLICY_SYMBOLS = ("AAA", "BBB", "CCC", "DDD", "EEE")
+
+
+@pytest.fixture(scope="module")
+def policy_market() -> MarketData:
+    prices = {s: flat_bars(POLICY_DAYS) for s in (*POLICY_SYMBOLS, BENCHMARK)}
+    return make_market(prices, universe=POLICY_SYMBOLS)
+
+
+@dataclass(frozen=True)
+class ColumnModel:
+    """Modèle factice : `p` = colonne 0 de la ligne de features."""
+
+    n_iter: int = 1
+
+    def predict(self, x: np.ndarray) -> np.ndarray:
+        return np.asarray(x[:, 0], dtype=np.float64)
+
+    def contributions(self, x: np.ndarray) -> np.ndarray:
+        return np.zeros_like(x)
+
+    def to_text(self) -> str:
+        return "column\n"
+
+
+def _policy(
+    probabilities: dict[str, float], *, day: date = POLICY_DAY, **params: Any
+) -> MlClassifier:
+    """Stratégie chargée (mode production) dont le cache donne `p` par symbole à `day`."""
+    symbols = sorted(probabilities)
+    matrix = np.zeros((len(symbols), N_FEATURES))
+    matrix[:, 0] = [probabilities[s] for s in symbols]
+    cache = FeatureCache(
+        until=POLICY_DAYS[-1],
+        dates=np.full(len(symbols), np.datetime64(day, "D")),
+        symbols=np.array(symbols, dtype=np.str_) if symbols else np.array([], dtype=np.str_),
+        matrix=matrix,
+    )
+    return _strategy(cache, params=params or None, model=ColumnModel())
+
+
+def _ctx(
+    market: MarketData,
+    weights: dict[str, float] | None = None,
+    positions: dict[str, int] | None = None,
+    day: date = POLICY_DAY,
+) -> DecisionContext:
+    weights = weights or {}
+    positions = positions if positions is not None else {s: 10 for s, w in weights.items() if w}
+    return DecisionContext(
+        date=day, data=market.view(day), cash=1000.0, positions=positions, weights=weights,
+        equity=10_000.0,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("p", "status"),
+    [
+        (0.5501, "BUY"),
+        (0.55, "HOLD"),
+        (0.5, "HOLD"),
+        (0.45, "HOLD"),
+        (0.4499, "SELL"),
+        (0.99, "BUY"),
+        (0.01, "SELL"),
+    ],
+)
+def test_policy_statuses(policy_market: MarketData, p: float, status: str) -> None:
+    """Seuils stricts : BUY si `p > 0.55`, SELL si `p < 0.45`, HOLD sinon. Position détenue
+    à 0,1 sur `AAA`."""
+    strategy = _policy({"AAA": p})
+
+    target = strategy.decide(_ctx(policy_market, {"AAA": 0.1}))
+
+    if status == "HOLD":
+        assert target is None
+        return
+    assert target is not None
+    if status == "BUY":
+        assert target.weights["AAA"] > 0
+    else:
+        assert "AAA" not in target.weights
+
+
+def test_hold_keeps_weight(policy_market: MarketData) -> None:
+    """HOLD détenu : poids courant recopié (le moteur ne le vend pas, F04 R5)."""
+    strategy = _policy({"AAA": 0.5, "BBB": 0.7})
+    weights = {"AAA": 0.12345, "CCC": 0.2}  # CCC sans ligne de features : HOLD
+
+    target = strategy.decide(_ctx(policy_market, weights))
+
+    assert target is not None
+    assert target.weights["AAA"] == 0.12345
+    assert target.weights["CCC"] == 0.2
+    assert set(target.weights) == {"AAA", "BBB", "CCC"}
+
+
+def test_buy_budget_and_cap_excess_cash(policy_market: MarketData) -> None:
+    """`B = 1 - Σ HOLD = 0.7` ; BUY BBB (p=0.9), CCC (0.6), DDD (0.6) : parts 0.4/0.6, 0.1/0.6,
+    0.1/0.6 de B, plafonnées à 0.15 ; excédent en cash."""
+    strategy = _policy({"AAA": 0.5, "BBB": 0.9, "CCC": 0.6, "DDD": 0.6, "EEE": 0.3})
+
+    target = strategy.decide(_ctx(policy_market, {"AAA": 0.3, "EEE": 0.1}))
+
+    assert target is not None
+    b = 1 - 0.3
+    assert target.weights["AAA"] == 0.3
+    assert target.weights["BBB"] == 0.15  # 0.7 * 0.4 / 0.6 = 0.467 → plafond
+    assert target.weights["CCC"] == pytest.approx(b * 0.1 / 0.6)  # 0.1167 < 0.15
+    assert target.weights["DDD"] == pytest.approx(b * 0.1 / 0.6)
+    assert "EEE" not in target.weights  # SELL → cible 0
+    assert sum(target.weights.values()) < 1  # excédent du plafond en cash, non redistribué
+
+
+def test_buy_weights_with_higher_cap(policy_market: MarketData) -> None:
+    strategy = _policy({"AAA": 0.8, "BBB": 0.6}, max_weight=1.0)
+
+    target = strategy.decide(_ctx(policy_market))
+
+    assert target is not None
+    assert target.weights["AAA"] == pytest.approx(0.75)
+    assert target.weights["BBB"] == pytest.approx(0.25)
+    assert sum(target.weights.values()) == pytest.approx(1.0)
+
+
+def test_sell_targets_zero(policy_market: MarketData) -> None:
+    strategy = _policy({"AAA": 0.2, "BBB": 0.5})
+
+    target = strategy.decide(_ctx(policy_market, {"AAA": 0.3, "BBB": 0.2}))
+
+    assert target is not None
+    assert "AAA" not in target.weights
+    assert target.weights == {"BBB": 0.2}
+
+
+@pytest.mark.parametrize(
+    ("probabilities", "weights"),
+    [
+        ({"AAA": 0.5, "BBB": 0.46}, {"AAA": 0.3}),  # que des HOLD
+        ({"AAA": 0.5, "BBB": 0.1}, {"AAA": 0.3}),  # SELL sur BBB non détenu
+        ({}, {"AAA": 0.3}),  # aucune ligne de features
+        ({"AAA": 0.1, "BBB": 0.2}, {}),  # portefeuille vide, que des SELL
+    ],
+    ids=["hold_seuls", "sell_non_detenu", "aucune_ligne", "sell_portefeuille_vide"],
+)
+def test_none_when_nothing_changes(
+    policy_market: MarketData, probabilities: dict[str, float], weights: dict[str, float]
+) -> None:
+    assert _policy(probabilities).decide(_ctx(policy_market, weights)) is None
+
+
+def test_missing_features_is_hold(policy_market: MarketData) -> None:
+    """Un candidat sans ligne à `ctx.date` (warm-up, en retard) garde son poids, n'est pas vendu."""
+    strategy = _policy({"BBB": 0.9})
+
+    target = strategy.decide(_ctx(policy_market, {"AAA": 0.25, "DDD": 0.05}))
+
+    assert target is not None
+    assert target.weights["AAA"] == 0.25
+    assert target.weights["DDD"] == 0.05
+    assert target.weights["BBB"] == 0.15  # B = 0.7, une seule part → plafond
+
+
+def test_rows_of_other_days_ignored(policy_market: MarketData) -> None:
+    """Le cache n'a de lignes qu'au lendemain : aucun signal à `ctx.date`."""
+    strategy = _policy({"AAA": 0.9}, day=POLICY_DAYS[6])
+
+    assert strategy.decide(_ctx(policy_market)) is None
+
+
+def test_benchmark_excluded(policy_market: MarketData) -> None:
+    """Le benchmark n'est jamais un candidat, même avec une ligne de features."""
+    strategy = _policy({"AAA": 0.9, BENCHMARK: 0.99})
+
+    target = strategy.decide(_ctx(policy_market))
+
+    assert target is not None
+    assert BENCHMARK not in target.weights
+    assert BENCHMARK not in target.reasons
+    assert set(target.weights) == {"AAA"}
+
+
+def test_reasons_format(policy_market: MarketData) -> None:
+    strategy = _policy({"AAA": 0.67123, "BBB": 0.2, "CCC": 0.5})
+
+    target = strategy.decide(_ctx(policy_market, {"BBB": 0.1, "CCC": 0.1}))
+
+    assert target is not None
+    assert target.reasons["AAA"] == "signal p=0.6712"
+    assert target.reasons["BBB"] == "signal p=0.2000"  # SELL : raison de l'ordre de vente
+    assert target.reasons["CCC"] == "signal p=0.5000"
+
+
+def test_none_without_model(policy_market: MarketData) -> None:
+    """Mode production sans champion (ou walk-forward avant `fit`) : aucune décision."""
+    family = SpyFamily()
+    strategy = MlClassifier(
+        id=family.name,
+        params=MlClassifierParams(family=family.name, seed=0),
+        cache=_policy({"AAA": 0.9}).cache,
+        family=family,
+        hyperparams=family.validate_hyperparams({}),
+    )
+
+    assert strategy.decide(_ctx(policy_market)) is None
+
+
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture], deadline=None)
+@given(
+    p=st.lists(st.floats(0.0, 1.0), min_size=5, max_size=5),
+    raw=st.lists(st.floats(0.0, 1.0), min_size=5, max_size=5),
+    cash_share=st.floats(0.0, 1.0),
+    present=st.lists(st.booleans(), min_size=5, max_size=5),
+    max_weight=st.floats(0.01, 1.0),
+)
+def test_weights_valid_for_engine(
+    policy_market: MarketData,
+    p: list[float],
+    raw: list[float],
+    cash_share: float,
+    present: list[bool],
+    max_weight: float,
+) -> None:
+    total = sum(raw)
+    weights = {
+        s: (1 - cash_share) * w / total for s, w in zip(POLICY_SYMBOLS, raw, strict=True) if total
+    }
+    probabilities = {s: v for s, v, keep in zip(POLICY_SYMBOLS, p, present, strict=True) if keep}
+    strategy = _policy(probabilities, max_weight=max_weight)
+
+    target = strategy.decide(_ctx(policy_market, weights))
+
+    if target is not None:
+        validate_weights(target, frozenset(policy_market.universe))
+        assert all(
+            w <= max(max_weight, max(weights.values(), default=0)) + 1e-12
+            for w in target.weights.values()
+        )

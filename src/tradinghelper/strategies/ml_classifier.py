@@ -12,19 +12,24 @@ de décision (`decide`) arrive en T15.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import math
+from collections.abc import Callable, Mapping
 from datetime import date
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from tradinghelper.features.labels import DirectionArrays, direction_arrays
 from tradinghelper.models.dataset import FeatureCache, temporal_split, training_rows
+from tradinghelper.strategies._common import candidates, held
+from tradinghelper.strategies.base import TargetWeights
 
 if TYPE_CHECKING:
     from tradinghelper.data.market import MarketDataView, PriceHistory
     from tradinghelper.models.family import FittedModel, ModelFamily
-    from tradinghelper.strategies.base import DecisionContext, TargetWeights
+    from tradinghelper.strategies.base import DecisionContext
+
+Status = Literal["BUY", "SELL", "HOLD"]
 
 #: Labels d'entraînement d'une vue (point d'injection des tests d'apprentissage, critère 1).
 #: Par défaut : `direction_arrays(history, until, params.h, params.threshold)`.
@@ -120,7 +125,67 @@ class MlClassifier:
         return direction_arrays(history, until, self.params.h, self.params.threshold)
 
     def decide(self, ctx: DecisionContext) -> TargetWeights | None:
-        raise NotImplementedError("ml_classifier.decide : F06 T15")
+        """Politique de décision (R12) sur les lignes du cache de `ctx.date` seulement.
+
+        - statut par candidat (benchmark exclu) : BUY si `p > buy_threshold`, SELL si
+          `p < sell_threshold`, HOLD sinon ou sans ligne de features ;
+        - HOLD garde son poids courant, SELL vise 0, BUY reçoit
+          `min(max_weight, B * (p - 0.5) / Σ_BUY (p - 0.5))` avec `B = 1 - Σ_HOLD w` ; l'excédent
+          du plafond reste en cash ;
+        - `None` sans modèle, ou s'il n'y a ni BUY ni SELL portant sur une position détenue.
+        """
+        if self._model is None:
+            return None
+        probabilities = self._probabilities(ctx.date)
+        universe = candidates(ctx)
+        statuses = {s: self._status(probabilities.get(s)) for s in universe}
+        holding = held(ctx)
+        buys = [s for s in universe if statuses[s] == "BUY"]
+        if not buys and not any(statuses[s] == "SELL" for s in holding):
+            return None
+        return TargetWeights(
+            self._target_weights(ctx.weights, statuses, probabilities, buys),
+            {s: f"signal p={probabilities[s]:.4f}" for s in universe if s in probabilities},
+        )
+
+    def _probabilities(self, day: date) -> dict[str, float]:
+        """`p` de chaque symbole qui a une ligne de features à `day` (`rows_on`, P1)."""
+        assert self._model is not None
+        symbols, matrix = self.cache.rows_on(day)
+        if symbols.size == 0:
+            return {}
+        p = self._model.predict(matrix)
+        return {str(s): float(v) for s, v in zip(symbols.tolist(), p.tolist(), strict=True)}
+
+    def _status(self, p: float | None) -> Status:
+        if p is None:
+            return "HOLD"
+        if p > self.params.buy_threshold:
+            return "BUY"
+        if p < self.params.sell_threshold:
+            return "SELL"
+        return "HOLD"
+
+    def _target_weights(
+        self,
+        current: Mapping[str, float],
+        statuses: Mapping[str, Status],
+        probabilities: Mapping[str, float],
+        buys: list[str],
+    ) -> dict[str, float]:
+        """Poids HOLD recopiés (le moteur vendrait un symbole absent, F04 R5), SELL absents,
+        BUY répartis sur le budget `B` au prorata de `p - 0.5`, plafonnés à `max_weight`."""
+        weights = {
+            s: float(current[s])
+            for s, status in statuses.items()
+            if status == "HOLD" and current.get(s, 0.0) > 0
+        }
+        budget = max(0.0, 1.0 - math.fsum(weights.values()))
+        edges = {s: probabilities[s] - 0.5 for s in buys}
+        total = math.fsum(edges.values())
+        for s in buys:
+            weights[s] = min(self.params.max_weight, budget * edges[s] / total)
+        return weights
 
     def __repr__(self) -> str:
         return f"MlClassifier(id={self._id!r}, family={self.params.family!r})"

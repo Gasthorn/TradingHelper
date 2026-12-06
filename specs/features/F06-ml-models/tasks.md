@@ -190,7 +190,7 @@
     `tests/strategies/test_ml_classifier.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T15** Politique de décision — R12
+- [x] **T15** Politique de décision — R12
   - Tests : `tests/strategies/test_ml_classifier.py` (modèle factice qui renvoie des `p` choisis) :
     - `::test_policy_statuses` (seuils stricts : `p = 0.55` → HOLD, `0.5501` → BUY, `0.45` → HOLD) ;
     - `::test_hold_keeps_weight` (poids courant recopié ; aucun ordre émis par le moteur sur ce symbole) ;
