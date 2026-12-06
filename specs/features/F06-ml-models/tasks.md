@@ -215,7 +215,7 @@
     `tests/strategies/test_ml_classifier.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T17** Registre : lecture et chargement du champion — R6, R12
+- [x] **T17** Registre : lecture et chargement du champion — R6, R12
   - Tests : `tests/models/test_registry.py` :
     - `::test_models_dir_env_override` (`TH_MODELS_DIR`, décision 6) et défaut `models/registry/` ;
     - `::test_read_registry_missing_returns_empty`, `::test_read_registry_corrupted_raises` (`RegistryError`) ;
