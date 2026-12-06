@@ -17,9 +17,11 @@ from typer.core import TyperGroup
 
 from tradinghelper import __version__
 from tradinghelper.backtest.reference import ReferenceError, default_period, run_reference
+from tradinghelper.backtest.walk_forward import WalkForwardError
 from tradinghelper.config import (
     AppConfig,
     ConfigError,
+    StrategyEntry,
     find_repo_root,
     load_config,
     universe_targets,
@@ -50,9 +52,15 @@ from tradinghelper.export.dashboard import (
     resolve_git_sha,
 )
 from tradinghelper.export.dashboard import export as run_export
+from tradinghelper.features.builder import build_arrays
+from tradinghelper.models.dataset import FeatureCache
+from tradinghelper.models.errors import TrainingError
+from tradinghelper.models.registry import RegistryError, models_dir, write_model
+from tradinghelper.models.train import TrainingResult, train_family
 from tradinghelper.orchestration.commit_message import PREFIX, CommitKind, build_commit_message
 from tradinghelper.schemas import BaselinesFile, ValidateViolation, write_json_schemas
 from tradinghelper.strategies import StrategyConfigError
+from tradinghelper.strategies.registry import resolve_ml_entry
 
 # Commandes qui n'ont pas besoin d'une config valide.
 CONFIG_EXEMPT_COMMANDS: frozenset[str] = frozenset({"schemas", "commit-message"})
@@ -535,3 +543,104 @@ def backtest_random(
     atomic_write_json(path, file.model_dump(mode="json"))
     for line in _reference_summary(file, path):
         typer.echo(line)
+
+
+# --- th train (F06) ----------------------------------------------------------------------------
+
+ML_TYPE = "ml_classifier"
+
+
+def _ml_entries(config: AppConfig, family: str | None) -> list[StrategyEntry]:
+    """Entrées actives de type `ml_classifier`, triées par `id` (= famille, R11) ; avec
+    `--family`, la seule entrée de cette famille. Code 2 si aucune ne convient ; les `params`
+    de toutes les entrées retenues sont validés avant tout chargement (R15)."""
+    active = sorted(
+        (e for e in config.strategies.strategies if e.active and e.type == ML_TYPE),
+        key=lambda e: e.id,
+    )
+    if family is not None:
+        active = [e for e in active if e.id == family]
+        if not active:
+            raise _usage_error(
+                f"--family {family} : famille inconnue ou inactive (aucune entrée active de "
+                f"type {ML_TYPE} d'id {family!r} dans config/strategies.yaml)"
+            )
+    elif not active:
+        raise _usage_error(f"aucune entrée active de type {ML_TYPE} dans config/strategies.yaml")
+    try:
+        for entry in active:
+            resolve_ml_entry(entry)
+    except StrategyConfigError as err:
+        raise _usage_error(str(err)) from None
+    return active
+
+
+def _train_summary(result: TrainingResult, outcome: str) -> list[str]:
+    card = result.card
+    start, end = card.oos_period
+    metrics = card.metrics_oos
+    state = "écrit (candidate)" if outcome == "written" else "inchangé"
+    auc = "n/d" if metrics.ml.auc is None else f"{metrics.ml.auc:.4f}"
+    return [
+        f"{card.family} : {card.model_id} {state}",
+        f"  OOS {start.isoformat()} -> {end.isoformat()} ({len(card.segments)} segments) : "
+        f"CAGR {_percent(metrics.financial.cagr)}, Sharpe {_ratio(metrics.financial.sharpe)}, "
+        f"AUC {auc}, {metrics.ml.n_predictions} prédictions",
+        f"  Modèle final : {card.train_period[0].isoformat()} -> "
+        f"{card.train_period[1].isoformat()}, {card.n_iter} itérations",
+    ]
+
+
+@app.command()
+def train(
+    ctx: typer.Context,
+    family: Annotated[
+        str | None,
+        typer.Option(help="Famille à entraîner (id de l'entrée) ; défaut : toutes les actives."),
+    ] = None,
+) -> None:
+    """Entraîne les familles ML (walk-forward, métriques OOS, modèle final) ; écrit chaque
+    modèle dans models/registry/ (ou $TH_MODELS_DIR) en statut candidate.
+
+    Lecture seule sur les prix ; n'écrit que le registre de modèles. Code 1 si les données sont
+    inutilisables, si un entraînement échoue, si un modèle dépasse 2 Mo ou si son identifiant
+    existe avec un autre contenu (familles précédentes déjà écrites) ; 2 si la famille est
+    inconnue ou inactive, ou si la config est invalide.
+    """
+    config: AppConfig = ctx.obj
+    entries = _ml_entries(config, family)
+    calendar = NyseCalendar()
+    root = data_dir()
+    try:
+        market = load_market_data(
+            root, config.universe, calendar=calendar,
+            last_session=calendar.last_closed_session(_now()),
+        )  # fmt: skip
+    except MarketDataError as err:
+        for problem in err.problems:
+            typer.echo(_violation_line(problem), err=True)
+        typer.echo("Entraînement annulé : données de marché inutilisables, rien n'est écrit.",
+                   err=True)  # fmt: skip
+        raise typer.Exit(code=1) from None
+    last = market.last_date
+    if last is None:
+        typer.echo("Entraînement annulé : aucune donnée de marché.", err=True)
+        raise typer.Exit(code=1)
+    cache = FeatureCache.from_arrays(build_arrays(market, last), last)
+    created_at = _now().replace(microsecond=0)
+    git_sha = _git_sha()
+    data_hash = prices_data_hash(root, market.symbols)
+    registry_root = models_dir()
+    for entry in entries:
+        try:
+            result = train_family(
+                entry, market, cache, config.backtest, calendar=calendar,
+                created_at=created_at, git_sha=git_sha, data_hash=data_hash,
+            )  # fmt: skip
+            outcome = write_model(registry_root, result)
+        except (TrainingError, RegistryError, ReferenceError, WalkForwardError) as err:
+            typer.echo(f"Entraînement de {entry.id} annulé : {err}", err=True)
+            raise typer.Exit(code=1) from None
+        for line in _train_summary(result, outcome):
+            typer.echo(line)
+    typer.echo(f"Registre : {registry_root.as_posix()}")

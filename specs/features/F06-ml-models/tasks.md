@@ -299,7 +299,7 @@
     `MAX_MODEL_BYTES`), `tests/models/test_registry.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T24** Commande `th train` — R1, R15, R16
+- [x] **T24** Commande `th train` — R1, R15, R16
   - Tests : `tests/test_cli_train.py` (`TH_DATA_DIR`, `TH_MODELS_DIR`, `TH_CONFIG_DIR`, horloge et `git_sha` injectés) :
     - `::test_train_all_active_families`, `::test_train_single_family` ;
     - `::test_unknown_or_inactive_family_exits_2`, `::test_invalid_params_exit_2` ;
