@@ -368,7 +368,7 @@
   - Fichiers : `tests/models/test_train.py`, `tests/test_repo_hygiene.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T30** Budgets de performance — R17
+- [x] **T30** Budgets de performance — R17
   - Tests : `tests/backtest/test_performance.py::test_ml_classifier_run_under_5s` (21 symboles × 2 520 séances,
     modèle chargé, cache construit hors chronométrage), `::test_fit_segment_under_30s` (20 tickers × 5 ans,
     hyperparamètres par défaut) ; sautés sous couverture comme les budgets existants.
