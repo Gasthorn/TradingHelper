@@ -2,18 +2,35 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from market_fixtures import BASELINE_DAYS, BASELINE_EX_DATE, baseline_market
-from paper_fixtures import CALENDAR, CONFIG, PAPER_DAYS, PAPER_MARKET, entry, market_until
+from model_fixtures import StoredModel, card_data, write_registry
+from paper_fixtures import (
+    CALENDAR,
+    CONFIG,
+    EX_DATE,
+    GAP,
+    HOLIDAY,
+    INCREMENTAL_DAYS,
+    INCREMENTAL_WINDOW,
+    PAPER_DAYS,
+    PAPER_MARKET,
+    entry,
+    incremental_market,
+    market_until,
+)
+from tradinghelper.backtest import engine
 from tradinghelper.backtest.state import PortfolioState, Position
 from tradinghelper.config import BacktestConfig, StrategyEntry
-from tradinghelper.data.market import MarketDataView
+from tradinghelper.data.market import MarketData, MarketDataView
+from tradinghelper.data.storage import dumps_portfolio, read_portfolio, write_text_if_changed
 from tradinghelper.portfolio.paper import (
     StrategyRun,
     advance,
@@ -30,6 +47,7 @@ from tradinghelper.strategies.base import (
     Strategy,
     TargetWeights,
 )
+from tradinghelper.strategies.registry import BuildContext
 
 D = PAPER_DAYS[10]
 
@@ -545,3 +563,145 @@ def test_held_symbols() -> None:
     assert held_symbols([started, ghost]) == pending_only | {
         p.symbol for p in holding.positions
     } | {"ZZZ"} | {o.symbol for o in holding.pending_orders}
+
+
+# --- T18 : incrémental == backtest et rattrapage (R5, R15) ---------------------------------------
+
+INCREMENTAL = incremental_market()
+ML_ENTRY = StrategyEntry(
+    id="lgbm_dir5", type="ml_classifier",
+    params={
+        "family": "lgbm_dir5", "seed": 7, "val_months": 2,
+        # Seuils à 0,5 : presque chaque candidat est BUY ou SELL, le portefeuille trade.
+        "buy_threshold": 0.5, "sell_threshold": 0.5,
+        "hyperparams": {"min_data_in_leaf": 20, "num_leaves": 7, "num_boost_round": 30,
+                        "num_threads": 1},
+    },
+)  # fmt: skip
+INCREMENTAL_ENTRIES = {
+    "buy_hold": entry(),
+    "buy_hold_spy": entry("buy_hold_spy"),
+    "random_s42": entry("random_trader", params={"seed": 42, "p_trade": 0.5}),
+    "sma_cross": entry("sma_cross"),
+    "lgbm_dir5": ML_ENTRY,
+}
+
+
+@pytest.fixture(scope="module")
+def champion_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Registre de test : champion `lgbm_dir5` fixe, entraîné avant la fenêtre incrémentale."""
+    until = INCREMENTAL_DAYS[-40]
+    trainer = build(ML_ENTRY, BuildContext.for_data(INCREMENTAL))
+    trainer.fit(INCREMENTAL.view(until), until)
+    model = getattr(trainer, "model", None)
+    assert model is not None
+    root = tmp_path_factory.mktemp("registry")
+    stored = StoredModel(card_data(), text=model.to_text())
+    write_registry(root, [stored], champion=stored.card["model_id"])
+    return root
+
+
+def _maker(item: StrategyEntry, models_root: Path) -> Callable[[MarketData], Strategy]:
+    """Stratégie construite comme par `th paper` : à chaque exécution, sur les données
+    chargées ce jour-là (cache de features compris pour le ML)."""
+    if item.type == "ml_classifier":
+        return lambda data: build(item, BuildContext.for_data(data, models_root))
+    return lambda _data: build(item)
+
+
+def _daily(
+    item: StrategyEntry,
+    make: Callable[[MarketData], Strategy],
+    days: Sequence[date],
+    path: Path,
+    state: PortfolioState | None = None,
+) -> PortfolioState | None:
+    """Une exécution par date de `days`, l'état passant chaque fois par le fichier canonique."""
+    for day in days:
+        data = INCREMENTAL.truncated(day)
+        run = advance(item, make(data), state, data, CONFIG, calendar=CALENDAR, signal_date=day)
+        assert run.status in ("created", "advanced"), run.error
+        assert run.state is not None
+        write_text_if_changed(path, dumps_portfolio(run.state.to_file()))
+        state = read_portfolio(path)
+    return state
+
+
+def _without_switches(state: PortfolioState) -> PortfolioState:
+    return replace(state, events=tuple(e for e in state.events if e.type != "model_switch"))
+
+
+@pytest.mark.parametrize("name", list(INCREMENTAL_ENTRIES))
+def test_incremental_equals_backtest(name: str, tmp_path: Path, champion_root: Path) -> None:
+    """10 exécutions quotidiennes (jour férié, barre manquante, dividende) == `engine.run`
+    d'une seule traite depuis `inception`, au flottant près (R15, F04 R15)."""
+    item = INCREMENTAL_ENTRIES[name]
+    make = _maker(item, champion_root)
+    window = INCREMENTAL_WINDOW
+
+    incremental = _daily(item, make, window, tmp_path / f"{name}.json")
+    reference = engine.run(make(INCREMENTAL), INCREMENTAL, window[0], window[-1], CONFIG)
+
+    assert incremental is not None
+    assert [point[0] for point in incremental.equity_curve] == window
+    if name == "lgbm_dir5":
+        assert _switches(incremental) == [(window[0], None, card_data()["model_id"])]
+        incremental = _without_switches(incremental)
+    assert incremental == reference
+    assert dumps_portfolio(incremental.to_file()) == dumps_portfolio(reference.to_file())
+    if name in ("buy_hold", "random_s42", "lgbm_dir5"):
+        assert incremental.trades  # la comparaison porte sur de vrais échanges
+    if name == "buy_hold":
+        assert (EX_DATE, "dividend", "AAA") in [
+            (e.date, e.type, e.symbol) for e in incremental.events
+        ]
+
+
+def test_incremental_market_fixture() -> None:
+    """Garde-fou : la fenêtre contient bien les cas visés."""
+    assert HOLIDAY not in INCREMENTAL_WINDOW
+    assert INCREMENTAL_WINDOW[0] < HOLIDAY < INCREMENTAL_WINDOW[-1]
+    assert GAP[1] in INCREMENTAL_WINDOW
+    assert INCREMENTAL.bar(*GAP) is None
+    assert EX_DATE in INCREMENTAL_WINDOW
+
+
+def test_catch_up_three_sessions_no_past_change(tmp_path: Path) -> None:
+    """Rattrapage de 3 séances : les séances déjà simulées (`equity_curve`, `trades`, `events`)
+    restent identiques, préfixes du nouvel état (R5)."""
+    item = INCREMENTAL_ENTRIES["random_s42"]
+    make = _maker(item, tmp_path)
+    window = INCREMENTAL_WINDOW
+    before = _daily(item, make, window[:4], tmp_path / "p.json")
+    assert before is not None
+    data = INCREMENTAL.truncated(window[6])
+
+    run = advance(item, make(data), before, data, CONFIG, calendar=CALENDAR, signal_date=window[6])
+
+    after = run.state
+    assert (run.status, run.sessions) == ("advanced", 3)
+    assert after is not None
+    assert after.equity_curve[: len(before.equity_curve)] == before.equity_curve
+    assert after.trades[: len(before.trades)] == before.trades
+    assert after.events[: len(before.events)] == before.events
+    assert [point[0] for point in after.equity_curve[-3:]] == window[4:7]
+    assert run.snapshot is not None
+    assert run.snapshot.date == window[6]  # aucun signal pour les séances manquées
+
+
+@pytest.mark.parametrize("name", ["random_s42", "lgbm_dir5"])
+def test_reactivated_strategy_resumes(name: str, tmp_path: Path, champion_root: Path) -> None:
+    """Stratégie désactivée après `window[2]` puis réactivée à `window[7]` : reprise depuis
+    `as_of`, même état qu'en l'ayant avancée chaque jour (R5, R8)."""
+    item = INCREMENTAL_ENTRIES[name]
+    make = _maker(item, champion_root)
+    window = INCREMENTAL_WINDOW
+    paused = _daily(item, make, window[:3], tmp_path / "paused.json")
+    assert paused is not None
+
+    resumed = _daily(item, make, [window[7]], tmp_path / "paused.json", paused)
+    daily = _daily(item, make, window[:8], tmp_path / "daily.json")
+
+    assert resumed is not None
+    assert resumed.as_of == window[7]
+    assert resumed == daily

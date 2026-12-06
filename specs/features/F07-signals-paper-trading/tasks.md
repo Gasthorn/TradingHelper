@@ -231,7 +231,7 @@
     `tests/portfolio/test_paper.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T18** Incrémental == backtest et rattrapage — R5, R15
+- [x] **T18** Incrémental == backtest et rattrapage — R5, R15
   - Tests : `tests/portfolio/test_paper.py` :
     - `::test_incremental_equals_backtest[buy_hold|buy_hold_spy|random_s42|sma_cross|lgbm_dir5]` : 10 appels
       successifs d'`advance` sur des données tronquées progressivement (fixture avec un jour férié, un ticker sans
