@@ -89,7 +89,7 @@
     `tests/models/__init__.py` si nécessaire, `tests/models/test_dataset.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T7** Lignes d'entraînement et découpage temporel avec purge — R2, R3
+- [x] **T7** Lignes d'entraînement et découpage temporel avec purge — R2, R3
   - Tests : `tests/models/test_dataset.py` :
     - `::test_training_rows_within_view` (dates dans `[since, until]`, labels finis seulement, jointure
       `(date, symbol)` exacte) ;
