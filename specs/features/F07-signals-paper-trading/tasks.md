@@ -255,7 +255,7 @@
   - Fichiers : `src/tradinghelper/cli.py` (commande `paper` : étapes 1 à 5 du plan), `tests/test_cli_paper.py`.
   - Fini quand : tests verts ; `uv run th paper --help` décrit la commande ; qualité verte.
 
-- [ ] **T20** Écritures : signaux, `latest`, portefeuilles, idempotence — R1, R7, R8, R11, R12
+- [x] **T20** Écritures : signaux, `latest`, portefeuilles, idempotence — R1, R7, R8, R11, R12
   - Tests : `tests/test_cli_paper.py` :
     - `::test_first_run_creates_portfolios_and_signals` (un portefeuille par stratégie active ; `{D}.json` valide le
       schéma §4) ;

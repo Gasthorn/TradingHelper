@@ -36,17 +36,26 @@ from tradinghelper.data.source import PriceSource, YFinanceSource
 from tradinghelper.data.storage import (
     PortfolioFileError,
     RunReportError,
+    SignalsFileError,
     append_run_report_entry,
     atomic_write_json,
     baselines_path,
     data_dir,
+    dated_files,
+    dumps_portfolio,
+    dumps_signals,
+    latest_signals_path,
     load_market_data,
     portfolio_path,
     prices_data_hash,
     read_portfolio,
     read_run_reports,
+    read_signals,
     run_report_path,
+    signals_dir,
+    signals_path,
     update_run_report,
+    write_text_if_changed,
 )
 from tradinghelper.data.validate import ValidateOutcome, ValidateRequest
 from tradinghelper.data.validate import validate as run_validate
@@ -80,11 +89,13 @@ from tradinghelper.models.registry import (
 from tradinghelper.models.train import TrainingResult, train_family
 from tradinghelper.orchestration.commit_message import PREFIX, CommitKind, build_commit_message
 from tradinghelper.portfolio.paper import StrategyRun, advance, check_inception, held_symbols
+from tradinghelper.portfolio.signals import latest_source, merge_signals, signals_for
 from tradinghelper.schemas import (
     BaselinesFile,
     ModelCard,
     PromotionResult,
     Registry,
+    SignalsFile,
     ValidateViolation,
     write_json_schemas,
 )
@@ -899,6 +910,34 @@ def _failed_run(entry: StrategyEntry, error: str) -> StrategyRun:
     return StrategyRun(entry.id, "failed", None, False, 0, None, None, error)
 
 
+def _write_paper(
+    root: Path,
+    signal_date: date,
+    runs: list[StrategyRun],
+    existing: SignalsFile | None,
+    now: datetime,
+) -> bool:
+    """Étapes 6 et 7 (R1, R7, R11, R12) : signaux de `D` fusionnés par stratégie, puis
+    `latest.json` (copie du fichier le plus récent), puis chaque portefeuille modifié ; chaque
+    fichier n'est écrit que si son contenu change. Les signaux précèdent les portefeuilles :
+    après un arrêt entre les deux, la relance refait `D` et retrouve les mêmes signaux.
+    Renvoie `True` si le fichier de signaux de `D` a été écrit."""
+    new = {run.strategy_id: signals_for(run.snapshot) for run in runs if run.snapshot is not None}
+    written = False
+    if new:
+        merged = merge_signals(existing, new, signal_date, now.replace(microsecond=0))
+        if merged is not None:
+            written = write_text_if_changed(signals_path(root, signal_date), dumps_signals(merged))
+    source = latest_source(dated_files(signals_dir(root)))
+    if source is not None:
+        write_text_if_changed(latest_signals_path(root), source.read_bytes().decode("utf-8"))
+    for run in runs:
+        if run.changed and run.state is not None:
+            path = portfolio_path(root, run.strategy_id)
+            write_text_if_changed(path, dumps_portfolio(run.state.to_file()))
+    return written
+
+
 @app.command()
 def paper(ctx: typer.Context) -> None:
     """Avance le portefeuille fictif de chaque stratégie active jusqu'à la dernière séance des
@@ -931,6 +970,12 @@ def paper(ctx: typer.Context) -> None:
                 config.backtest, calendar=calendar, signal_date=inputs.signal_date,
             )
         )  # fmt: skip
+    try:
+        existing = read_signals(signals_path(root, inputs.signal_date))
+    except SignalsFileError as err:
+        typer.echo(f"th paper annulé : {err} ; rien n'est écrit.", err=True)
+        raise typer.Exit(code=1) from None
+    _write_paper(root, inputs.signal_date, runs, existing, _now())
     failed = [run for run in runs if run.status == "failed"]
     for run in failed:
         typer.echo(f"{run.strategy_id} : en échec : {run.error}", err=True)

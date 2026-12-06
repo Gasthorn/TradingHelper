@@ -1,4 +1,4 @@
-"""Tests de la commande `th paper` (F07 R1 à R3, R8 ; T19 : chargement, construction, code 2).
+"""Tests de la commande `th paper` (F07 ; T19 : chargement, construction, code 2 ; T20 : écritures).
 
 `CliRunner` dans un dépôt temporaire (`pyproject.toml`), config temporaire (`TH_CONFIG_DIR`),
 données synthétiques dans `<repo>/data`, registre vide dans `TH_MODELS_DIR`, horloge et
@@ -7,14 +7,17 @@ données synthétiques dans `<repo>/data`, registre vide dans `TH_MODELS_DIR`, h
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
+from jsonschema import Draft202012Validator
 from typer.testing import CliRunner, Result
 
 from fakes import FakeClock
@@ -22,8 +25,18 @@ from synthetic import write_synthetic_prices
 from tradinghelper import cli
 from tradinghelper.backtest.state import PortfolioState, Position
 from tradinghelper.data.calendar import NyseCalendar
-from tradinghelper.data.storage import dumps_portfolio, portfolio_path, read_prices
+from tradinghelper.data.storage import (
+    dumps_portfolio,
+    dumps_signals,
+    latest_signals_path,
+    portfolio_path,
+    read_portfolio,
+    read_prices,
+    read_signals,
+    signals_path,
+)
 from tradinghelper.models import registry as model_registry
+from tradinghelper.schemas import SignalsFile
 from tradinghelper.strategies.registry import BuildContext
 
 from conftest import WriteConfig
@@ -266,3 +279,191 @@ def test_cache_built_only_with_ml(
     assert result.exit_code == 0, result.output
     assert calls == ([th.models] if with_ml else [])
     assert advanced == (["buy_hold", "lgbm_dir5"] if with_ml else ["buy_hold"])
+
+
+# --- T20 : écritures — signaux, `latest`, portefeuilles, idempotence (R1, R7, R8, R11, R12) -------
+
+ACTIVE = [BUY_HOLD, SMA, RANDOM]
+SIGNALS_SCHEMA = json.loads(
+    (Path(__file__).resolve().parents[1] / "schemas" / "signals.schema.json").read_text("utf-8")
+)
+
+
+def _fingerprints(th: _Cli) -> dict[str, tuple[str, int]]:
+    """SHA-256 et `mtime` (ns) de chaque fichier écrit par `th paper`."""
+    return {
+        name: (
+            hashlib.sha256((th.data / name).read_bytes()).hexdigest(),
+            (th.data / name).stat().st_mtime_ns,
+        )
+        for name in th.written()
+    }
+
+
+def _signals(th: _Cli, day: date = D) -> SignalsFile:
+    file = read_signals(signals_path(th.data, day))
+    assert file is not None
+    return file
+
+
+def test_first_run_creates_portfolios_and_signals(setup_repo: Callable[..., _Cli]) -> None:
+    th = setup_repo(ACTIVE)
+
+    result = th()
+
+    assert result.exit_code == 0, result.output
+    assert th.written() == [
+        "portfolios/buy_hold.json", "portfolios/random_s42.json", "portfolios/sma_cross.json",
+        "signals/2026-11-24.json", "signals/latest.json",
+    ]  # fmt: skip
+    for strategy_id in ("buy_hold", "random_s42", "sma_cross"):
+        path = portfolio_path(th.data, strategy_id)
+        state = read_portfolio(path)
+        assert state is not None
+        assert (state.inception, state.as_of) == (D, D)
+        assert path.read_bytes().decode("utf-8") == dumps_portfolio(state.to_file())
+    raw = json.loads(signals_path(th.data, D).read_bytes())
+    Draft202012Validator(SIGNALS_SCHEMA).validate(raw)
+    signals = _signals(th)
+    assert (signals.date, signals.generated_at) == (D, NOW)
+    assert [(s.strategy_id, s.symbol) for s in signals.signals] == [
+        (strategy_id, symbol)
+        for strategy_id in ("buy_hold", "random_s42", "sma_cross")
+        for symbol in SYMBOLS
+    ]
+    assert signals_path(th.data, D).read_bytes().decode("utf-8") == dumps_signals(signals)
+
+
+def test_latest_equals_dated_file(setup_repo: Callable[..., _Cli]) -> None:
+    th = setup_repo(ACTIVE)
+
+    assert th().exit_code == 0
+
+    assert latest_signals_path(th.data).read_bytes() == signals_path(th.data, D).read_bytes()
+
+
+def test_latest_never_regresses(setup_repo: Callable[..., _Cli]) -> None:
+    """Un fichier de signaux plus récent existe : une exécution pour `D` met à jour `{D}.json`
+    mais `latest.json` reste la copie du plus récent (R12)."""
+    th = setup_repo([BUY_HOLD])
+    assert th().exit_code == 0
+    later = CAL.shift(D, 1)
+    newer = _signals(th).model_copy(update={"date": later})
+    signals_path(th.data, later).write_text(dumps_signals(newer), encoding="utf-8", newline="\n")
+    th = setup_repo([BUY_HOLD, SMA])  # nouvelle stratégie : les signaux de D changent
+
+    assert th().exit_code == 0
+
+    assert {s.strategy_id for s in _signals(th).signals} == {"buy_hold", "sma_cross"}
+    assert latest_signals_path(th.data).read_bytes() == signals_path(th.data, later).read_bytes()
+
+
+def test_rerun_same_day_rewrites_nothing(setup_repo: Callable[..., _Cli]) -> None:
+    """Relance pour le même `D`, horloge différente : aucun fichier réécrit (R7, R11, R12)."""
+    th = setup_repo(ACTIVE)
+    assert th().exit_code == 0
+    before = _fingerprints(th)
+    th.clock.now = NOW + timedelta(hours=1)
+
+    result = th()
+
+    assert result.exit_code == 0, result.output
+    assert _fingerprints(th) == before
+
+
+def test_writes_signals_before_portfolios(
+    setup_repo: Callable[..., _Cli], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Arrêt à l'écriture d'un portefeuille : les signaux sont déjà écrits ; la relance refait
+    la séance `D`, retrouve les mêmes signaux (non réécrits) et écrit les portefeuilles (R1)."""
+    th = setup_repo(ACTIVE)
+    original = cli.write_text_if_changed
+    order: list[str] = []
+
+    def failing(path: Path, text: str) -> bool:
+        order.append(path.relative_to(th.data).as_posix())
+        if path.parent.name == "portfolios":
+            raise OSError("disque plein")
+        return original(path, text)
+
+    monkeypatch.setattr(cli, "write_text_if_changed", failing)
+    crashed = th()
+    assert crashed.exit_code != 0
+    assert order == ["signals/2026-11-24.json", "signals/latest.json", "portfolios/buy_hold.json"]
+    assert th.written() == ["signals/2026-11-24.json", "signals/latest.json"]
+    signals_before = _fingerprints(th)
+    monkeypatch.setattr(cli, "write_text_if_changed", original)
+    th.clock.now = NOW + timedelta(minutes=5)
+
+    result = th()
+
+    assert result.exit_code == 0, result.output
+    after = _fingerprints(th)
+    assert {k: after[k] for k in signals_before} == signals_before
+    assert [name for name in after if name.startswith("portfolios/")] == [
+        "portfolios/buy_hold.json", "portfolios/random_s42.json", "portfolios/sma_cross.json",
+    ]  # fmt: skip
+
+
+def test_inactive_strategy_untouched_no_signals(setup_repo: Callable[..., _Cli]) -> None:
+    th = setup_repo([BUY_HOLD, SMA])
+    assert th().exit_code == 0
+    th = setup_repo([BUY_HOLD, {**SMA, "active": False}])
+    th.clock.now = NOW + timedelta(days=1)  # S = 25/11, mais D reste 24/11 (pas de données)
+    sma = portfolio_path(th.data, "sma_cross")
+    before = (sma.read_bytes(), sma.stat().st_mtime_ns)
+    _write_signals_without(th, "sma_cross")
+
+    assert th().exit_code == 0
+
+    assert (sma.read_bytes(), sma.stat().st_mtime_ns) == before
+    assert {s.strategy_id for s in _signals(th).signals} == {"buy_hold"}
+
+
+def _write_signals_without(th: _Cli, strategy_id: str) -> None:
+    """Retire les signaux de `strategy_id` du fichier de `D` (comme avant son activation)."""
+    file = _signals(th)
+    kept = [s for s in file.signals if s.strategy_id != strategy_id]
+    trimmed = file.model_copy(update={"signals": kept})
+    signals_path(th.data, D).write_text(dumps_signals(trimmed), encoding="utf-8", newline="\n")
+
+
+def test_removed_strategy_file_untouched(setup_repo: Callable[..., _Cli]) -> None:
+    """Stratégie retirée de la config : son fichier reste tel quel, ses signaux déjà publiés
+    pour `D` restent (fusion par `strategy_id`, R8, R11)."""
+    th = setup_repo([BUY_HOLD, RANDOM])
+    assert th().exit_code == 0
+    removed = portfolio_path(th.data, "random_s42")
+    before = (removed.read_bytes(), removed.stat().st_mtime_ns)
+    th = setup_repo([BUY_HOLD, SMA])
+
+    assert th().exit_code == 0
+
+    assert (removed.read_bytes(), removed.stat().st_mtime_ns) == before
+    assert {s.strategy_id for s in _signals(th).signals} == {"buy_hold", "random_s42", "sma_cross"}
+
+
+def test_no_signal_file_without_simulated_strategy(setup_repo: Callable[..., _Cli]) -> None:
+    """Aucune stratégie avancée à `D` (inception future) : aucun fichier de signaux vide."""
+    th = setup_repo([{**BUY_HOLD, "inception": date(2026, 11, 30)}])
+
+    result = th()
+
+    assert result.exit_code == 0, result.output
+    assert th.written() == ["portfolios/buy_hold.json"]
+
+
+def test_unreadable_signals_file_exit_1_writes_nothing(setup_repo: Callable[..., _Cli]) -> None:
+    """Fichier de signaux de `D` illisible : la fusion est impossible, rien n'est écrit (les
+    portefeuilles non plus : la relance, une fois le fichier réparé, refera la séance `D`)."""
+    th = setup_repo([BUY_HOLD])
+    path = signals_path(th.data, D)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"{not json")
+
+    result = th()
+
+    assert result.exit_code == 1
+    assert "2026-11-24.json" in result.stderr
+    assert th.written() == ["signals/2026-11-24.json"]
+    assert path.read_bytes() == b"{not json"
