@@ -151,7 +151,7 @@
 
 ## Signaux (module pur)
 
-- [ ] **T11** `signals_for` : action et poids cible — R10
+- [x] **T11** `signals_for` : action et poids cible — R10
   - Tests : `tests/portfolio/test_signals.py` :
     - `::test_action_from_orders[...]`, une table : ordre BUY → BUY ; ordre SELL → SELL ; poids cible différent mais
       sous `min_rebalance` (aucun ordre) → HOLD ; `decide` à `None` → tout HOLD ; symbole sans barre à `D` → HOLD ;
