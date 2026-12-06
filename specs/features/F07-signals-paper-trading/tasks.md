@@ -12,7 +12,7 @@
 
 ## Décision et contrats
 
-- [ ] **T1** ADR 0005 : signaux dérivés de la décision du moteur — R9
+- [x] **T1** ADR 0005 : signaux dérivés de la décision du moteur — R9
   - Tests : aucun (document).
   - Fichiers : `specs/adr/0005-signaux-derives-de-la-decision-du-moteur.md` (template `specs/_templates/adr.md`).
   - Fini quand : l'ADR est au statut « Acceptée » et contient :
