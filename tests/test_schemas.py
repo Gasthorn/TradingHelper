@@ -646,27 +646,67 @@ def _signals_with(**changes: Any) -> dict[str, Any]:
 
 
 def test_signals_file_contract_example_valid() -> None:
-    signals = SignalsFile.model_validate(_valid_signals())
+    """F07 T2 : signal ML (confiance, explication, `model_id`) et HOLD de baseline (`null`)."""
+    ml, baseline = SignalsFile.model_validate(_valid_signals()).signals
 
-    (signal,) = signals.signals
-    assert signal.action == "BUY"
-    assert signal.explanation is not None
-    assert signal.explanation[0].feature == "rsi_14"
+    assert ml.action == "BUY"
+    assert ml.model_id == "lgbm_dir5_20261122_ab12cd"
+    assert ml.explanation is not None
+    assert ml.explanation[0].feature == "rsi_14"
+    assert baseline.action == "HOLD"
+    assert (baseline.confidence, baseline.horizon_days) == (None, None)
+    assert (baseline.model_id, baseline.explanation) == (None, None)
+
+
+def test_signals_contract_example_valid_json_schema() -> None:
+    schema = json.loads((REPO_ROOT / "schemas" / "signals.schema.json").read_text("utf-8"))
+    Draft202012Validator.check_schema(schema)
+
+    assert list(Draft202012Validator(schema).iter_errors(_valid_signals())) == []
 
 
 def test_signals_file_explanation_is_optional() -> None:
     data = _valid_signals()
     del data["signals"][0]["explanation"]
 
-    (signal,) = SignalsFile.model_validate(data).signals
+    signal = SignalsFile.model_validate(data).signals[0]
 
     assert signal.explanation is None
 
 
+def test_signal_model_id_defaults_to_null() -> None:
+    """F07 Q4 : `model_id` absent (fichiers écrits avant F07) → `null`."""
+    data = _valid_signals()
+    del data["signals"][0]["model_id"]
+
+    assert SignalsFile.model_validate(data).signals[0].model_id is None
+
+
 def test_signals_file_accepts_hold_and_sell() -> None:
     for action in ("HOLD", "SELL"):
-        (signal,) = SignalsFile.model_validate(_signals_with(action=action)).signals
+        signal = SignalsFile.model_validate(_signals_with(action=action)).signals[0]
         assert signal.action == action
+
+
+def test_m1_signal_fixtures_still_valid() -> None:
+    """F07 T2 : les fixtures M1 (sans `model_id`) restent conformes au contrat."""
+    files = sorted((REPO_ROOT / "tests" / "fixtures" / "export" / "signals").glob("*.json"))
+    assert files
+    for path in files:
+        SignalsFile.model_validate_json(path.read_bytes())
+
+
+def _without(key: str) -> dict[str, Any]:
+    data = _valid_signals()
+    del data["signals"][0][key]
+    return data
+
+
+def _signals_list(*pairs: tuple[str, str]) -> dict[str, Any]:
+    data = _valid_signals()
+    template = data["signals"][1]
+    data["signals"] = [{**template, "strategy_id": s, "symbol": sym} for s, sym in pairs]
+    return data
 
 
 def _signals_top_level(**changes: Any) -> dict[str, Any]:
@@ -685,6 +725,12 @@ INVALID_SIGNALS: dict[str, dict[str, Any]] = {
     "horizon_nul": _signals_with(horizon_days=0),
     "symbole_invalide": _signals_with(symbol="aapl"),
     "cle_inconnue_signal": _signals_with(model="x"),
+    "confidence_absente": _without("confidence"),
+    "horizon_absent": _without("horizon_days"),
+    "model_id_invalide": _signals_with(model_id="lgbm"),
+    "non_trie_strategie": _signals_list(("sma_cross", "AAPL"), ("buy_hold", "AAPL")),
+    "non_trie_symbole": _signals_list(("sma_cross", "MSFT"), ("sma_cross", "AAPL")),
+    "doublon": _signals_list(("sma_cross", "AAPL"), ("sma_cross", "AAPL")),
     "explication_6_entrees": _signals_with(
         explanation=[{"feature": f"f{i}", "contribution": 0.1} for i in range(6)]
     ),
@@ -855,6 +901,17 @@ def test_ticker_file_contract_example_valid() -> None:
 
     assert ticker.series.close == [230.95, 232.4]
     assert ticker.markers[0].action == "BUY"
+
+
+def test_export_marker_confidence_nullable() -> None:
+    """F07 R17 : marqueur d'une baseline, confiance `null` (§7)."""
+    data = _ticker_example()
+    data["markers"][0]["confidence"] = None
+
+    assert TickerFile.model_validate(data).markers[0].confidence is None
+    del data["markers"][0]["confidence"]
+    with pytest.raises(ValidationError):
+        TickerFile.model_validate(data)
 
 
 def test_ticker_series_columns_match_contract() -> None:

@@ -25,33 +25,38 @@
     - les conséquences : toute nouvelle stratégie ML implémente `SignalAnnotator`, l'observateur ne modifie jamais
       l'état.
 
-- [ ] **T2** [P] Contrat §4 : `Signal` et `SignalsFile` — R10, R11
+- [x] **T2** Contrat §4 (`Signal`, `SignalsFile`) et confiance facultative des marqueurs — R10, R11, R17
   - Tests : `tests/test_schemas.py` :
-    - `::test_signals_valid_instance` (deux exemples du contrat §4 : signal ML et HOLD de baseline avec des `null`) ;
-    - `::test_signal_rules[...]`, paramétré sur : `confidence` absente → refusé (présente, `null` admis) ;
-      `horizon_days: 0` → refusé ; `model_id` absent → `null` par défaut ; plus de 5 contributions → refusé ;
-    - `::test_signals_file_sorted_unique` (`(strategy_id, symbol)` non trié ou en double → refusé) ;
+    - `::test_signals_file_contract_example_valid` (deux exemples du contrat §4 : signal ML et HOLD de baseline avec
+      des `null`), `::test_signals_contract_example_valid_json_schema` ;
+    - `::test_signals_file_rules[...]`, complété de : `confidence` absente → refusé (présente, `null` admis) ;
+      `horizon_days` absent → refusé ; `model_id` hors motif → refusé ; `(strategy_id, symbol)` non trié ou en double
+      → refusé ; `::test_signal_model_id_defaults_to_null` ;
     - `::test_m1_signal_fixtures_still_valid` (les fichiers de `tests/fixtures/export/` sans `model_id` restent
       valides) ;
-    - `::test_generated_schemas_match_committed` (existant).
-  - Fichiers : `src/tradinghelper/schemas.py`, `schemas/signals.schema.json` (`uv run th schemas`),
-    `dashboard/src/types/signals.ts` (`npm run gen:types`), `tests/test_schemas.py`.
+    - `::test_export_marker_confidence_nullable` ;
+    - `::test_generated_schemas_match_committed` (existant) ;
+    - `tests/export/test_build.py::test_marker_null_confidence` (signal BUY de baseline à confiance `null` →
+      marqueur avec `confidence: null`, aucune valeur inventée).
+  - Fichiers : `src/tradinghelper/schemas.py` (`Signal`, `SignalsFile`, `ExportMarker.confidence: UnitFloat | None`,
+    `ModelId` déplacé avant `Signal`), `src/tradinghelper/export/build.py`, `schemas/signals.schema.json`,
+    `schemas/export_ticker.schema.json`, `schemas/export_overview.schema.json` (`uv run th schemas`),
+    `dashboard/src/types/{signals,export_ticker,export_overview}.ts` (`npm run gen:types`), `tests/test_schemas.py`,
+    `tests/export/test_build.py` (entrées de `_signals_file` triées).
   - Fini quand : tests verts ; `npm run gen:types` puis `git status --porcelain -- dashboard/src/types` vide après le
-    commit ; `npm run typecheck` vert ; qualité verte.
+    commit ; `npm run typecheck` et `npm test` verts ; qualité verte.
+  - Note : la partie Python de T3 a été déplacée ici. Avec une confiance de signal facultative, `export/build.py` ne
+    passait plus `mypy --strict` sans le marqueur facultatif.
 
-- [ ] **T3** Marqueurs à confiance `null` : export et dashboard M1 — R17
+- [ ] **T3** Marqueurs à confiance `null` : fixture et dashboard M1 — R17
   - Tests (écrits d'abord) :
-    - `tests/export/test_build.py::test_marker_null_confidence` (signal BUY de baseline à confiance `null` → marqueur
-      avec `confidence: null`, aucune valeur inventée) ;
-    - `tests/test_schemas.py::test_export_marker_confidence_nullable` ;
     - `dashboard/src/lib/markers.test.ts` : un marqueur à confiance `null` est filtré et trié comme les autres ;
     - `dashboard/e2e/ticker.spec.ts` : fixture `m1-signals`, symbole autre qu'AAPL, détail « confiance — » ; les
-      attentes sur AAPL (`data-markers="2"`) sont inchangées.
-  - Fichiers : `src/tradinghelper/schemas.py` (`ExportMarker.confidence: UnitFloat | None`),
-    `src/tradinghelper/export/build.py`, `schemas/export_ticker.schema.json`, `dashboard/src/types/export_ticker.ts`,
-    `tests/dashboard_fixtures.py` et sa source `tests/fixtures/export/…` (signal `sma_cross` BUY à confiance `null`),
-    `dashboard/tests/fixtures/m1-signals/` (régénérés), `tests/export/test_build.py`,
-    `dashboard/src/lib/markers.test.ts`, `dashboard/e2e/ticker.spec.ts`.
+      attentes sur AAPL (`data-markers="2"`) sont inchangées ;
+    - `tests/export/test_dashboard.py` : la fixture `m1-signals` valide ses schémas.
+  - Fichiers : `tests/dashboard_fixtures.py` et sa source `tests/fixtures/export/…` (signal `sma_cross` BUY à
+    confiance `null`), `dashboard/tests/fixtures/m1-signals/` (régénérés), `dashboard/src/lib/markers.test.ts`,
+    `dashboard/e2e/ticker.spec.ts`.
   - Fini quand : tests verts ; `uv run python tests/dashboard_fixtures.py --check` sort en 0 ; `cd dashboard && npm test
     && npm run test:e2e` verts, sans erreur console ; qualité verte.
 
@@ -334,6 +339,6 @@
 | R14 | T4, T21 |
 | R15 | T18, T22, T24 |
 | R16 | T23 |
-| R17 | T3 |
+| R17 | T2, T3 |
 | F04 A7 / F06 A1 | T6 / T7, T8 |
 | Contrats §4, §6, §7 | T2, T4, T3 |

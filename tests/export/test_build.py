@@ -177,7 +177,8 @@ def _closes(n: int) -> list[float]:
     return [100.0 + 10.0 * math.sin(i / 5.0) + 0.05 * i for i in range(n)]
 
 
-def _signals_file(day: date, *signals: tuple[str, str, str, float]) -> SignalsFile:
+def _signals_file(day: date, *signals: tuple[str, str, str, float | None]) -> SignalsFile:
+    """Fichier de signaux ; entrées triées par `(strategy_id, symbol)` (contrat §4, F07)."""
     return SignalsFile.model_validate(
         {
             "schema_version": 1,
@@ -186,7 +187,7 @@ def _signals_file(day: date, *signals: tuple[str, str, str, float]) -> SignalsFi
             "signals": [
                 {"strategy_id": strategy, "symbol": symbol, "action": action,
                  "confidence": confidence, "target_weight": 0.05, "horizon_days": 5}
-                for strategy, symbol, action, confidence in signals
+                for strategy, symbol, action, confidence in sorted(signals)
             ],
         }
     )  # fmt: skip
@@ -309,6 +310,15 @@ def test_markers_confidence_rounded() -> None:
     )["AAPL"]
 
     assert marker.confidence == 0.1235
+
+
+def test_marker_null_confidence() -> None:
+    """F07 R17 : signal de baseline à confiance `null` → marqueur `null`, sans valeur inventée."""
+    (marker,) = collect_markers(
+        [_signals_file(date(2026, 11, 20), ("sma_cross", "AAPL", "BUY", None))], {"AAPL"}
+    )["AAPL"]
+
+    assert marker.confidence is None
 
 
 def test_markers_without_signals() -> None:

@@ -465,27 +465,48 @@ class FeatureContribution(_Contract):
     contribution: Annotated[float, Field(allow_inf_nan=False)]
 
 
+#: `{family}_{YYYYMMDD}_{6 hex}` (F06 R6) ; la famille peut contenir des `_`.
+MODEL_ID_PATTERN: Final = r"^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$"
+
+ModelId = Annotated[str, Field(pattern=MODEL_ID_PATTERN)]
+
+
 class Signal(_Contract):
-    """Signal d'une stratégie pour un symbole à une séance."""
+    """Signal d'une stratégie pour un symbole à une séance (F07 R10).
+
+    `confidence`, `horizon_days` et `explanation` valent `null` pour une baseline (ou un symbole
+    sans prédiction) ; `model_id` = modèle qui a décidé (stratégie ML), `null` sinon (P8).
+    `confidence` et `horizon_days` sont toujours présents ; `model_id` absent vaut `null`
+    (fichiers antérieurs à F07).
+    """
 
     strategy_id: str
     symbol: Symbol
     action: Action
-    confidence: UnitFloat
+    confidence: UnitFloat | None
     target_weight: UnitFloat
-    horizon_days: PositiveInt
+    horizon_days: PositiveInt | None
+    model_id: ModelId | None = None
     explanation: Annotated[list[FeatureContribution], Field(max_length=MAX_EXPLANATION)] | None = (
         None
     )
 
 
 class SignalsFile(_Contract):
-    """Signaux de toutes les stratégies actives pour une séance."""
+    """Signaux des stratégies avancées à la séance `date`, triés par `(strategy_id, symbol)`
+    sans doublon (F07 R11)."""
 
     schema_version: Literal[1]
     date: date
     generated_at: UtcDatetime
     signals: list[Signal]
+
+    @model_validator(mode="after")
+    def _sorted_unique(self) -> Self:
+        keys = [(signal.strategy_id, signal.symbol) for signal in self.signals]
+        if keys != sorted(set(keys)):
+            raise ValueError("`signals` : `(strategy_id, symbol)` uniques, triés")
+        return self
 
 
 # --- Export dashboard — `dashboard/public/data/` (contrat §7, F08) ------------------------------
@@ -502,12 +523,14 @@ StrategyKind = Literal["baseline", "model"]
 
 
 class ExportMarker(_Contract):
-    """Signal BUY/SELL affiché sur le graphique d'un ticker (R9) ; les HOLD ne sont pas exportés."""
+    """Signal BUY/SELL affiché sur le graphique d'un ticker (R9) ; les HOLD ne sont pas exportés.
+
+    `confidence` recopiée du signal, `null` pour une baseline (§7, F07 R17)."""
 
     date: date
     strategy_id: str
     action: Literal["BUY", "SELL"]
-    confidence: UnitFloat
+    confidence: UnitFloat | None
 
 
 class TickerSeries(_Contract):
@@ -572,7 +595,10 @@ class LeaderboardRow(_Contract):
 
 
 class ExportSignal(Signal):
-    """Signal du §4 enrichi du modèle qui l'a produit et de sa performance historique (M3, P8)."""
+    """Signal du §4 enrichi de la performance historique du modèle qui l'a produit (M3, P8).
+
+    `model_id` vient du signal lui-même (§4, F07) ; il est ici obligatoire (présent, `null` pour
+    une baseline)."""
 
     model_id: str | None
     sharpe_oos: Num | None
@@ -837,10 +863,6 @@ class BaselinesFile(_Contract):
 
 # --- Registre de modèles — `models/registry/` (contrat §5, F06) ---------------------------------
 
-#: `{family}_{YYYYMMDD}_{6 hex}` (F06 R6) ; la famille peut contenir des `_`.
-MODEL_ID_PATTERN: Final = r"^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$"
-
-ModelId = Annotated[str, Field(pattern=MODEL_ID_PATTERN)]
 FamilyName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
 FeatureName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
 Probability = Annotated[float, Field(gt=0, lt=1, allow_inf_nan=False)]
