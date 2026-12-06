@@ -8,7 +8,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 
@@ -93,6 +93,8 @@ from tradinghelper.portfolio.signals import latest_source, merge_signals, signal
 from tradinghelper.schemas import (
     BaselinesFile,
     ModelCard,
+    PaperRun,
+    PaperStrategyResult,
     PromotionResult,
     Registry,
     SignalsFile,
@@ -861,7 +863,9 @@ def _paper_config_error(err: StrategyConfigError) -> typer.Exit:
     return typer.Exit(code=CONFIG_ERROR_EXIT_CODE)
 
 
-def _paper_inputs(config: AppConfig, root: Path, calendar: NyseCalendar) -> _PaperInputs:
+def _paper_inputs(
+    config: AppConfig, root: Path, calendar: NyseCalendar, session: date
+) -> _PaperInputs:
     """Étapes 1 à 4 (R1 à R3, R8) : portefeuilles des entrées actives (triées par `id`), données
     de marché (symboles détenus hors univers compris), `D`, `inception` des nouvelles entrées,
     stratégies construites. Code 2 sans écriture si la config est invalide ; un portefeuille
@@ -878,7 +882,7 @@ def _paper_inputs(config: AppConfig, root: Path, calendar: NyseCalendar) -> _Pap
     extra = held_symbols(s for s in states.values() if s is not None) - known
     market = load_market_data(
         root, config.universe, calendar=calendar,
-        last_session=calendar.last_closed_session(_now()), extra_symbols=tuple(sorted(extra)),
+        last_session=session, extra_symbols=tuple(sorted(extra)),
     )  # fmt: skip
     signal_date = market.last_date
     if signal_date is None:
@@ -916,26 +920,73 @@ def _write_paper(
     runs: list[StrategyRun],
     existing: SignalsFile | None,
     now: datetime,
-) -> bool:
+) -> tuple[bool, bool]:
     """Étapes 6 et 7 (R1, R7, R11, R12) : signaux de `D` fusionnés par stratégie, puis
     `latest.json` (copie du fichier le plus récent), puis chaque portefeuille modifié ; chaque
     fichier n'est écrit que si son contenu change. Les signaux précèdent les portefeuilles :
     après un arrêt entre les deux, la relance refait `D` et retrouve les mêmes signaux.
-    Renvoie `True` si le fichier de signaux de `D` a été écrit."""
+    Renvoie `(signaux de D écrits, au moins un fichier écrit)`."""
     new = {run.strategy_id: signals_for(run.snapshot) for run in runs if run.snapshot is not None}
-    written = False
+    signals_written = False
     if new:
         merged = merge_signals(existing, new, signal_date, now.replace(microsecond=0))
         if merged is not None:
-            written = write_text_if_changed(signals_path(root, signal_date), dumps_signals(merged))
+            path = signals_path(root, signal_date)
+            signals_written = write_text_if_changed(path, dumps_signals(merged))
+    written = signals_written
     source = latest_source(dated_files(signals_dir(root)))
     if source is not None:
-        write_text_if_changed(latest_signals_path(root), source.read_bytes().decode("utf-8"))
+        text = source.read_bytes().decode("utf-8")
+        written = write_text_if_changed(latest_signals_path(root), text) or written
     for run in runs:
         if run.changed and run.state is not None:
             path = portfolio_path(root, run.strategy_id)
-            write_text_if_changed(path, dumps_portfolio(run.state.to_file()))
-    return written
+            written = write_text_if_changed(path, dumps_portfolio(run.state.to_file())) or written
+    return signals_written, written
+
+
+def _previous_as_of(root: Path, strategy_id: str) -> date | None:
+    """`as_of` du portefeuille existant (inchangé par une stratégie en échec), `None` sinon."""
+    try:
+        state = read_portfolio(portfolio_path(root, strategy_id))
+    except PortfolioFileError:
+        return None
+    return None if state is None else state.as_of
+
+
+def _strategy_result(root: Path, run: StrategyRun) -> PaperStrategyResult:
+    as_of = run.state.as_of if run.state is not None else _previous_as_of(root, run.strategy_id)
+    return PaperStrategyResult(
+        strategy_id=run.strategy_id, status=run.status, sessions=run.sessions, as_of=as_of,
+        model_id=run.model_id, error=run.error,
+    )  # fmt: skip
+
+
+def _report_paper(
+    root: Path,
+    session: date,
+    started_at: datetime,
+    signal_date: date | None,
+    signals_written: bool,
+    results: list[PaperStrategyResult],
+) -> int:
+    """Étape 8 (R14) : ajoute l'exécution à la section `paper` du rapport de `S` ; renvoie le
+    code de sortie (1 si le rapport existant est illisible : il n'est jamais écrasé)."""
+    exit_code: Literal[0, 1] = (
+        1 if signal_date is None or any(r.status == "failed" for r in results) else 0
+    )
+    finished_at = _now()
+    entry = PaperRun(
+        started_at=started_at, finished_at=finished_at,
+        duration_s=max((finished_at - started_at).total_seconds(), 0.0), exit_code=exit_code,
+        signal_date=signal_date, signals_written=signals_written, strategies=results,
+    )  # fmt: skip
+    try:
+        append_run_report_entry(run_report_path(root, session), session, "paper", entry)
+    except RunReportError as err:
+        typer.echo(f"Rapport de run non écrit : {err}", err=True)
+        return 1
+    return exit_code
 
 
 @app.command()
@@ -943,20 +994,40 @@ def paper(ctx: typer.Context) -> None:
     """Avance le portefeuille fictif de chaque stratégie active jusqu'à la dernière séance des
     données (D) et publie les signaux de la décision prise à D.
 
-    Lit config/, data/raw/prices/, data/portfolios/ et le registre de modèles ($TH_MODELS_DIR).
-    Code 2 si la config est invalide (rien n'est écrit) ; 1 si les données de marché sont
-    inutilisables ou si une stratégie est en échec (les autres sont traitées) ; 0 sinon.
+    Lit config/, data/raw/prices/, data/portfolios/ et le registre de modèles ($TH_MODELS_DIR) ;
+    écrit data/signals/, data/portfolios/ et la section paper du rapport de run. Code 2 si la
+    config est invalide (rien n'est écrit) ; 1 si les données de marché sont inutilisables ou
+    si une stratégie est en échec (les autres sont traitées) ; 0 sinon.
     """
     config: AppConfig = ctx.obj
     calendar = NyseCalendar()
     root = data_dir()
+    started_at = _now()
+    session = calendar.last_closed_session(started_at)
     try:
-        inputs = _paper_inputs(config, root, calendar)
+        inputs = _paper_inputs(config, root, calendar, session)
     except MarketDataError as err:
         for problem in err.problems:
             typer.echo(_violation_line(problem), err=True)
-        typer.echo("th paper annulé : données de marché inutilisables, rien n'est écrit.",
-                   err=True)  # fmt: skip
+        typer.echo("th paper : données de marché inutilisables, aucun portefeuille ni signal "
+                   "écrit.", err=True)  # fmt: skip
+        error = (
+            f"MarketDataError: données de marché inutilisables ({len(err.problems)} problème(s))"
+        )
+        results = [
+            PaperStrategyResult(
+                strategy_id=entry.id,
+                status="failed",
+                sessions=0,
+                as_of=_previous_as_of(root, entry.id),
+                model_id=None,
+                error=error,
+            )
+            for entry in sorted(
+                (e for e in config.strategies.strategies if e.active), key=lambda e: e.id
+            )
+        ]
+        _report_paper(root, session, started_at, None, False, results)
         raise typer.Exit(code=1) from None
     runs: list[StrategyRun] = []
     for entry in inputs.entries:
@@ -973,11 +1044,29 @@ def paper(ctx: typer.Context) -> None:
     try:
         existing = read_signals(signals_path(root, inputs.signal_date))
     except SignalsFileError as err:
-        typer.echo(f"th paper annulé : {err} ; rien n'est écrit.", err=True)
-        raise typer.Exit(code=1) from None
-    _write_paper(root, inputs.signal_date, runs, existing, _now())
-    failed = [run for run in runs if run.status == "failed"]
-    for run in failed:
-        typer.echo(f"{run.strategy_id} : en échec : {run.error}", err=True)
-    if failed:
-        raise typer.Exit(code=1)
+        # Fusion impossible : rien n'est écrit, chaque stratégie est en échec (R13).
+        typer.echo(f"th paper : {err} ; aucun portefeuille ni signal écrit.", err=True)
+        runs = [_failed_run(entry, f"{type(err).__name__}: {err}") for entry in inputs.entries]
+        signals_written = written = False
+    else:
+        signals_written, written = _write_paper(
+            root, inputs.signal_date, runs, existing, started_at
+        )
+    for run in runs:
+        as_of = run.state.as_of if run.state is not None else None
+        typer.echo(
+            f"{run.strategy_id} : {run.status}, {run.sessions} séance(s), "
+            f"as_of {as_of.isoformat() if as_of else '—'}"
+        )
+        if run.status == "failed":
+            typer.echo(f"{run.strategy_id} : en échec : {run.error}", err=True)
+    state = "écrits" if signals_written else "inchangés"
+    typer.echo(f"Signaux du {inputs.signal_date.isoformat()} : {state}")
+    exit_code = 1 if any(run.status == "failed" for run in runs) else 0
+    if written or exit_code:
+        results = [_strategy_result(root, run) for run in runs]
+        exit_code = _report_paper(
+            root, session, started_at, inputs.signal_date, signals_written, results
+        )
+    if exit_code:
+        raise typer.Exit(code=exit_code)

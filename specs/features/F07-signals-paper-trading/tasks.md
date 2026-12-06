@@ -268,7 +268,7 @@
   - Fichiers : `src/tradinghelper/cli.py` (étapes 6 et 7), `tests/test_cli_paper.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T21** Rapport de run, isolation et code 1 — R2, R13, R14
+- [x] **T21** Rapport de run, isolation et code 1 — R2, R13, R14
   - Tests : `tests/test_cli_paper.py` :
     - `::test_report_paper_section` (statuts, `sessions`, `as_of`, `model_id`, `signal_date`, `signals_written`) ;
     - `::test_holiday_no_report` (aucun fichier modifié, code 0) ;

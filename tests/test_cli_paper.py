@@ -1,4 +1,5 @@
-"""Tests de la commande `th paper` (F07 ; T19 : chargement, construction, code 2 ; T20 : écritures).
+"""Tests de la commande `th paper` (F07 ; T19 : chargement, construction, code 2 ; T20 : écritures ;
+T21 : rapport de run et isolation).
 
 `CliRunner` dans un dépôt temporaire (`pyproject.toml`), config temporaire (`TH_CONFIG_DIR`),
 données synthétiques dans `<repo>/data`, registre vide dans `TH_MODELS_DIR`, horloge et
@@ -21,6 +22,7 @@ from jsonschema import Draft202012Validator
 from typer.testing import CliRunner, Result
 
 from fakes import FakeClock
+from model_fixtures import StoredModel, card_data, write_registry
 from synthetic import write_synthetic_prices
 from tradinghelper import cli
 from tradinghelper.backtest.state import PortfolioState, Position
@@ -35,8 +37,9 @@ from tradinghelper.data.storage import (
     read_signals,
     signals_path,
 )
+from tradinghelper.features.builder import FEATURE_SET_VERSION
 from tradinghelper.models import registry as model_registry
-from tradinghelper.schemas import SignalsFile
+from tradinghelper.schemas import PaperRun, RunReport, SignalsFile
 from tradinghelper.strategies.registry import BuildContext
 
 from conftest import WriteConfig
@@ -314,7 +317,7 @@ def test_first_run_creates_portfolios_and_signals(setup_repo: Callable[..., _Cli
     assert result.exit_code == 0, result.output
     assert th.written() == [
         "portfolios/buy_hold.json", "portfolios/random_s42.json", "portfolios/sma_cross.json",
-        "signals/2026-11-24.json", "signals/latest.json",
+        "runs/2026-11-24.json", "signals/2026-11-24.json", "signals/latest.json",
     ]  # fmt: skip
     for strategy_id in ("buy_hold", "random_s42", "sma_cross"):
         path = portfolio_path(th.data, strategy_id)
@@ -450,12 +453,13 @@ def test_no_signal_file_without_simulated_strategy(setup_repo: Callable[..., _Cl
     result = th()
 
     assert result.exit_code == 0, result.output
-    assert th.written() == ["portfolios/buy_hold.json"]
+    assert th.written() == ["portfolios/buy_hold.json", "runs/2026-11-24.json"]
 
 
 def test_unreadable_signals_file_exit_1_writes_nothing(setup_repo: Callable[..., _Cli]) -> None:
-    """Fichier de signaux de `D` illisible : la fusion est impossible, rien n'est écrit (les
-    portefeuilles non plus : la relance, une fois le fichier réparé, refera la séance `D`)."""
+    """Fichier de signaux de `D` illisible : la fusion est impossible, aucun portefeuille ni
+    signal écrit (la relance, une fois le fichier réparé, refera la séance `D`) ; chaque
+    stratégie est en échec dans le rapport."""
     th = setup_repo([BUY_HOLD])
     path = signals_path(th.data, D)
     path.parent.mkdir(parents=True)
@@ -465,5 +469,147 @@ def test_unreadable_signals_file_exit_1_writes_nothing(setup_repo: Callable[...,
 
     assert result.exit_code == 1
     assert "2026-11-24.json" in result.stderr
-    assert th.written() == ["signals/2026-11-24.json"]
+    assert th.written() == ["runs/2026-11-24.json", "signals/2026-11-24.json"]
     assert path.read_bytes() == b"{not json"
+    (run,) = _paper_runs(th)
+    assert [(s.strategy_id, s.status) for s in run.strategies] == [("buy_hold", "failed")]
+
+
+# --- T21 : rapport de run, isolation et code 1 (R2, R13, R14) -----------------------------------
+
+LATE = {"id": "buy_hold_late", "type": "buy_hold", "active": True, "inception": date(2026, 11, 30)}
+
+
+def _paper_runs(th: _Cli, session: date = D) -> list[PaperRun]:
+    path = th.data / "runs" / f"{session.isoformat()}.json"
+    report = RunReport.model_validate_json(path.read_bytes())
+    assert report.session_date == session
+    return report.paper
+
+
+def _results(run: PaperRun) -> dict[str, tuple[str, int, date | None, str | None]]:
+    return {s.strategy_id: (s.status, s.sessions, s.as_of, s.model_id) for s in run.strategies}
+
+
+def test_report_paper_section(setup_repo: Callable[..., _Cli]) -> None:
+    """Section `paper` du rapport de `S` : une entrée par exécution qui écrit quelque chose,
+    une ligne par stratégie suivie (R14)."""
+    th = setup_repo([BUY_HOLD, LATE, LGBM])
+
+    first = th()
+
+    assert first.exit_code == 0, first.output
+    (run,) = _paper_runs(th)
+    assert (run.started_at, run.finished_at, run.duration_s) == (NOW, NOW, 0.0)
+    assert (run.exit_code, run.signal_date, run.signals_written) == (0, D, True)
+    assert _results(run) == {
+        "buy_hold": ("created", 1, D, None),
+        "buy_hold_late": ("pending_inception", 0, None, None),
+        "lgbm_dir5": ("created", 1, D, None),  # aucun champion : HOLD, aucun modèle
+    }
+    assert all(s.error is None for s in run.strategies)
+    assert "buy_hold : created, 1 séance(s), as_of 2026-11-24" in first.stdout
+
+    th = setup_repo([BUY_HOLD, LATE, LGBM, SMA])  # nouvelle stratégie : signaux de D modifiés
+    th.clock.now = NOW + timedelta(minutes=10)
+    assert th().exit_code == 0
+
+    runs = _paper_runs(th)
+    assert len(runs) == 2
+    assert runs[1].signals_written is True
+    assert _results(runs[1]) == {
+        "buy_hold": ("unchanged", 0, D, None),
+        "buy_hold_late": ("pending_inception", 0, None, None),
+        "lgbm_dir5": ("unchanged", 0, D, None),
+        "sma_cross": ("created", 1, D, None),
+    }
+
+
+def test_holiday_no_report(setup_repo: Callable[..., _Cli]) -> None:
+    """Jour férié (Thanksgiving) : `S` avance mais pas `D`, rien ne change, aucun rapport (R14)."""
+    th = setup_repo(ACTIVE)
+    assert th().exit_code == 0
+    before = _fingerprints(th)
+    th.clock.now = datetime(2026, 11, 26, 22, 50, tzinfo=UTC)
+
+    result = th()
+
+    assert result.exit_code == 0, result.output
+    assert _fingerprints(th) == before
+    assert not (th.data / "runs" / "2026-11-25.json").exists()
+    assert not (th.data / "runs" / "2026-11-26.json").exists()
+
+
+def test_market_data_error_exit_1_writes_no_data(setup_repo: Callable[..., _Cli]) -> None:
+    """Données invalides : code 1, aucun portefeuille ni signal écrit, entrée `paper` avec
+    `signal_date: null` et chaque stratégie suivie en échec (R2, R14)."""
+    th = setup_repo([BUY_HOLD, SMA])
+    _write_portfolio(th, PortfolioState.initial("buy_hold", D, 10_000.0, None))
+    (th.data / "raw" / "prices" / "MSFT.json").write_text("{", encoding="utf-8")
+
+    result = th()
+
+    assert result.exit_code == 1
+    assert "MSFT" in result.stderr
+    assert th.written() == ["portfolios/buy_hold.json", "runs/2026-11-24.json"]
+    (run,) = _paper_runs(th)
+    assert (run.exit_code, run.signal_date, run.signals_written) == (1, None, False)
+    assert [(s.strategy_id, s.status, s.as_of) for s in run.strategies] == [
+        ("buy_hold", "failed", None), ("sma_cross", "failed", None),
+    ]  # fmt: skip
+    assert all((s.error or "").startswith("MarketDataError") for s in run.strategies)
+
+
+def test_model_load_error_isolated(setup_repo: Callable[..., _Cli]) -> None:
+    """Champion dont la carte ne correspond plus aux features : la stratégie ML est en échec,
+    son portefeuille inchangé ; les baselines sont avancées et écrites ; code 1 (R13)."""
+    th = setup_repo([BUY_HOLD, LGBM])
+    ml = _write_portfolio(th, PortfolioState.initial("lgbm_dir5", D, 10_000.0, 42))
+    before = (ml.read_bytes(), ml.stat().st_mtime_ns)
+    stored = StoredModel(card_data(feature_set_version=FEATURE_SET_VERSION + 1), text="x\n")
+    write_registry(th.models, [stored], champion=stored.card["model_id"])
+
+    result = th()
+
+    assert result.exit_code == 1
+    assert "lgbm_dir5 : en échec : ModelLoadError" in result.stderr
+    assert "feature_set_version" in result.stderr
+    assert (ml.read_bytes(), ml.stat().st_mtime_ns) == before
+    assert portfolio_path(th.data, "buy_hold").exists()
+    assert {s.strategy_id for s in _signals(th).signals} == {"buy_hold"}
+    (run,) = _paper_runs(th)
+    assert run.exit_code == 1
+    failed = next(s for s in run.strategies if s.strategy_id == "lgbm_dir5")
+    assert (failed.status, failed.sessions, failed.as_of) == ("failed", 0, None)
+    assert (failed.error or "").startswith("ModelLoadError: ")
+
+
+def test_unreadable_portfolio_isolated(setup_repo: Callable[..., _Cli]) -> None:
+    th = setup_repo([BUY_HOLD, SMA])
+    bad = portfolio_path(th.data, "buy_hold")
+    bad.parent.mkdir(parents=True)
+    bad.write_text('{"schema_version": 1}', encoding="utf-8")
+    before = (bad.read_bytes(), bad.stat().st_mtime_ns)
+
+    result = th()
+
+    assert result.exit_code == 1
+    assert "buy_hold : en échec : PortfolioFileError" in result.stderr
+    assert (bad.read_bytes(), bad.stat().st_mtime_ns) == before
+    assert portfolio_path(th.data, "sma_cross").exists()
+    (run,) = _paper_runs(th)
+    assert _results(run)["buy_hold"] == ("failed", 0, None, None)
+    assert _results(run)["sma_cross"] == ("created", 1, D, None)
+
+
+def test_failed_strategy_reports_previous_as_of(setup_repo: Callable[..., _Cli]) -> None:
+    """Stratégie en échec pendant l'avancée : `as_of` du rapport = celui du fichier, inchangé."""
+    th = setup_repo([BUY_HOLD])
+    _write_portfolio(th, _holding_former(th))
+    (th.data / "raw" / "prices" / f"{FORMER}.json").unlink()  # symbole détenu sans données
+
+    result = th()
+
+    assert result.exit_code == 1
+    (run,) = _paper_runs(th)
+    assert _results(run)["buy_hold"] == ("failed", 0, CAL.shift(D, -1), None)
