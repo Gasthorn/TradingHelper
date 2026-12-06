@@ -6,8 +6,8 @@ hyperparamètres, apprentissage avec validation temporelle (R3), chargement depu
 (sans le biais, R13) et se sérialise en texte. Ajouter une famille = une classe et une entrée
 de `FAMILIES`, sans toucher `backtest/`, `strategies/ml_classifier.py` ni la CLI.
 
-`TrainingError` et `ModelLoadError` se traduisent par le code de sortie 1 de `th train`,
-`th promote` et des commandes qui chargent un champion (R15).
+`TrainingError` et `ModelLoadError` sont définies dans `models.errors` (importé par les familles
+concrètes, ce qui évite un cycle avec ce registre) et réexportées ici.
 """
 
 from __future__ import annotations
@@ -19,17 +19,11 @@ from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 from pydantic import BaseModel, JsonValue
 
 from tradinghelper.data.market import FloatArray
+from tradinghelper.models.errors import ModelLoadError, TrainingError
+from tradinghelper.models.lgbm import LgbmDir5
 
 if TYPE_CHECKING:
     from tradinghelper.models.dataset import TrainingSet
-
-
-class TrainingError(ValueError):
-    """Entraînement impossible sur un segment : `segment <train_start..until> : <motif>` (R3)."""
-
-
-class ModelLoadError(ValueError):
-    """Modèle inutilisable : carte incompatible avec le code courant ou `model.txt` illisible."""
 
 
 @runtime_checkable
@@ -84,5 +78,7 @@ class ModelFamily(Protocol):
         ...
 
 
-#: Registre des familles (nom → instance), en lecture seule. `lgbm_dir5` y entre en T11.
-FAMILIES: Final[Mapping[str, ModelFamily]] = MappingProxyType({})
+#: Registre des familles (nom → instance), en lecture seule.
+FAMILIES: Final[Mapping[str, ModelFamily]] = MappingProxyType({"lgbm_dir5": LgbmDir5()})
+
+__all__ = ["FAMILIES", "FittedModel", "ModelFamily", "ModelLoadError", "TrainingError"]

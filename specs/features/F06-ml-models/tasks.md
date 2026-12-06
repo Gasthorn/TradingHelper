@@ -135,7 +135,7 @@
     `tests/models/test_family.py`, `tests/support/dummy_family.py` (famille factice déterministe, réutilisée en T30).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T11** Famille `lgbm_dir5` : apprentissage déterministe avec early stopping — R3, R16
+- [x] **T11** Famille `lgbm_dir5` : apprentissage déterministe avec early stopping — R3, R16
   - Tests : `tests/models/test_lgbm.py` :
     - `::test_params_defaults` (décision 4 du plan), `::test_params_reject_unknown_and_wrong_types` ;
     - `::test_early_stopping_then_refit_with_n_iter` (`n_iter` = meilleure itération sur la validation ; modèle

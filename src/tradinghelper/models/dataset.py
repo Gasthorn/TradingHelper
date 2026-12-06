@@ -30,7 +30,7 @@ from tradinghelper.backtest.walk_forward import add_months
 from tradinghelper.data.market import DateArray, FloatArray
 from tradinghelper.features.builder import FEATURE_COLUMNS, FeatureArrays
 from tradinghelper.features.labels import DirectionArrays
-from tradinghelper.models.family import TrainingError
+from tradinghelper.models.errors import TrainingError
 
 _EMPTY: slice = slice(0, 0)
 
