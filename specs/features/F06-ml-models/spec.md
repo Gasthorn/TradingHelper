@@ -1,6 +1,6 @@
 # F06 — Modèles d'IA : entraînement, évaluation, registre
 
-- **Statut** : 🔍 Verifying
+- **Statut** : ✔️ Done
 - **Milestone** : M3
 - **Dépend de** : F03 (features, labels, `FEATURE_SET_VERSION`), F04 (moteur, walk-forward, métriques, harnais
   anti-look-ahead), F05 (registre de stratégies, `train_years`, `baselines.json`, `random_percentile`)
@@ -217,10 +217,10 @@ les baselines), et ne promouvoir que ceux qui battent le champion en place, le h
   `model_card.json` identiques (SHA-256). (R16)
 - [x] `ModelCard`, `Registry` et `OosEquityFile` valident leur JSON Schema (`th schemas` régénéré, `schema_version`) ;
   la card contient `git_sha`, `data_hash`, `recipe_hash`, `feature_set_version`, la calibration. (R6, contrat §5)
-- [ ] Tests de performance en CI : `engine.run` de `ml_classifier` < 5 s ; `fit` d'un segment < 30 s ; durée réelle du
+- [x] Tests de performance en CI : `engine.run` de `ml_classifier` < 5 s ; `fit` d'un segment < 30 s ; durée réelle du
   job `weekly-train` < 60 min relevée lors de la vérification. (R17)
 - [x] `assert_no_look_ahead` passe pour `ml_classifier` en mode walk-forward et en mode production. (R18)
-- [ ] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI (P9).
+- [x] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI (P9).
 
 ## Hors périmètre
 - Signaux quotidiens, portefeuilles fictifs et production des événements `model_switch` : F07 (lit `registry.json`).
