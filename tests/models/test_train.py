@@ -7,26 +7,35 @@ import json
 import re
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 from jsonschema import Draft202012Validator
+from typer.testing import CliRunner
 
 from market_fixtures import CALENDAR, sessions, synthetic_market
+from support.dummy_family import DummyFamily
+from synthetic import write_synthetic_prices
+from tradinghelper import cli
 from tradinghelper.backtest import engine
 from tradinghelper.backtest.metrics import compute
 from tradinghelper.backtest.periods import add_years
 from tradinghelper.backtest.reference import REFERENCE_ENTRY, benchmark_series, default_period
 from tradinghelper.backtest.walk_forward import first_data_date, split_segments
-from tradinghelper.config import BacktestConfig, StrategyEntry, find_repo_root
+from tradinghelper.config import BacktestConfig, StrategyEntry, find_repo_root, load_config
 from tradinghelper.data.market import MarketData, PriceHistory
+from tradinghelper.data.storage import load_market_data
 from tradinghelper.features.builder import FEATURE_COLUMNS, FEATURE_SET_VERSION, build_arrays
 from tradinghelper.features.labels import DirectionArrays, direction_arrays
+from tradinghelper.models import family as model_families
+from tradinghelper.models import registry as model_registry
 from tradinghelper.models import train
 from tradinghelper.models.dataset import FeatureCache, training_rows
 from tradinghelper.models.errors import TrainingError
 from tradinghelper.models.evaluate import calibration, ml_metrics
 from tradinghelper.models.family import FAMILIES
+from tradinghelper.models.registry import read_model, read_registry
 from tradinghelper.models.train import (
     TrainingResult,
     WalkForwardEvaluation,
@@ -35,10 +44,10 @@ from tradinghelper.models.train import (
     recipe_hash,
     train_family,
 )
-from tradinghelper.schemas import ModelCard, SimulationConfig
+from tradinghelper.schemas import ModelCard, Registry, SimulationConfig
 from tradinghelper.strategies import build
-from tradinghelper.strategies.ml_classifier import MlClassifierParams
-from tradinghelper.strategies.registry import resolve_ml_entry
+from tradinghelper.strategies.ml_classifier import MlClassifier, MlClassifierParams
+from tradinghelper.strategies.registry import BuildContext, resolve_ml_entry
 
 CONFIG = BacktestConfig(
     initial_capital=10_000.0, commission_fixed=1.0, commission_pct=0.0, slippage_bps=5.0
@@ -390,3 +399,73 @@ def test_train_family_deterministic(
     assert again == result
     assert again.model_text.endswith("\n")
     assert "\r" not in again.model_text
+
+
+# --- extensibilité : famille factice de bout en bout (T29, R14) ---------------------------------
+
+
+def test_dummy_family_trains_and_promotes(
+    tmp_path: Path, write_config: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R14 : une classe `ModelFamily` enregistrée dans `FAMILIES` et une entrée de config
+    suffisent : `th train`, `th backtest random` et `th promote` réussissent sans modification
+    du moteur, de `ml_classifier.py` ni de la CLI ; le modèle écrit se recharge en production."""
+    symbols = ["AAPL", "MSFT", "NVDA"]
+    days = CALENDAR.sessions(date(2023, 1, 3), date(2026, 11, 23))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "pyproject.toml").write_text("[project]\nname = 'tmp'\n", encoding="utf-8")
+    write_synthetic_prices(repo / "data" / "raw" / "prices", [*symbols, "SPY"], days,
+                           np.random.default_rng(5))  # fmt: skip
+    universe = {
+        "currency": "USD", "benchmark": "SPY",
+        "tickers": [{"symbol": s, "name": s, "sector": "Tech", "start": days[0]} for s in symbols],
+    }  # fmt: skip
+    backtest = {"initial_capital": 10000.0, "commission_fixed": 1.0, "commission_pct": 0.0,
+                "slippage_bps": 5, "train_years": 2}  # fmt: skip
+    entry = {"id": "dummy_dir5", "type": "ml_classifier", "active": True,
+             "params": {"family": "dummy_dir5", "seed": 0, "test_months": 6,
+                        "buy_threshold": 0.5, "sell_threshold": 0.5,
+                        "hyperparams": {"n_iter": 3}}}  # fmt: skip
+    strategies = {"strategies": [{"id": "buy_hold", "type": "buy_hold", "active": True}, entry]}
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("TH_CONFIG_DIR", str(write_config(universe=universe, backtest=backtest,
+                                                         strategies=strategies)))  # fmt: skip
+    monkeypatch.delenv("TH_DATA_DIR", raising=False)
+    root = tmp_path / "registry"
+    monkeypatch.setenv(model_registry.MODELS_DIR_ENV, str(root))
+    monkeypatch.setattr(model_families, "FAMILIES", {**FAMILIES, "dummy_dir5": DummyFamily()})
+    now = datetime(2026, 11, 24, 12, tzinfo=UTC)
+    monkeypatch.setattr(cli, "_now", lambda: now)
+    monkeypatch.setattr(cli, "_git_sha", lambda: SHA)
+    runner = CliRunner()
+
+    for command in (["train"], ["backtest", "random", "--n", "5"], ["promote"]):
+        result = runner.invoke(cli.app, command)
+        assert result.exit_code == 0, (command, result.output)
+
+    family = read_registry(root).families["dummy_dir5"]
+    (model,) = family.models
+    assert model.promotion is not None
+    card, _equity, text = read_model(root, model.model_id)
+    assert card.family == "dummy_dir5"
+    assert card.params.hyperparams == {"n_iter": 3, "scale": 1.0}
+    assert card.n_iter == 3
+
+    # Le modèle de la famille factice, promu ou désigné champion ici (le résultat de la
+    # promotion dépend des données), se recharge en mode production par `family.load`.
+    if family.champion is None:
+        champion = model.model_copy(update={"status": "champion"})
+        model_registry.write_registry(root, Registry.model_validate({
+            "schema_version": 1,
+            "families": {"dummy_dir5": {"champion": model.model_id,
+                                        "models": [champion.model_dump()]}},
+            "history": [{"session": model.session, "family": "dummy_dir5",
+                         "from_model_id": None, "to_model_id": model.model_id}],
+        }))  # fmt: skip
+    market = load_market_data(repo / "data", load_config().universe, calendar=CALENDAR,
+                              last_session=CALENDAR.last_closed_session(now))  # fmt: skip
+    strategy = build(StrategyEntry.model_validate(entry), BuildContext.for_data(market, root))
+    assert isinstance(strategy, MlClassifier)
+    assert strategy.model is not None
+    assert strategy.model.to_text() == text

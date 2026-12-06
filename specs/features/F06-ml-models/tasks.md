@@ -359,7 +359,7 @@
   - Fini quand : tests verts ; durée mesurée et notée dans le commit (marqueur `slow` si > 60 s, politique du plan) ;
     qualité verte.
 
-- [ ] **T29** [P] Ajout d'une famille sans toucher au moteur — R14
+- [x] **T29** [P] Ajout d'une famille sans toucher au moteur — R14
   - Tests : `tests/models/test_train.py::test_dummy_family_trains_and_promotes` (famille factice de T10 injectée dans
     `FAMILIES` par monkeypatch + entrée de config → `th train` et `th promote` réussissent) ;
     `tests/test_repo_hygiene.py::test_backtest_does_not_import_models`,

@@ -965,3 +965,25 @@ def test_modules_import_first_without_cycle() -> None:
 
     assert len(modules) > 20
     assert result.stdout.split() == []
+
+
+# F06 R14 : une famille s'ajoute sans toucher au moteur ni à la stratégie générique.
+
+
+def test_backtest_does_not_import_models() -> None:
+    """Le moteur (`backtest/`) ignore tout des familles de modèles (seul `strategies` les voit)."""
+    backtest = REPO_ROOT / "src" / "tradinghelper" / "backtest"
+
+    assert _imports_of(backtest, "tradinghelper.models") == []
+    assert _imports_of(backtest, "lightgbm") == []
+
+
+def test_ml_classifier_has_no_family_specific_code() -> None:
+    """`strategies/ml_classifier.py` ne parle qu'au protocole `ModelFamily` : aucune mention de
+    LightGBM ni de la famille v1 (code, commentaires et docstrings)."""
+    path = REPO_ROOT / "src" / "tradinghelper" / "strategies" / "ml_classifier.py"
+    text = path.read_text(encoding="utf-8").lower()
+
+    assert "lightgbm" not in text
+    assert "lgbm" not in text
+    assert _imports_of(path.parent, "tradinghelper.models.lgbm") == []
