@@ -268,5 +268,12 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
   sinon `r` brut est conservé. Précisions associées : événement `split` daté de la première séance reprise, ordre en
   attente ramené à 0 supprimé.
 
+## Amendements (revue F07, 2026-12-06 — implémentés par les tâches de F07)
+- **A7** Observateur de décision : `engine.run(…, *, on_decision=None)` accepte un appelable facultatif
+  `on_decision(ctx: DecisionContext, result: TargetWeights | None, orders: tuple[PendingOrder, ...]) -> None`, appelé à
+  la fin de l'étape 4 de R6 pour chaque séance simulée, avec les ordres en attente créés à cette séance. Il ne peut
+  modifier ni l'état ni la décision ; sans observateur, le comportement et les résultats sont inchangés (R16). Il permet
+  à F07 de publier les signaux de la décision du moteur sans rappeler `decide` (P2, F07 R9).
+
 ## Questions ouvertes
 - Aucune.

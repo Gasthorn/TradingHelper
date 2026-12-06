@@ -93,7 +93,7 @@ Option 5 (spec F06, décisions Q2 et Q3 ; R2, R12, R18).
 - **Indépendance de l'historique** : le cache dépend de toutes les données chargées. Une réécriture d'historique
   (F01 R4) change les features passées, ce qui est déjà accepté par F03 (hors périmètre) : un backtest relancé utilise
   les données courantes.
-- **F07** : `th signal` et `th paper` construisent un `BuildContext` (données chargées jusqu'à `S`, cache, racine du
+- **F07** : `th paper` (portefeuilles et signaux) construit un `BuildContext` (données chargées jusqu'à `S`, cache, racine du
   registre) pour chaque stratégie ML ; un cache unique est partagé entre familles.
 - **F04 inchangé** : `walk_forward.run` continue de passer à `fit` la vue `[train_start, until]` ; le warm-up est
   porté par le cache et non par la vue.

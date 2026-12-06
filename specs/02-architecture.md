@@ -5,7 +5,7 @@
 ```
                      ┌──────────────────────── GitHub Actions ─────────────────────────┐
                      │                                                                  │
- yFinance ──► [daily.yml] ingest ─► validate ─► signal ─► paper-trade ─────────────┐   │
+ yFinance ──► [daily.yml] ingest ─► validate ─► paper (portefeuilles + signaux) ───┐   │
                      │      │                                   ▲                  │   │
                      │      ▼ commit                            │ modèles promus   │   │
                      │  data/raw/prices/*.json            models/registry/         │   │
@@ -72,7 +72,7 @@ TradingHelper/
 │   ├── features/    indicators.py, adjusted.py, builder.py, labels.py
 │   ├── strategies/  base.py, registry.py, _common.py, buy_hold.py, random_trader.py, sma_cross.py, ml_classifier.py
 │   ├── backtest/    engine.py, state.py, costs.py (pur), metrics.py (pur), ranking.py (pur), reference.py, walk_forward.py
-│   ├── portfolio/   paper.py
+│   ├── portfolio/   paper.py (sans E/S : avance les portefeuilles, dérive les signaux de la décision du moteur, F07)
 │   ├── models/      dataset.py (pur), evaluate.py (pur), promote.py (pur), train.py, family.py, lgbm.py, errors.py, registry.py
 │   ├── export/      build.py (pur), dashboard.py
 │   └── orchestration/ commit_message.py (pur, message de commit des workflows)
@@ -138,8 +138,12 @@ class Strategy(Protocol):
   modèle final et model card ; `registry.py` écrit `models/registry/` atomiquement. `th train` écrit un
   `candidate` ; `th promote` le compare au champion (période commune des `oos_equity.json`, percentile des random
   traders de `baselines.json`, `excess_vs_buy_hold`) et met à jour `registry.json`, seule source du statut.
-- Les **signaux** affichés (BUY/HOLD/SELL + confiance) sont dérivés de la différence entre poids actuels et poids cibles
-  et, pour les modèles ML, de la probabilité prédite.
+- **Paper trading et signaux (F07)** : `th paper` avance chaque portefeuille fictif avec `engine.run` en reprise
+  incrémentale jusqu'à `D` (dernière séance des données) et recueille, par l'observateur `on_decision` du moteur, la
+  décision prise à `D`. Les **signaux** (BUY/HOLD/SELL) en sont la projection : BUY/SELL ⇔ ordre en attente décidé à
+  `D`, `target_weight` = poids cible ou courant ; une stratégie ML ajoute confiance, explication et `model_id` par le
+  protocole facultatif `SignalAnnotator` (`annotate(ctx)`, lignes du cache de `D` seulement). `decide` n'est donc
+  appelé qu'une fois par séance (P2). Une stratégie en échec n'empêche pas les autres d'avancer (P7).
 
 ## Convention temporelle
 - Toutes les dates sont des **dates de séance** du marché (calendrier NYSE, `pandas_market_calendars`).
