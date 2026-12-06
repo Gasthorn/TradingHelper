@@ -252,7 +252,7 @@
 
 ## Entraînement
 
-- [ ] **T20** `recipe_hash` et `model_id` — R6, R16
+- [x] **T20** `recipe_hash` et `model_id` — R6, R16
   - Tests : `tests/models/test_train.py::test_recipe_hash_canonical` (ordre des clés indifférent),
     `::test_recipe_hash_changes_with_params_fsv_and_config`, `::test_recipe_hash_ignores_active_and_git_sha`,
     `::test_model_id_format` (`{family}_{YYYYMMDD}_{6 hex}`), `::test_model_id_changes_with_data_recipe_or_sha`.
