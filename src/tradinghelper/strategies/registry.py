@@ -167,6 +167,7 @@ def _ml_classifier(entry: StrategyEntry, context: BuildContext | None) -> Strate
         hyperparams=hyperparams,
         model=None if champion is None else family.load(champion[1]),
         production=True,
+        model_id=None if champion is None else champion[0].model_id,
     )
 
 

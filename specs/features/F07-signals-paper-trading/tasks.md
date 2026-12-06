@@ -103,7 +103,7 @@
     `tests/backtest/test_engine.py`, `tests/backtest/test_engine_properties.py`.
   - Fini quand : tests verts ; couverture de `backtest/` ≥ 90 % ; qualité verte.
 
-- [ ] **T7** Protocole `SignalAnnotator` et `MlClassifier.annotate` (F06 A1) — R9, R10
+- [x] **T7** Protocole `SignalAnnotator` et `MlClassifier.annotate` (F06 A1) — R9, R10
   - Tests : `tests/strategies/test_ml_classifier.py` :
     - `::test_annotate_same_p_as_decide` (pour chaque candidat, `confidence == max(p, 1 − p)` avec le `p` de la
       `reason` des poids cibles, à 4 décimales) ;

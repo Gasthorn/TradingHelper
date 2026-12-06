@@ -28,7 +28,13 @@ from tradinghelper.models.family import FAMILIES, ModelLoadError, TrainingError
 from tradinghelper.models.lgbm import LgbmParams
 from tradinghelper.schemas import FeatureContribution, PortfolioFile, Signal
 from tradinghelper.strategies import REGISTRY, StrategyConfigError, build
-from tradinghelper.strategies.base import DecisionContext, Strategy, validate_weights
+from tradinghelper.strategies.base import (
+    DecisionContext,
+    SignalAnnotation,
+    SignalAnnotator,
+    Strategy,
+    validate_weights,
+)
 from tradinghelper.strategies.ml_classifier import MlClassifier, MlClassifierParams, Prediction
 from tradinghelper.strategies.registry import BuildContext
 
@@ -891,3 +897,97 @@ def test_resume_equals_single_run(
 
         assert resumed == full
     assert full.trades  # la stratégie a réellement tradé
+
+
+# --- F07 T7 : annotations des signaux (F06 A1, F07 R9, R10) -------------------------------------
+
+
+def _production_ctx(market: MarketData, day: date) -> DecisionContext:
+    return DecisionContext(
+        date=day, data=market.view(day), cash=10_000.0, positions={}, weights={},
+        equity=10_000.0,
+    )  # fmt: skip
+
+
+def test_annotate_same_p_as_decide(
+    tmp_path: Path, long_market: MarketData, long_cache: FeatureCache, champion_text: str
+) -> None:
+    """Pour chaque candidat, `confidence = max(p, 1 - p)` avec le `p` de la raison de `decide`."""
+    strategy = _production(long_market, long_cache, _registry(tmp_path, champion_text))
+    assert isinstance(strategy, MlClassifier)
+    ctx = _production_ctx(long_market, LONG_DAYS[500])
+
+    target = strategy.decide(ctx)
+    annotations = strategy.annotate(ctx)
+
+    assert target is not None
+    assert set(annotations) == set(target.reasons) == set(UNIVERSE)
+    for symbol, annotation in annotations.items():
+        assert isinstance(annotation, SignalAnnotation)
+        p = float(target.reasons[symbol].removeprefix("signal p="))
+        assert annotation.confidence == pytest.approx(max(p, 1 - p), abs=5e-5)
+        assert 0.5 <= annotation.confidence <= 1.0
+
+
+def test_annotate_explanation_top5(policy_market: MarketData) -> None:
+    row = _row(ret_1=0.5, ret_5=-0.9, rsi_14=0.2, macd=-0.05, vol_20=0.3, atr_14=0.01)
+    strategy = _rows_strategy({"AAA": row}, ContribModel(bias=5.0))
+    ctx = _ctx(policy_market)
+
+    annotation = strategy.annotate(ctx)["AAA"]
+
+    assert annotation.explanation == (
+        ("ret_5", -0.9),
+        ("ret_1", 0.5),
+        ("vol_20", 0.3),
+        ("rsi_14", 0.2),
+        ("macd", -0.05),
+    )
+    assert annotation.explanation == strategy.predictions(ctx, explain=True)["AAA"].explanation
+    assert annotation.confidence == strategy.predictions(ctx)["AAA"].confidence
+
+
+def test_annotate_only_candidates_with_features(policy_market: MarketData) -> None:
+    """Un candidat sans ligne de features à `ctx.date` (warm-up) et le benchmark sont absents."""
+    strategy = _policy({"AAA": 0.7, "BBB": 0.2, BENCHMARK: 0.9})
+    other_day = _policy({"CCC": 0.8}, day=POLICY_DAYS[4])
+
+    assert set(strategy.annotate(_ctx(policy_market))) == {"AAA", "BBB"}
+    assert other_day.annotate(_ctx(policy_market)) == {}
+
+
+def test_model_id_and_horizon(
+    tmp_path: Path, long_market: MarketData, long_cache: FeatureCache, champion_text: str
+) -> None:
+    ctx = _production_ctx(long_market, LONG_DAYS[500])
+    loaded = _production(long_market, long_cache, _registry(tmp_path / "a", champion_text))
+    missing = _production(
+        long_market, long_cache, _registry(tmp_path / "b", champion_text, champion=False)
+    )
+    assert isinstance(loaded, MlClassifier)
+    assert isinstance(missing, MlClassifier)
+
+    assert loaded.model_id == card_data()["model_id"]
+    assert loaded.horizon_days == 5
+    assert missing.model_id is None
+    assert missing.annotate(ctx) == {}
+    assert _policy({"AAA": 0.7}, h=7).horizon_days == 7
+    assert _policy({"AAA": 0.7}).model_id is None  # modèle fourni sans carte (walk-forward)
+
+
+def test_ml_classifier_is_signal_annotator(policy_market: MarketData) -> None:
+    assert isinstance(_policy({"AAA": 0.7}), SignalAnnotator)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        StrategyEntry(id="buy_hold", type="buy_hold"),
+        StrategyEntry(id="buy_hold_spy", type="buy_hold_spy"),
+        StrategyEntry(id="sma_cross", type="sma_cross"),
+        StrategyEntry(id="random_s1", type="random_trader", params={"seed": 1, "p_trade": 0.1}),
+    ],
+    ids=lambda entry: entry.type,
+)
+def test_baselines_are_not_signal_annotators(entry: StrategyEntry) -> None:
+    assert not isinstance(build(entry), SignalAnnotator)
