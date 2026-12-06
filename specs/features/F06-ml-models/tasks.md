@@ -177,7 +177,7 @@
   - Fini quand : tests verts ; `REGISTRY` contient 5 types ; qualité verte. (`test_every_registry_type_has_sample_entries`
     échoue jusqu'à T19 : le marquer `xfail(strict=True)` avec renvoi à T19.)
 
-- [ ] **T14** `fit` en mode walk-forward — R2, R3
+- [x] **T14** `fit` en mode walk-forward — R2, R3
   - Tests : `tests/strategies/test_ml_classifier.py` :
     - `::test_fit_trains_on_view_rows` (lignes `[history.since, until]` seulement, via un `recorder` de famille
       espionne) ;

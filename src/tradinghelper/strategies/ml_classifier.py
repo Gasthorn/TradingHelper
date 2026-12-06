@@ -5,8 +5,9 @@ Une entrée `ml_classifier` de `config/strategies.yaml` désigne une famille de 
 partagé (ADR 0004) : `decide(ctx)` seulement `rows_on(ctx.date)`, `fit(history, until)` seulement
 `rows_between(history.since, until)`.
 
-T13 : paramètres et construction. L'apprentissage (`fit`, T14) et la politique de décision
-(`decide`, T15) viennent ensuite.
+`fit` (mode walk-forward, R2, R3) : lignes du cache de `[history.since, until]` jointes aux
+labels calculés sur la vue `history`, découpage temporel purgé, puis `family.fit`. La politique
+de décision (`decide`) arrive en T15.
 """
 
 from __future__ import annotations
@@ -17,16 +18,17 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from tradinghelper.models.dataset import FeatureCache
+from tradinghelper.features.labels import DirectionArrays, direction_arrays
+from tradinghelper.models.dataset import FeatureCache, temporal_split, training_rows
 
 if TYPE_CHECKING:
     from tradinghelper.data.market import MarketDataView, PriceHistory
-    from tradinghelper.features.labels import DirectionArrays
     from tradinghelper.models.family import FittedModel, ModelFamily
     from tradinghelper.strategies.base import DecisionContext, TargetWeights
 
 #: Labels d'entraînement d'une vue (point d'injection des tests d'apprentissage, critère 1).
-LabelFn = Callable[["PriceHistory", date, FeatureCache], "DirectionArrays"]
+#: Par défaut : `direction_arrays(history, until, params.h, params.threshold)`.
+LabelFn = Callable[["PriceHistory", date, FeatureCache], DirectionArrays]
 
 
 class MlClassifierParams(BaseModel):
@@ -77,6 +79,7 @@ class MlClassifier:
         self.family = family
         self.hyperparams = hyperparams
         self._model = model
+        self._loaded = model is not None
         self._label_fn = label_fn
         self._recorder = recorder
 
@@ -95,7 +98,26 @@ class MlClassifier:
         return self._model
 
     def fit(self, history: MarketDataView, until: date) -> None:
-        raise NotImplementedError("ml_classifier.fit : F06 T14")
+        """Entraîne la famille sur la fenêtre `[history.since, until]` (R2, R3).
+
+        Sans effet si un modèle a été fourni à la construction (mode production, décision 1).
+        Ne lit dans le cache que `rows_between(history.since, until)` ; les labels viennent de
+        la vue `history` (nuls sur les `h + 1` dernières séances). `TrainingError` si un
+        ensemble est vide ou n'a qu'une classe.
+        """
+        if self._loaded:
+            return
+        labels = self._labels(history, until)
+        rows = training_rows(self.cache, labels, history.since, until)
+        train, valid = temporal_split(rows, self.params.val_months, until, since=history.since)
+        self._model = self.family.fit(train, valid, rows, self.hyperparams, self.params.seed)
+        if self._recorder is not None:
+            self._recorder.append(self)
+
+    def _labels(self, history: MarketDataView, until: date) -> DirectionArrays:
+        if self._label_fn is not None:
+            return self._label_fn(history, until, self.cache)
+        return direction_arrays(history, until, self.params.h, self.params.threshold)
 
     def decide(self, ctx: DecisionContext) -> TargetWeights | None:
         raise NotImplementedError("ml_classifier.decide : F06 T15")

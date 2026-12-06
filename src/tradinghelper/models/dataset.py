@@ -26,7 +26,7 @@ from typing import Literal
 import numpy as np
 import numpy.typing as npt
 
-from tradinghelper.backtest.walk_forward import add_months
+from tradinghelper.backtest.periods import add_months
 from tradinghelper.data.market import DateArray, FloatArray
 from tradinghelper.features.builder import FEATURE_COLUMNS, FeatureArrays
 from tradinghelper.features.labels import DirectionArrays

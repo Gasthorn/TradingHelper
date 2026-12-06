@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
+from pydantic import BaseModel
 
 from market_fixtures import sessions, synthetic_market
+from support.dummy_family import DummyFamily
+from tradinghelper.backtest.walk_forward import add_months
 from tradinghelper.config import StrategyEntry, load_config
 from tradinghelper.data.market import MarketData
 from tradinghelper.features.builder import build_arrays
+from tradinghelper.features.labels import DirectionArrays, direction_arrays
+from tradinghelper.models.dataset import FeatureCache, TrainingSet, training_rows
+from tradinghelper.models.family import FAMILIES, TrainingError
 from tradinghelper.models.lgbm import LgbmParams
 from tradinghelper.strategies import REGISTRY, StrategyConfigError, build
 from tradinghelper.strategies.base import Strategy
@@ -164,3 +171,188 @@ def test_baselines_accept_context(context: BuildContext) -> None:
     entry = StrategyEntry(id="buy_hold", type="buy_hold")
 
     assert build(entry, context) == build(entry)
+
+
+# --- T14 : `fit` en mode walk-forward (R2, R3) ---------------------------------------------------
+
+LONG_DAYS = sessions(date(2014, 1, 6), 700)
+SINCE, UNTIL = LONG_DAYS[100], LONG_DAYS[650]
+FAST_LGBM = {"min_data_in_leaf": 20, "num_leaves": 7, "num_boost_round": 40, "num_threads": 1}
+
+
+@pytest.fixture(scope="module")
+def long_market() -> MarketData:
+    return synthetic_market(UNIVERSE, LONG_DAYS, seed=43)
+
+
+@pytest.fixture(scope="module")
+def long_cache(long_market: MarketData) -> FeatureCache:
+    return BuildContext.for_data(long_market).cache
+
+
+class SpyFamily(DummyFamily):
+    """Famille factice qui garde les ensembles reçus par `fit`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sets: list[tuple[TrainingSet, TrainingSet, TrainingSet]] = []
+
+    def fit(  # type: ignore[override]
+        self,
+        train: TrainingSet,
+        valid: TrainingSet,
+        all_rows: TrainingSet,
+        hyperparams: BaseModel,
+        seed: int,
+    ) -> Any:
+        self.sets.append((train, valid, all_rows))
+        return super().fit(train, valid, all_rows, hyperparams, seed)
+
+
+@dataclass(frozen=True)
+class SpyCache(FeatureCache):
+    """Cache qui enregistre les fenêtres demandées."""
+
+    reads: list[tuple[str, date | None, date]] = field(
+        default_factory=list, compare=False, repr=False
+    )
+
+    def rows_between(self, since: date | None, until: date) -> slice:
+        self.reads.append(("between", since, until))
+        return super().rows_between(since, until)
+
+    def rows_on(self, day: date) -> Any:
+        self.reads.append(("on", None, day))
+        return super().rows_on(day)
+
+
+def _strategy(
+    cache: FeatureCache,
+    family: Any = None,
+    *,
+    params: dict[str, Any] | None = None,
+    **kwargs: Any,
+) -> MlClassifier:
+    family = family or SpyFamily()
+    raw = params or {}
+    return MlClassifier(
+        id=family.name,
+        params=MlClassifierParams(family=family.name, seed=3, **raw),
+        cache=cache,
+        family=family,
+        hyperparams=family.validate_hyperparams(raw.get("hyperparams", {})),
+        **kwargs,
+    )
+
+
+def test_fit_trains_on_view_rows(long_market: MarketData, long_cache: FeatureCache) -> None:
+    family = SpyFamily()
+    recorder: list[MlClassifier] = []
+    strategy = _strategy(long_cache, family, recorder=recorder)
+
+    strategy.fit(long_market.view(UNTIL, SINCE), UNTIL)
+
+    ((train, valid, all_rows),) = family.sets
+    expected = training_rows(
+        long_cache, direction_arrays(long_market.view(UNTIL, SINCE), UNTIL, h=5), SINCE, UNTIL
+    )
+    np.testing.assert_array_equal(all_rows.x, expected.x)
+    np.testing.assert_array_equal(all_rows.y, expected.y)
+    assert all_rows.dates.min() == np.datetime64(LONG_DAYS[251])  # warm-up porté par le cache
+    assert all_rows.dates.max() == np.datetime64(LONG_DAYS[650 - 6])  # h+1 dernières sans label
+    v0 = np.datetime64(add_months(UNTIL, -6))
+    assert (valid.dates >= v0).all()
+    assert (train.horizon_end < v0).all()
+    assert strategy.model is not None
+    assert recorder == [strategy]
+
+
+def test_fit_since_after_warm_up(long_market: MarketData, long_cache: FeatureCache) -> None:
+    """`since` borne les lignes d'entraînement, même si le cache a des lignes plus anciennes."""
+    family = SpyFamily()
+    since = LONG_DAYS[300]
+
+    _strategy(long_cache, family).fit(long_market.view(UNTIL, since), UNTIL)
+
+    assert family.sets[0][2].dates.min() == np.datetime64(since)
+
+
+def test_fit_reads_no_cache_row_after_until(long_market: MarketData) -> None:
+    full = BuildContext.for_data(long_market).cache
+    spy = SpyCache(until=full.until, dates=full.dates, symbols=full.symbols, matrix=full.matrix)
+
+    _strategy(spy).fit(long_market.view(UNTIL, SINCE), UNTIL)
+
+    assert spy.reads == [("between", SINCE, UNTIL)]
+    window = spy.rows_between(SINCE, UNTIL)
+    assert spy.dates[window.stop - 1] <= np.datetime64(UNTIL)
+    assert spy.dates[window.stop] > np.datetime64(UNTIL)  # le cache va au-delà : non lu
+
+
+def test_fit_full_vs_truncated_cache_same_model(long_market: MarketData) -> None:
+    """ADR 0004 : un `fit` sur le cache des données complètes et sur celui de
+    `truncated(until)` produit le même `model.txt`."""
+    truncated = long_market.truncated(UNTIL)
+    texts = []
+    for data in (long_market, truncated):
+        strategy = _strategy(
+            BuildContext.for_data(data).cache,
+            FAMILIES["lgbm_dir5"],
+            params={"hyperparams": FAST_LGBM},
+        )
+        strategy.fit(data.view(UNTIL, SINCE), UNTIL)
+        assert strategy.model is not None
+        texts.append(strategy.model.to_text())
+
+    assert texts[0] == texts[1]
+
+
+def test_label_fn_injection(long_market: MarketData, long_cache: FeatureCache) -> None:
+    calls: list[tuple[date, FeatureCache]] = []
+
+    def label_fn(history: Any, until: date, cache: FeatureCache) -> DirectionArrays:
+        calls.append((until, cache))
+        return direction_arrays(history, until, h=1)
+
+    family = SpyFamily()
+    _strategy(long_cache, family, label_fn=label_fn).fit(long_market.view(UNTIL, SINCE), UNTIL)
+
+    assert calls == [(UNTIL, long_cache)]
+    all_rows = family.sets[0][2]
+    assert all_rows.dates.max() == np.datetime64(LONG_DAYS[650 - 2])  # h = 1 : 2 séances
+
+
+def test_fit_uses_h_and_threshold(long_market: MarketData, long_cache: FeatureCache) -> None:
+    family = SpyFamily()
+    strategy = _strategy(long_cache, family, params={"h": 3, "threshold": 0.01})
+
+    strategy.fit(long_market.view(UNTIL, SINCE), UNTIL)
+
+    expected = direction_arrays(long_market.view(UNTIL, SINCE), UNTIL, h=3, threshold=0.01)
+    rows = training_rows(long_cache, expected, SINCE, UNTIL)
+    np.testing.assert_array_equal(family.sets[0][2].y, rows.y)
+
+
+def test_fit_noop_when_model_loaded(long_market: MarketData, long_cache: FeatureCache) -> None:
+    """Décision 1 du plan : en mode production, `fit` ne réentraîne pas le modèle chargé."""
+    family = SpyFamily()
+    loaded = _strategy(long_cache, SpyFamily())
+    loaded.fit(long_market.view(UNTIL, SINCE), UNTIL)
+    recorder: list[MlClassifier] = []
+    strategy = _strategy(long_cache, family, model=loaded.model, recorder=recorder)
+
+    strategy.fit(long_market.view(UNTIL, SINCE), UNTIL)
+
+    assert family.sets == []
+    assert strategy.model is loaded.model
+    assert recorder == []
+
+
+def test_fit_training_error_names_segment(
+    long_market: MarketData, long_cache: FeatureCache
+) -> None:
+    """Fenêtre sans ligne d'entraînement (warm-up) : `TrainingError` nommant le segment."""
+    until = LONG_DAYS[300]
+
+    with pytest.raises(TrainingError, match=rf"segment {LONG_DAYS[0]}\.\.{until} : "):
+        _strategy(long_cache).fit(long_market.view(until, LONG_DAYS[0]), until)

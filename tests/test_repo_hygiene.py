@@ -7,6 +7,7 @@ import importlib
 import re
 import socket
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -921,3 +922,46 @@ def test_docs_list_dashboard_layout() -> None:
     for part in ("lib/", "data/", "pages/", "components/", "charts/", "e2e/", "tests/fixtures/"):
         assert part in architecture.split("├── dashboard/", 1)[1].split("├── specs/", 1)[0], part
     assert "lib/data.ts" not in architecture
+
+
+#: F06 T14 : `walk_forward` → `engine` → `strategies` → `models` → `walk_forward` formait un cycle
+#: (`add_months` déplacé dans `backtest/periods.py`). Chaque module est importé en premier.
+FIRST_IMPORT_PACKAGES = ("backtest", "models", "strategies")
+
+
+def _modules_of(package: str) -> list[str]:
+    root = REPO_ROOT / "src" / "tradinghelper" / package
+    return sorted(
+        f"tradinghelper.{package}" + ("" if path.stem == "__init__" else f".{path.stem}")
+        for path in root.glob("*.py")
+    )
+
+
+def test_modules_import_first_without_cycle() -> None:
+    """Chaque module de `backtest/`, `models/` et `strategies/` s'importe en premier (un cycle
+    d'imports ne se voit qu'avec le bon ordre). Un seul sous-processus : les modules
+    `tradinghelper` sont retirés de `sys.modules` avant chaque import, les dépendances tierces
+    restent chargées (test rapide)."""
+    modules = [m for package in FIRST_IMPORT_PACKAGES for m in _modules_of(package)]
+    script = (
+        "import importlib, sys\n"
+        "failed = []\n"
+        "for name in sys.argv[1:]:\n"
+        "    for loaded in [k for k in sys.modules if k.startswith('tradinghelper')]:\n"
+        "        del sys.modules[loaded]\n"
+        "    try:\n"
+        "        importlib.import_module(name)\n"
+        "    except ImportError as error:\n"
+        "        failed.append(name + '=' + str(error).replace(' ', '_'))\n"
+        "print(' '.join(failed))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, *modules],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=REPO_ROOT,
+    )
+
+    assert len(modules) > 20
+    assert result.stdout.split() == []

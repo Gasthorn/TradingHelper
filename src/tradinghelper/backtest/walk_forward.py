@@ -13,12 +13,12 @@ segment précédent (R13) : le résultat est une seule courbe out-of-sample cont
 
 from __future__ import annotations
 
-import calendar as gregorian
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from tradinghelper.backtest import engine
+from tradinghelper.backtest.periods import add_months, add_years
 from tradinghelper.data.calendar import NyseCalendar
 
 if TYPE_CHECKING:
@@ -43,20 +43,6 @@ class Segment:
     train_end: date
     test_start: date
     test_end: date
-
-
-def add_months(day: date, months: int) -> date:
-    """`day` décalé de `months` mois calendaires ; jour ramené à la fin du mois si besoin
-    (31/01 + 1 mois = 28 ou 29/02)."""
-    index = day.year * 12 + (day.month - 1) + months
-    year, month = divmod(index, 12)
-    last_day = gregorian.monthrange(year, month + 1)[1]
-    return date(year, month + 1, min(day.day, last_day))
-
-
-def add_years(day: date, years: int) -> date:
-    """`day` décalé de `years` années (29/02 ramené au 28/02 hors année bissextile)."""
-    return add_months(day, 12 * years)
 
 
 def _test_begin(first_data_date: date, train_years: int) -> date:
