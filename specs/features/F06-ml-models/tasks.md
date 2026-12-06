@@ -272,7 +272,7 @@
     `tests/models/test_train.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T22** Modèle final et model card — R1, R6
+- [x] **T22** Modèle final et model card — R1, R6
   - Tests : `tests/models/test_train.py` :
     - `::test_final_model_window_is_last_train_years` (`train_period = [première séance >= S⁺ − train_years, S]`) ;
     - `::test_card_fields` (`session`, `git_sha`, `data_hash`, `recipe_hash`, `feature_set_version`, `features`,

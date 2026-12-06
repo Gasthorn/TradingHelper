@@ -4,9 +4,9 @@ Horloge, `git_sha` et `data_hash` sont reçus en paramètres (comme `backtest/re
 
 - T20 : identité d'un modèle — `recipe_hash` (empreinte de la recette) et `model_id` ;
 - T21 : `evaluate_walk_forward` — walk-forward F04 sur la période de référence F05, prédictions
-  out-of-sample du modèle de chaque segment et métriques OOS (R1, R4).
-
-Le modèle final et la model card (`train_family`) arrivent en T22.
+  out-of-sample du modèle de chaque segment et métriques OOS (R1, R4) ;
+- T22 : `train_family` — walk-forward évalué, puis modèle final sur les `train_years` dernières
+  années et model card (R1, R3, R6).
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Final
 
 import numpy as np
@@ -22,17 +22,25 @@ import numpy.typing as npt
 
 from tradinghelper.backtest import engine, walk_forward
 from tradinghelper.backtest.metrics import compute
+from tradinghelper.backtest.periods import add_years
 from tradinghelper.backtest.reference import REFERENCE_ENTRY, benchmark_series, default_period
 from tradinghelper.backtest.state import PortfolioState
 from tradinghelper.config import BacktestConfig, StrategyEntry
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.market import MarketData
-from tradinghelper.features.builder import FEATURE_SET_VERSION
+from tradinghelper.features.builder import FEATURE_COLUMNS, FEATURE_SET_VERSION
 from tradinghelper.features.labels import DirectionArrays, direction_arrays
 from tradinghelper.models.dataset import FeatureCache, training_rows
 from tradinghelper.models.evaluate import calibration, ml_metrics
 from tradinghelper.models.family import FittedModel
-from tradinghelper.schemas import OosMetrics, SegmentInfo
+from tradinghelper.schemas import (
+    ModelCard,
+    ModelParams,
+    OosEquityFile,
+    OosMetrics,
+    SegmentInfo,
+    SimulationConfig,
+)
 from tradinghelper.strategies import build
 from tradinghelper.strategies.ml_classifier import LabelFn, MlClassifier, MlClassifierParams
 from tradinghelper.strategies.registry import resolve_ml_entry
@@ -206,3 +214,82 @@ def _predict_segments(
         p=np.concatenate([p for _, p in parts]).astype(np.float64),
         y=np.concatenate([rows.y for rows, _ in parts]),
     )
+
+
+@dataclass(frozen=True)
+class TrainingResult:
+    """Contenu du dossier `{model_id}/` (R6) : model card, texte `model.txt`, courbe OOS."""
+
+    card: ModelCard
+    model_text: str
+    oos_equity: OosEquityFile
+
+
+def final_window(session: date, train_years: int, calendar: NyseCalendar) -> tuple[date, date]:
+    """Fenêtre du modèle final (spec, Définitions) : `[première séance >= S⁺ - train_years ans,
+    S]`, `S⁺` étant la séance suivant `S` (même règle que les segments F04 R20)."""
+    since = add_years(calendar.shift(session, 1), -train_years)
+    return calendar.sessions(since, session)[0], session
+
+
+def train_family(
+    entry: StrategyEntry,
+    market_data: MarketData,
+    cache: FeatureCache,
+    config: BacktestConfig,
+    *,
+    calendar: NyseCalendar,
+    created_at: datetime,
+    git_sha: str | None,
+    data_hash: str,
+    label_fn: LabelFn | None = None,
+) -> TrainingResult:
+    """Étapes 2 à 4 de R1 pour une entrée `ml_classifier` : walk-forward évalué
+    (`evaluate_walk_forward`), modèle final entraîné par la même méthode `fit` (R3) sur
+    `final_window(S)`, puis model card (contrat §5) et courbe OOS. L'écriture est faite par
+    l'appelant (`registry.write_model`).
+
+    La card recopie les `params` (sans `family` ni `seed`, champs à part) avec les
+    hyperparamètres **validés par la famille**, valeurs par défaut comprises. Mêmes erreurs que
+    `evaluate_walk_forward`.
+    """
+    setup = resolve_ml_entry(entry)
+    params = setup.params
+    evaluation = evaluate_walk_forward(
+        entry, market_data, cache, config, calendar=calendar, label_fn=label_fn
+    )
+    session = evaluation.oos_period[1]
+    window = final_window(session, config.train_years, calendar)
+    final = MlClassifier(
+        id=entry.id, params=params, cache=cache, family=setup.family,
+        hyperparams=setup.hyperparams, label_fn=label_fn,
+    )  # fmt: skip
+    final.fit(market_data.view(session, window[0]), session)
+    model = _fitted(final)
+    recipe = recipe_hash(entry, params, config)
+    identifier = model_id(params.family, session, data_hash, recipe, git_sha)
+    card_params = params.model_dump(mode="json", exclude={"family", "seed", "hyperparams"})
+    card = ModelCard(
+        schema_version=1,
+        model_id=identifier,
+        family=params.family,
+        created_at=created_at,
+        session=session,
+        git_sha=git_sha,
+        data_hash=data_hash,
+        recipe_hash=recipe,
+        feature_set_version=FEATURE_SET_VERSION,
+        features=list(FEATURE_COLUMNS),
+        seed=params.seed,
+        params=ModelParams(**card_params, hyperparams=setup.hyperparams.model_dump(mode="json")),
+        backtest_config=SimulationConfig(**config.model_dump()),
+        train_period=window,
+        n_iter=model.n_iter,
+        oos_period=evaluation.oos_period,
+        segments=list(evaluation.segments),
+        metrics_oos=evaluation.metrics,
+    )
+    equity = OosEquityFile(
+        schema_version=1, model_id=identifier, equity_curve=list(evaluation.state.equity_curve)
+    )
+    return TrainingResult(card=card, model_text=model.to_text(), oos_equity=equity)

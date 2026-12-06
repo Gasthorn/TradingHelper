@@ -5,32 +5,40 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import date
+from datetime import UTC, date, datetime
+from pathlib import Path
 
 import numpy as np
 import pytest
+from jsonschema import Draft202012Validator
 
 from market_fixtures import CALENDAR, sessions, synthetic_market
 from tradinghelper.backtest import engine
 from tradinghelper.backtest.metrics import compute
+from tradinghelper.backtest.periods import add_years
 from tradinghelper.backtest.reference import REFERENCE_ENTRY, benchmark_series, default_period
 from tradinghelper.backtest.walk_forward import first_data_date, split_segments
-from tradinghelper.config import BacktestConfig, StrategyEntry
+from tradinghelper.config import BacktestConfig, StrategyEntry, find_repo_root
 from tradinghelper.data.market import MarketData, PriceHistory
-from tradinghelper.features.builder import FEATURE_SET_VERSION, build_arrays
+from tradinghelper.features.builder import FEATURE_COLUMNS, FEATURE_SET_VERSION, build_arrays
 from tradinghelper.features.labels import DirectionArrays, direction_arrays
 from tradinghelper.models import train
 from tradinghelper.models.dataset import FeatureCache, training_rows
 from tradinghelper.models.errors import TrainingError
 from tradinghelper.models.evaluate import calibration, ml_metrics
+from tradinghelper.models.family import FAMILIES
 from tradinghelper.models.train import (
+    TrainingResult,
     WalkForwardEvaluation,
     evaluate_walk_forward,
     model_id,
     recipe_hash,
+    train_family,
 )
+from tradinghelper.schemas import ModelCard, SimulationConfig
 from tradinghelper.strategies import build
 from tradinghelper.strategies.ml_classifier import MlClassifierParams
+from tradinghelper.strategies.registry import resolve_ml_entry
 
 CONFIG = BacktestConfig(
     initial_capital=10_000.0, commission_fixed=1.0, commission_pct=0.0, slippage_bps=5.0
@@ -268,3 +276,117 @@ def test_training_error_names_segment(wf_market: MarketData, wf_cache: FeatureCa
         evaluate_walk_forward(
             WF_ENTRY, wf_market, wf_cache, WF_CONFIG, calendar=CALENDAR, label_fn=ones
         )
+
+
+# --- modèle final et model card (T22) ------------------------------------------------------------
+
+CREATED_AT = datetime(2026, 12, 5, 3, 10, tzinfo=UTC)
+
+
+def _train(
+    market: MarketData, cache: FeatureCache, *, label_fn: train.LabelFn | None = None
+) -> TrainingResult:
+    return train_family(
+        WF_ENTRY, market, cache, WF_CONFIG, calendar=CALENDAR, created_at=CREATED_AT,
+        git_sha=SHA, data_hash=DATA_HASH, label_fn=label_fn,
+    )  # fmt: skip
+
+
+@pytest.fixture(scope="module")
+def result(wf_market: MarketData, wf_cache: FeatureCache) -> TrainingResult:
+    return _train(wf_market, wf_cache)
+
+
+def _final_window(market: MarketData) -> tuple[date, date]:
+    last = market.last_date
+    assert last is not None
+    since = add_years(CALENDAR.shift(last, 1), -WF_CONFIG.train_years)
+    return CALENDAR.sessions(since, last)[0], last
+
+
+def test_final_model_window_is_last_train_years(
+    wf_market: MarketData, wf_cache: FeatureCache, result: TrainingResult
+) -> None:
+    """`train_period = [première séance >= S⁺ - train_years ans, S]` ; le modèle final est
+    entraîné par `fit` sur cette fenêtre (dernier appel des labels)."""
+    calls: list[tuple[date | None, date]] = []
+
+    def spy(history: PriceHistory, until: date, cache: FeatureCache) -> DirectionArrays:
+        calls.append((getattr(history, "since", None), until))
+        return direction_arrays(history, until, 5, 0.0)
+
+    spied = _train(wf_market, wf_cache, label_fn=spy)
+    window = _final_window(wf_market)
+
+    assert result.card.train_period == window
+    assert window[0] > date(2018, 12, 1)  # 3 ans avant S (fin 2021), pas tout l'historique
+    assert calls[-1] == window
+    assert spied.model_text == result.model_text  # spy = labels par défaut
+
+
+def test_card_fields(wf_market: MarketData, result: TrainingResult) -> None:
+    card = result.card
+    setup = resolve_ml_entry(WF_ENTRY)
+    session = wf_market.last_date
+    assert session is not None
+    recipe = recipe_hash(WF_ENTRY, setup.params, WF_CONFIG)
+    params = setup.params.model_dump(mode="json")
+
+    assert card.schema_version == 1
+    assert card.model_id == model_id("lgbm_dir5", session, DATA_HASH, recipe, SHA)
+    assert card.family == "lgbm_dir5"
+    assert card.created_at == CREATED_AT
+    assert (card.session, card.git_sha, card.data_hash) == (session, SHA, DATA_HASH)
+    assert card.recipe_hash == recipe
+    assert card.feature_set_version == FEATURE_SET_VERSION
+    assert card.features == list(FEATURE_COLUMNS)
+    assert card.seed == 3
+    dumped = card.params.model_dump(mode="json")
+    assert {k: v for k, v in dumped.items() if k != "hyperparams"} == {
+        k: v for k, v in params.items() if k not in ("family", "seed", "hyperparams")
+    }
+    # Hyperparamètres validés par la famille, valeurs par défaut comprises (reproductibilité).
+    assert dumped["hyperparams"] == setup.hyperparams.model_dump(mode="json")
+    assert dumped["hyperparams"]["early_stopping_rounds"] == 50
+    assert card.backtest_config == SimulationConfig(**WF_CONFIG.model_dump())
+    assert card.n_iter == FAMILIES["lgbm_dir5"].load(result.model_text).n_iter
+    assert len(card.segments) >= 5
+    assert all(s.n_iter >= 1 for s in card.segments)
+    assert card.oos_period == (card.segments[0].test_start, session)
+    assert card.metrics_oos.ml.n_predictions > 1000
+    assert "status" not in card.model_dump()
+
+
+def test_card_validates_schema(result: TrainingResult) -> None:
+    schema_path = find_repo_root() / "schemas" / "model_card.schema.json"
+    schema = json.loads(Path(schema_path).read_text(encoding="utf-8"))
+    data = json.loads(result.card.model_dump_json())
+
+    assert list(Draft202012Validator(schema).iter_errors(data)) == []
+    assert ModelCard.model_validate(data) == result.card
+
+
+def test_oos_equity_is_walk_forward_curve(
+    wf_market: MarketData, wf_cache: FeatureCache, result: TrainingResult
+) -> None:
+    evaluation = evaluate_walk_forward(WF_ENTRY, wf_market, wf_cache, WF_CONFIG, calendar=CALENDAR)
+
+    assert result.oos_equity.schema_version == 1
+    assert result.oos_equity.model_id == result.card.model_id
+    assert [tuple(point) for point in result.oos_equity.equity_curve] == list(
+        evaluation.state.equity_curve
+    )
+    assert result.card.metrics_oos == evaluation.metrics
+    assert [s.model_dump() for s in result.card.segments] == [
+        s.model_dump() for s in evaluation.segments
+    ]
+
+
+def test_train_family_deterministic(
+    wf_market: MarketData, wf_cache: FeatureCache, result: TrainingResult
+) -> None:
+    again = _train(wf_market, wf_cache)
+
+    assert again == result
+    assert again.model_text.endswith("\n")
+    assert "\r" not in again.model_text
