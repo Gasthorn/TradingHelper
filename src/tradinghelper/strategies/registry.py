@@ -24,6 +24,7 @@ from tradinghelper.data.market import MarketData
 from tradinghelper.features.builder import build_arrays
 from tradinghelper.models import family as model_families
 from tradinghelper.models.dataset import FeatureCache
+from tradinghelper.models.family import ModelFamily
 from tradinghelper.models.registry import load_champion
 from tradinghelper.strategies.base import Strategy
 from tradinghelper.strategies.buy_hold import BuyHold, BuyHoldBenchmark
@@ -107,13 +108,19 @@ def _sma_cross(entry: StrategyEntry, context: BuildContext | None) -> Strategy:
     return SmaCross(id=entry.id)
 
 
-def _ml_classifier(entry: StrategyEntry, context: BuildContext | None) -> Strategy:
-    """F06 R11 : params stricts, `id == params.family`, famille connue, hyperparamètres validés
-    par la famille ; les erreurs de configuration passent avant l'absence de contexte.
+@dataclass(frozen=True)
+class MlSetup:
+    """Entrée `ml_classifier` validée : params, famille et hyperparamètres validés par elle."""
 
-    R12 : avec `context.models_root`, mode production : le champion de la famille est chargé
-    (`ModelLoadError` si sa carte ne correspond plus aux features courantes ou si `model.txt`
-    est illisible) ; sans champion, la stratégie ne décide rien."""
+    params: MlClassifierParams
+    family: ModelFamily
+    hyperparams: BaseModel
+
+
+def resolve_ml_entry(entry: StrategyEntry) -> MlSetup:
+    """F06 R11 : params stricts, famille connue, `id == params.family`, hyperparamètres validés
+    par la famille. `StrategyConfigError` au format `"<id> : <champ> : <motif>"` sinon
+    (partagé par `build` et `models.train`)."""
     params = _validate(entry, MlClassifierParams)
     family = model_families.FAMILIES.get(params.family)  # relu à l'appel (familles de test)
     if family is None:
@@ -133,6 +140,18 @@ def _ml_classifier(entry: StrategyEntry, context: BuildContext | None) -> Strate
             for error in exc.errors()
         )
         raise StrategyConfigError(f"{entry.id} : {details}") from exc
+    return MlSetup(params=params, family=family, hyperparams=hyperparams)
+
+
+def _ml_classifier(entry: StrategyEntry, context: BuildContext | None) -> Strategy:
+    """F06 R11 : entrée validée par `resolve_ml_entry` ; les erreurs de configuration passent
+    avant l'absence de contexte.
+
+    R12 : avec `context.models_root`, mode production : le champion de la famille est chargé
+    (`ModelLoadError` si sa carte ne correspond plus aux features courantes ou si `model.txt`
+    est illisible) ; sans champion, la stratégie ne décide rien."""
+    setup = resolve_ml_entry(entry)
+    params, family, hyperparams = setup.params, setup.family, setup.hyperparams
     if context is None:
         raise StrategyConfigError(f"{entry.id} : contexte : données requises")
     if context.models_root is None:  # mode walk-forward : entraînée par `fit`

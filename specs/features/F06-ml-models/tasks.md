@@ -259,7 +259,7 @@
   - Fichiers : `src/tradinghelper/models/train.py` (`recipe_hash`, `model_id`), `tests/models/test_train.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T21** Walk-forward, prédictions OOS et métriques — R1, R4
+- [x] **T21** Walk-forward, prédictions OOS et métriques — R1, R4
   - Tests : `tests/models/test_train.py` (fixture 5 tickers × 8 ans, hyperparamètres réduits) :
     - `::test_walk_forward_uses_train_years_and_test_months` (segments conformes à `walk_forward.split_segments`) ;
     - `::test_oos_start_equals_reference_period` (`oos_period[0] == default_period(...)[0]`, `oos_period[1] == S`) ;
