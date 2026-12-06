@@ -349,7 +349,7 @@
 
 ## Critères globaux, extensibilité et performance
 
-- [ ] **T28** Le pipeline apprend et ne s'illusionne pas — R1, R4, R5
+- [x] **T28** Le pipeline apprend et ne s'illusionne pas — R1, R4, R5
   - Tests : `tests/models/test_learning.py` :
     - `::test_pipeline_learns_deterministic_label` (`label_fn` : `y = 1[ret_5 > 0]` de la même ligne ; AUC OOS > 0,95) ;
     - `::test_random_walk_auc_near_half_and_not_promoted` (fixture figée 5 tickers + benchmark × 12 ans, seed 7 ;
