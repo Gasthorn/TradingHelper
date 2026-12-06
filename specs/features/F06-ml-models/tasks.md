@@ -238,7 +238,7 @@
     `src/tradinghelper/strategies/ml_classifier.py`, `tests/strategies/test_ml_classifier.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T19** Harnais anti-look-ahead avec données — R18
+- [x] **T19** Harnais anti-look-ahead avec données — R18
   - Tests :
     - `tests/backtest/test_look_ahead.py::test_with_data_honest_passes`, `::test_with_data_detects_leaky_cache`
       (stratégie fautive qui lit la ligne `t+1` du cache → `AssertionError`), tests existants inchangés ;

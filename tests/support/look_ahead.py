@@ -5,6 +5,13 @@ Usage (F05, F06) : appliquer `assert_no_look_ahead` à chaque stratégie de
 
     assert_no_look_ahead(lambda: MyStrategy(seed=0), market_data, sampled_dates)
 
+Une stratégie construite à partir des données (cache de features ML, ADR 0004) passe par
+`assert_no_look_ahead_with_data`, dont la fabrique reçoit les données complètes ou tronquées :
+
+    assert_no_look_ahead_with_data(
+        lambda data: build(entry, BuildContext.for_data(data)), market_data, sampled_dates
+    )
+
 À chaque date `t`, deux instances neuves sont entraînées (`fit`) puis interrogées (`decide`) :
 l'une sur `market_data` complet (vue bornée à `t`), l'autre sur `market_data.truncated(t)`,
 copie **physiquement** tronquée. Une stratégie honnête décide identiquement. Une stratégie qui
@@ -50,6 +57,25 @@ def assert_no_look_ahead(
     `positions` (F05) : portefeuille présenté à `decide` (défaut : vide), pour exercer les
     stratégies dont la décision dépend des positions détenues. `cash` et `equity` valent
     `HARNESS_CASH` et `weights` est vide : le harnais compare des décisions, il ne valorise rien.
+    Délègue à `assert_no_look_ahead_with_data` avec une fabrique qui ignore les données.
+    """
+    assert_no_look_ahead_with_data(lambda _data: factory(), market_data, dates, positions=positions)
+
+
+def assert_no_look_ahead_with_data(
+    factory_for_data: Callable[[MarketData], Strategy],
+    market_data: MarketData,
+    dates: Sequence[date],
+    *,
+    positions: Mapping[str, int] | None = None,
+) -> None:
+    """Variante d'`assert_no_look_ahead` pour les stratégies qui reçoivent des données à la
+    construction (ADR 0004 : cache de features des stratégies ML).
+
+    À chaque date `t`, `factory_for_data` est appelée une fois avec `market_data` et une fois
+    avec `market_data.truncated(t)` : la stratégie construite sur les données tronquées n'a
+    aucune ligne postérieure à `t` dans son cache, donc toute lecture au-delà de `ctx.date`
+    change la décision et lève `AssertionError`.
     """
     last = market_data.last_date
     if not dates or last is None or any(day > last for day in dates):
@@ -58,7 +84,7 @@ def assert_no_look_ahead(
         truncated = market_data.truncated(day)
         decisions: list[TargetWeights | None] = []
         for data in (market_data, truncated):
-            strategy = factory()
+            strategy = factory_for_data(data)
             strategy.fit(data.view(day), day)
             decisions.append(strategy.decide(_context(data.view(day), day, positions or {})))
         full, cut = decisions
