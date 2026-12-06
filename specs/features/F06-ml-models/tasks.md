@@ -321,7 +321,7 @@
     `tests/models/test_promote.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T26** Transitions de statut et rétention — R8, R10
+- [x] **T26** Transitions de statut et rétention — R8, R10
   - Tests : `tests/models/test_promote.py` :
     - `::test_promoted_becomes_champion_old_retired_history` ;
     - `::test_not_promoted_stays_candidate` ; `::test_promotion_result_recorded` ;

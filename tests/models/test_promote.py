@@ -1,4 +1,5 @@
-"""F06 R5 : décision de promotion d'un candidat (`models.promote`, module pur).
+"""F06 R5, R8, R10 : décision de promotion, transitions de statut et rétention
+(`models.promote`, module pur).
 
 Cartes et courbes OOS construites à la main : Sharpe contrôlés par des rendements alternés
 `mu ± 1 %`, distribution des Sharpe des random traders `0,00 … 0,99`.
@@ -12,10 +13,24 @@ from typing import Any
 import pytest
 
 from market_fixtures import CALENDAR
-from model_fixtures import baselines_data, card_data
+from model_fixtures import baselines_data, card_data, model_id
 from tradinghelper.backtest.metrics import compute
-from tradinghelper.models.promote import Candidate, common_period, evaluate_candidate
-from tradinghelper.schemas import BaselinesFile, ModelCard, OosEquityFile
+from tradinghelper.models.promote import (
+    Candidate,
+    apply_promotion,
+    common_period,
+    evaluate_candidate,
+    mark_deleted,
+    select_deletions,
+)
+from tradinghelper.schemas import (
+    BaselinesFile,
+    ModelCard,
+    OosEquityFile,
+    PromotionCondition,
+    PromotionResult,
+    Registry,
+)
 
 START = date(2025, 1, 2)
 CHAMPION_END = date(2026, 11, 27)
@@ -183,3 +198,184 @@ def test_rf_used_for_common_sharpe() -> None:
     assert plain.sharpe_common is not None
     assert with_rf.sharpe_common is not None
     assert with_rf.sharpe_common < plain.sharpe_common
+
+
+# --- transitions de statut et rétention (T26) ----------------------------------------------------
+
+FAMILY = "lgbm_dir5"
+
+
+def _id(session: date, h6: str = "ab12cd") -> str:
+    return model_id(FAMILY, session, h6)
+
+
+def _registry(models: list[tuple[date, str]], *, champion: str | None = None,
+              other_family: bool = False) -> Registry:  # fmt: skip
+    """Registre d'une famille : `(séance, statut)` par modèle (identifiants `_id(séance)`) ; le
+    champion éventuel a une entrée d'historique."""
+    entries = [
+        {"model_id": _id(day), "session": day.isoformat(), "status": status, "deleted": False,
+         "promotion": None}
+        for day, status in sorted(models)
+    ]  # fmt: skip
+    families: dict[str, Any] = {FAMILY: {"champion": champion, "models": entries}}
+    history = []
+    if champion is not None:
+        day = next(d for d, _ in models if _id(d) == champion)
+        history.append({"session": day.isoformat(), "family": FAMILY, "from_model_id": None,
+                        "to_model_id": champion})  # fmt: skip
+    if other_family:
+        other = model_id("autre", date(2026, 1, 2))
+        families["autre"] = {"champion": None, "models": [
+            {"model_id": other, "session": "2026-01-02", "status": "candidate", "deleted": False,
+             "promotion": None}]}  # fmt: skip
+    return Registry.model_validate({"schema_version": 1, "families": families,
+                                    "history": history})  # fmt: skip
+
+
+def _result(session: date, failed: list[PromotionCondition] | None = None) -> PromotionResult:
+    failed = failed or []
+    return PromotionResult(
+        evaluated_on=session, promoted=not failed, random_percentile=0.8,
+        common_period=(date(2025, 1, 2), session - timedelta(days=7)), sharpe_common=0.9,
+        champion_sharpe_common=0.8, refresh=False, failed=failed,
+    )  # fmt: skip
+
+
+def _status(registry: Registry, session: date) -> str:
+    (entry,) = (m for m in registry.families[FAMILY].models if m.model_id == _id(session))
+    return entry.status
+
+
+OLD_S = date(2026, 11, 27)
+NEW_S = date(2026, 12, 4)
+
+
+def test_promoted_becomes_champion_old_retired_history() -> None:
+    registry = _registry([(OLD_S, "champion"), (NEW_S, "candidate")], champion=_id(OLD_S),
+                         other_family=True)  # fmt: skip
+
+    updated = apply_promotion(registry, FAMILY, _id(NEW_S), _result(NEW_S))
+
+    family = updated.families[FAMILY]
+    assert family.champion == _id(NEW_S)
+    assert (_status(updated, OLD_S), _status(updated, NEW_S)) == ("retired", "champion")
+    assert updated.history[-1].model_dump() == {
+        "session": NEW_S, "family": FAMILY, "from_model_id": _id(OLD_S), "to_model_id": _id(NEW_S)
+    }  # fmt: skip
+    assert len(updated.history) == 2
+    assert updated.families["autre"] == registry.families["autre"]
+    assert registry.families[FAMILY].champion == _id(OLD_S)  # entrée non modifiée
+
+
+def test_not_promoted_stays_candidate() -> None:
+    registry = _registry([(OLD_S, "champion"), (NEW_S, "candidate")], champion=_id(OLD_S))
+
+    updated = apply_promotion(registry, FAMILY, _id(NEW_S), _result(NEW_S, ["beats_champion"]))
+
+    assert updated.families[FAMILY].champion == _id(OLD_S)
+    assert (_status(updated, OLD_S), _status(updated, NEW_S)) == ("champion", "candidate")
+    assert updated.history == registry.history
+
+
+@pytest.mark.parametrize("promoted", [True, False])
+def test_promotion_result_recorded(promoted: bool) -> None:
+    registry = _registry([(OLD_S, "champion"), (NEW_S, "candidate")], champion=_id(OLD_S))
+    result = _result(NEW_S, None if promoted else ["random_percentile", "excess_vs_buy_hold"])
+
+    updated = apply_promotion(registry, FAMILY, _id(NEW_S), result)
+
+    entries = {m.model_id: m for m in updated.families[FAMILY].models}
+    assert entries[_id(NEW_S)].promotion == result
+    assert entries[_id(OLD_S)].promotion is None
+
+
+@pytest.mark.parametrize("promoted", [True, False])
+def test_candidate_older_than_28_days_retired(promoted: bool) -> None:
+    """Tout `candidate` dont `S` est antérieure de plus de 28 jours calendaires à celle du
+    candidat évalué devient `retired` (27 et 28 jours : reste ; 29 jours : retraité)."""
+    days = {offset: NEW_S - timedelta(days=offset) for offset in (27, 28, 29, 40)}
+    registry = _registry(
+        [(OLD_S - timedelta(days=60), "champion"), *((d, "candidate") for d in days.values()),
+         (NEW_S, "candidate")],
+        champion=_id(OLD_S - timedelta(days=60)),
+    )  # fmt: skip
+
+    updated = apply_promotion(
+        registry, FAMILY, _id(NEW_S), _result(NEW_S, None if promoted else ["beats_champion"])
+    )
+
+    assert [_status(updated, days[k]) for k in (27, 28, 29, 40)] == [
+        "candidate", "candidate", "retired", "retired"
+    ]  # fmt: skip
+    old_champion = _status(updated, OLD_S - timedelta(days=60))
+    assert old_champion == ("retired" if promoted else "champion")  # un champion n'expire pas
+
+
+def test_single_champion() -> None:
+    registry = _registry([(OLD_S, "champion"), (NEW_S, "candidate")], champion=_id(OLD_S))
+
+    updated = apply_promotion(registry, FAMILY, _id(NEW_S), _result(NEW_S))
+
+    champions = [m.model_id for m in updated.families[FAMILY].models if m.status == "champion"]
+    assert champions == [_id(NEW_S)]
+
+
+def test_first_champion_history_from_null() -> None:
+    registry = _registry([(NEW_S, "candidate")])
+
+    updated = apply_promotion(registry, FAMILY, _id(NEW_S), _result(NEW_S))
+
+    assert updated.families[FAMILY].champion == _id(NEW_S)
+    assert [(c.from_model_id, c.to_model_id, c.session) for c in updated.history] == [
+        (None, _id(NEW_S), NEW_S)
+    ]
+
+
+def test_apply_promotion_idempotent() -> None:
+    """Réappliquer le même résultat ne change rien (pas de second événement d'historique)."""
+    registry = _registry([(OLD_S, "champion"), (NEW_S, "candidate")], champion=_id(OLD_S))
+    once = apply_promotion(registry, FAMILY, _id(NEW_S), _result(NEW_S))
+
+    assert apply_promotion(once, FAMILY, _id(NEW_S), _result(NEW_S)) == once
+
+
+@pytest.mark.parametrize(
+    ("family", "candidate"),
+    [("inconnue", _id(NEW_S)), (FAMILY, _id(date(2026, 1, 2)))],
+    ids=["famille", "modèle"],
+)
+def test_apply_promotion_unknown_raises(family: str, candidate: str) -> None:
+    registry = _registry([(NEW_S, "candidate")])
+
+    with pytest.raises(ValueError, match="inconnu"):
+        apply_promotion(registry, family, candidate, _result(NEW_S))
+
+
+def test_retention_keeps_5_latest_and_champion() -> None:
+    """R10 : 7 modèles → les 5 plus récents (par `S` puis `model_id`) et le champion, même
+    ancien, sont conservés ; les autres sont supprimés puis marqués `retired` et `deleted`."""
+    days = [date(2026, 10, 2) + timedelta(days=7 * k) for k in range(7)]
+    statuses = ["retired", "champion", "retired", "candidate", "retired", "candidate", "candidate"]
+    registry = _registry(list(zip(days, statuses, strict=True)), champion=_id(days[1]))
+
+    deletions = select_deletions(registry, FAMILY)
+
+    assert deletions == [_id(days[0])]
+    eight = [*days, days[-1] + timedelta(days=7)]
+    bigger = _registry(list(zip(eight, [*statuses, "candidate"], strict=True)),
+                       champion=_id(days[1]))  # fmt: skip
+    assert select_deletions(bigger, FAMILY) == [_id(eight[0]), _id(eight[2])]
+    assert select_deletions(bigger, FAMILY, keep=7) == [_id(eight[0])]
+
+    marked = mark_deleted(bigger, FAMILY, select_deletions(bigger, FAMILY))
+
+    entries = {m.model_id: m for m in marked.families[FAMILY].models}
+    for day in (eight[0], eight[2]):
+        assert (entries[_id(day)].status, entries[_id(day)].deleted) == ("retired", True)
+    assert sum(m.deleted for m in entries.values()) == 2
+    assert select_deletions(marked, FAMILY) == []  # supprimés déjà marqués : ignorés
+
+
+def test_retention_unknown_family_empty() -> None:
+    assert select_deletions(_registry([(NEW_S, "candidate")]), "inconnue") == []
