@@ -1,16 +1,22 @@
-"""F07 T11, T12 : signaux d'une décision capturée à `D` (R10)."""
+"""F07 T11 à T13 : signaux d'une décision capturée à `D` (R10), fusion et `latest` (R11, R12)."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import date
+from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tradinghelper.backtest.state import PendingOrder
-from tradinghelper.portfolio.signals import DecisionSnapshot, signals_for
-from tradinghelper.schemas import Signal
+from tradinghelper.portfolio.signals import (
+    DecisionSnapshot,
+    latest_source,
+    merge_signals,
+    signals_for,
+)
+from tradinghelper.schemas import Signal, SignalsFile
 from tradinghelper.strategies.base import SignalAnnotation, TargetWeights
 
 D = date(2026, 12, 2)
@@ -193,3 +199,101 @@ def test_ml_fields() -> None:
     assert (bbb.horizon_days, bbb.model_id) == (5, "lgbm_dir5_20261122_ab12cd")
     assert all(s.model_id is None and s.confidence is None for s in no_champion)
     assert all(s.horizon_days == 5 for s in no_champion)
+
+
+# --- T13 : fusion par stratégie et fichier `latest` (R11, R12) ----------------------------------
+
+NOW = datetime(2026, 12, 2, 22, 45, tzinfo=UTC)
+LATER = datetime(2026, 12, 3, 1, 0, tzinfo=UTC)
+
+
+def _signal(strategy_id: str, symbol: str, action: str = "HOLD", weight: float = 0.0) -> Signal:
+    return Signal(
+        strategy_id=strategy_id, symbol=symbol, action=action, confidence=None,  # type: ignore[arg-type]
+        target_weight=weight, horizon_days=None,
+    )  # fmt: skip
+
+
+def _keys(file: SignalsFile) -> list[tuple[str, str]]:
+    return [(s.strategy_id, s.symbol) for s in file.signals]
+
+
+def test_merge_new_file() -> None:
+    """Sans fichier existant : entrées de toutes les stratégies, triées par `(strategy_id,
+    symbol)` quel que soit l'ordre reçu."""
+    new = {
+        "sma_cross": [_signal("sma_cross", "BBB"), _signal("sma_cross", "AAA")],
+        "buy_hold": [_signal("buy_hold", "CCC"), _signal("buy_hold", "AAA")],
+    }
+
+    merged = merge_signals(None, new, D, NOW)
+
+    assert merged is not None
+    assert (merged.schema_version, merged.date, merged.generated_at) == (1, D, NOW)
+    assert _keys(merged) == [
+        ("buy_hold", "AAA"), ("buy_hold", "CCC"), ("sma_cross", "AAA"), ("sma_cross", "BBB"),
+    ]  # fmt: skip
+
+
+def test_merge_replaces_by_strategy() -> None:
+    """Entrées des stratégies avancées remplacées (symboles disparus compris) ; celles des autres
+    stratégies conservées telles quelles, `generated_at` mis à jour."""
+    existing = SignalsFile(
+        schema_version=1, date=D, generated_at=NOW,
+        signals=[
+            _signal("buy_hold", "AAA", weight=0.5),
+            _signal("lgbm_dir5", "AAA"),
+            _signal("lgbm_dir5", "OLD", "SELL"),
+            _signal("sma_cross", "AAA", weight=0.25),
+        ],
+    )  # fmt: skip
+    new = {"lgbm_dir5": [_signal("lgbm_dir5", "AAA", "BUY", 0.15), _signal("lgbm_dir5", "BBB")]}
+
+    merged = merge_signals(existing, new, D, LATER)
+
+    assert merged is not None
+    assert merged.generated_at == LATER
+    assert _keys(merged) == [
+        ("buy_hold", "AAA"), ("lgbm_dir5", "AAA"), ("lgbm_dir5", "BBB"), ("sma_cross", "AAA"),
+    ]  # fmt: skip
+    assert merged.signals[0] == existing.signals[0]
+    assert merged.signals[1].action == "BUY"
+    assert merged.signals[3] == existing.signals[3]
+
+
+def test_merge_unchanged_returns_none() -> None:
+    """Même contenu hors `generated_at` → `None` (fichier non réécrit, R11)."""
+    signals = [_signal("buy_hold", "AAA", weight=0.5), _signal("sma_cross", "AAA")]
+    existing = SignalsFile(schema_version=1, date=D, generated_at=NOW, signals=signals)
+
+    assert merge_signals(existing, {"sma_cross": [_signal("sma_cross", "AAA")]}, D, LATER) is None
+    assert merge_signals(existing, {}, D, LATER) is None
+    changed = merge_signals(existing, {"sma_cross": [_signal("sma_cross", "AAA", "BUY")]}, D, LATER)
+    assert changed is not None
+
+
+def test_merge_rejects_other_date() -> None:
+    existing = SignalsFile(schema_version=1, date=date(2026, 12, 1), generated_at=NOW, signals=[])
+
+    with pytest.raises(ValueError, match="2026-12-01"):
+        merge_signals(existing, {}, D, NOW)
+
+
+def test_merge_rejects_foreign_strategy_entries() -> None:
+    with pytest.raises(ValueError, match="buy_hold"):
+        merge_signals(None, {"sma_cross": [_signal("buy_hold", "AAA")]}, D, NOW)
+
+
+def test_latest_source_most_recent(tmp_path: Path) -> None:
+    """Fichier de la date la plus récente, quel que soit l'ordre ; liste vide → `None`."""
+    older, newest, middle = (
+        (date(2026, 11, 30), tmp_path / "2026-11-30.json"),
+        (date(2026, 12, 2), tmp_path / "2026-12-02.json"),
+        (date(2026, 12, 1), tmp_path / "2026-12-01.json"),
+    )
+
+    assert latest_source([older, newest, middle]) == newest[1]
+    # Relance d'une date antérieure (rattrapage) : `latest` ne recule pas.
+    assert latest_source([newest, older]) == newest[1]
+    assert latest_source([older]) == older[1]
+    assert latest_source([]) is None

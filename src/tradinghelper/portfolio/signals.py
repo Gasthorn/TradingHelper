@@ -2,19 +2,22 @@
 
 Module pur : aucune E/S, aucun appel à `decide`. `th paper` fige la décision de `D` dans un
 `DecisionSnapshot` (observateur de `engine.run`), puis `signals_for` en tire les entrées du
-contrat §4.
+contrat §4 ; `merge_signals` les fusionne avec le fichier existant de `D` (R11) et
+`latest_source` désigne la source de `latest.json` (R12).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from tradinghelper.schemas import Action, FeatureContribution, Signal
+from tradinghelper.schemas import Action, FeatureContribution, Signal, SignalsFile
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tradinghelper.backtest.state import PendingOrder
     from tradinghelper.strategies.base import SignalAnnotation, TargetWeights
 
@@ -91,3 +94,40 @@ def _explanation(annotation: SignalAnnotation) -> list[FeatureContribution]:
         FeatureContribution(feature=feature, contribution=value)
         for feature, value in annotation.explanation
     ]
+
+
+def merge_signals(
+    existing: SignalsFile | None,
+    new: Mapping[str, Sequence[Signal]],
+    day: date,
+    generated_at: datetime,
+) -> SignalsFile | None:
+    """Fichier de signaux de `day` (R11) : les entrées des stratégies de `new` remplacent celles
+    du fichier existant pour ces stratégies, les autres sont conservées ; tri par `(strategy_id,
+    symbol)`. `None` si le contenu hors `generated_at` est identique au fichier existant (pas de
+    réécriture). `ValueError` si `existing` porte une autre date ou si une entrée de `new` n'est
+    pas de la stratégie de sa clé."""
+    if existing is not None and existing.date != day:
+        raise ValueError(
+            f"fichier de signaux du {existing.date.isoformat()} fusionné pour {day.isoformat()}"
+        )
+    for strategy_id, signals in new.items():
+        foreign = sorted({s.strategy_id for s in signals} - {strategy_id})
+        if foreign:
+            raise ValueError(f"signaux de {', '.join(foreign)} fournis pour {strategy_id}")
+    kept = [] if existing is None else [s for s in existing.signals if s.strategy_id not in new]
+    merged = sorted(
+        [*kept, *(s for signals in new.values() for s in signals)],
+        key=lambda s: (s.strategy_id, s.symbol),
+    )
+    if existing is not None and merged == existing.signals:
+        return None
+    return SignalsFile(schema_version=1, date=day, generated_at=generated_at, signals=merged)
+
+
+def latest_source(dated: Sequence[tuple[date, Path]]) -> Path | None:
+    """Fichier de signaux de la date la plus récente (source de `latest.json`, R12) ; `None` si
+    aucun. Une séance antérieure rejouée ne fait donc jamais reculer `latest.json`."""
+    if not dated:
+        return None
+    return max(dated, key=lambda item: item[0])[1]

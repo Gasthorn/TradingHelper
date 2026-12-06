@@ -172,7 +172,7 @@
   - Fichiers : `src/tradinghelper/portfolio/signals.py`, `tests/portfolio/test_signals.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T13** Fusion et fichier `latest` — R11, R12
+- [x] **T13** Fusion et fichier `latest` — R11, R12
   - Tests : `tests/portfolio/test_signals.py` :
     - `::test_merge_new_file` (aucun fichier existant → fichier trié par `strategy_id` puis `symbol`) ;
     - `::test_merge_replaces_by_strategy` (les entrées des stratégies avancées sont remplacées, les autres conservées) ;
