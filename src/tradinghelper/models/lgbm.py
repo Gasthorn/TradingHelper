@@ -124,9 +124,40 @@ class LgbmDir5:
         return LgbmModel(booster=final, n_iter=n_iter)
 
     def load(self, text: str) -> LgbmModel:
-        """Modèle relu depuis `model.txt` ; `ModelLoadError` si le texte est illisible."""
+        """Modèle relu depuis `model.txt` ; `ModelLoadError` si le texte est illisible.
+
+        La structure est vérifiée avant LightGBM (`check_model_text`) : un texte tronqué fait
+        avorter le processus dans le code natif de LightGBM, sans exception Python."""
+        check_model_text(text)
         try:
             booster = lgb.Booster(model_str=text)
         except lgb.basic.LightGBMError as error:
             raise ModelLoadError(f"model.txt illisible : {error}") from error
         return LgbmModel(booster=booster, n_iter=int(booster.num_trees()))
+
+
+def check_model_text(text: str) -> None:
+    """Structure d'un modèle texte LightGBM : en-tête `tree`, `tree_sizes=` donnant la taille en
+    octets de chaque bloc `Tree=i` (blocs consécutifs, numérotés à partir de 0), puis
+    `end of trees` et `end of parameters`. `ModelLoadError` sinon. Ne détecte pas une valeur
+    altérée sans changement de taille (LightGBM la rejette ou la lit telle quelle)."""
+    data = text.encode("utf-8")
+    header_end = data.find(b"\n\n")
+    header = data[:header_end].split(b"\n") if header_end >= 0 else []
+    if not header or header[0] != b"tree":
+        raise ModelLoadError("model.txt illisible : en-tête `tree` absent")
+    sizes_line = next((line for line in header if line.startswith(b"tree_sizes=")), None)
+    try:
+        sizes = [int(size) for size in (sizes_line or b"").removeprefix(b"tree_sizes=").split()]
+    except ValueError:
+        sizes = []
+    if not sizes:
+        raise ModelLoadError("model.txt illisible : `tree_sizes` absent ou invalide")
+    position = header_end + 2
+    for index, size in enumerate(sizes):
+        if not data.startswith(b"Tree=%d\n" % index, position) or position + size > len(data):
+            raise ModelLoadError(f"model.txt illisible : arbre {index} absent ou tronqué")
+        position += size
+    tail = data[position:]
+    if not tail.startswith(b"end of trees\n") or b"\nend of parameters\n" not in tail:
+        raise ModelLoadError("model.txt illisible : fin des arbres ou des paramètres absente")

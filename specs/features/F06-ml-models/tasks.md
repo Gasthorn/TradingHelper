@@ -148,7 +148,7 @@
     `src/tradinghelper/models/family.py` (`FAMILIES = {"lgbm_dir5": LgbmDir5()}`), `tests/models/test_lgbm.py`.
   - Fini quand : tests verts ; `lightgbm` importé seulement dans `models/lgbm.py` (test T2) ; qualité verte.
 
-- [ ] **T12** Famille `lgbm_dir5` : prédiction, contributions, rechargement — R12, R13
+- [x] **T12** Famille `lgbm_dir5` : prédiction, contributions, rechargement — R12, R13
   - Tests : `tests/models/test_lgbm.py` :
     - `::test_predict_probabilities_in_unit_interval` ;
     - `::test_contributions_sum_to_raw_score` (somme des contributions + biais == score brut, à 1e-9) ;

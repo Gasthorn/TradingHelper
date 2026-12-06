@@ -13,7 +13,7 @@ from tradinghelper.features.builder import FEATURE_COLUMNS
 from tradinghelper.models import lgbm as lgbm_module
 from tradinghelper.models.dataset import TrainingSet
 from tradinghelper.models.evaluate import log_loss
-from tradinghelper.models.family import FAMILIES, FittedModel, ModelFamily
+from tradinghelper.models.family import FAMILIES, FittedModel, ModelFamily, ModelLoadError
 from tradinghelper.models.lgbm import LgbmDir5, LgbmModel, LgbmParams
 
 N_FEATURES = len(FEATURE_COLUMNS)
@@ -208,3 +208,104 @@ def test_fit_rejects_wrong_width(data: tuple[TrainingSet, TrainingSet, TrainingS
 
     with pytest.raises(ValueError, match="colonnes"):
         LgbmDir5().fit(narrow, valid, all_rows, LgbmParams(**FAST), 0)
+
+
+# --- T12 : prédiction, contributions, rechargement (R12, R13) ------------------------------------
+
+
+@pytest.fixture(scope="module")
+def model(data: tuple[TrainingSet, TrainingSet, TrainingSet]) -> LgbmModel:
+    return _fit(data, seed=5)
+
+
+def test_predict_probabilities_in_unit_interval(model: LgbmModel) -> None:
+    x = _rows(300, seed=9).x
+
+    p = model.predict(x)
+
+    assert p.shape == (300,)
+    assert p.dtype == np.float64
+    assert ((p > 0.0) & (p < 1.0)).all()
+    assert np.unique(np.round(p, 6)).size > 10  # le modèle discrimine
+
+
+def test_predict_learns_signal(model: LgbmModel) -> None:
+    """Label = signe de `x0 + bruit` : `p` croît avec `x0`."""
+    x = np.zeros((2, N_FEATURES))
+    x[0, 0], x[1, 0] = -2.0, 2.0
+
+    p = model.predict(x)
+
+    assert p[0] < 0.5 < p[1]
+
+
+def test_contributions_sum_to_raw_score(model: LgbmModel) -> None:
+    """Contributions par feature + biais == score brut (logit de `p`), à 1e-9."""
+    x = _rows(200, seed=10).x
+
+    contributions = model.contributions(x)
+    full = np.asarray(model.booster.predict(x, pred_contrib=True))
+    raw = np.asarray(model.booster.predict(x, raw_score=True))
+
+    np.testing.assert_allclose(contributions.sum(axis=1) + full[:, -1], raw, atol=1e-9)
+    p = model.predict(x)
+    np.testing.assert_allclose(1.0 / (1.0 + np.exp(-raw)), p, atol=1e-12)
+
+
+def test_contributions_exclude_bias(model: LgbmModel) -> None:
+    x = _rows(50, seed=11).x
+
+    contributions = model.contributions(x)
+    full = np.asarray(model.booster.predict(x, pred_contrib=True))
+
+    assert contributions.shape == (50, N_FEATURES)
+    np.testing.assert_array_equal(contributions, full[:, :N_FEATURES])
+    # Le biais est constant sur les lignes : il n'est dans aucune colonne retournée.
+    assert np.ptp(full[:, -1]) == 0.0
+
+
+def test_load_roundtrip(model: LgbmModel, tmp_path: Any) -> None:
+    text = model.to_text()
+    path = tmp_path / "model.txt"
+    path.write_bytes(text.encode("utf-8"))
+    x = _rows(200, seed=12).x
+
+    reloaded = LgbmDir5().load(path.read_bytes().decode("utf-8"))
+
+    assert isinstance(reloaded, FittedModel)
+    assert reloaded.n_iter == model.n_iter
+    np.testing.assert_array_equal(reloaded.predict(x), model.predict(x))
+    np.testing.assert_array_equal(reloaded.contributions(x), model.contributions(x))
+    assert reloaded.to_text() == text
+
+
+@pytest.mark.parametrize(
+    "corrupt",
+    [
+        lambda text: "",
+        lambda text: "pas un modèle LightGBM\n",
+        lambda text: text[:10],
+        lambda text: text[: len(text) // 3],
+        lambda text: text[: text.index("end of trees")],
+        lambda text: text[: text.index("end of parameters")],
+        lambda text: text.replace("Tree=0", "Tree=x", 1),
+        lambda text: text.replace("tree_sizes=", "tree_size=", 1),
+        lambda text: text.replace("Tree=1\n", "Tree=1\nnum_leaves=999\n", 1),
+    ],
+    ids=[
+        "vide",
+        "texte",
+        "tronque_en_tete",
+        "tronque_arbres",
+        "tronque_avant_fin_arbres",
+        "tronque_parametres",
+        "arbre_renumerote",
+        "tree_sizes_absent",
+        "arbre_allonge",
+    ],
+)
+def test_load_corrupted_raises(model: LgbmModel, corrupt: Any) -> None:
+    """Le texte tronqué ferait avorter le processus dans LightGBM : la structure est vérifiée
+    avant (`check_model_text`)."""
+    with pytest.raises(ModelLoadError, match=r"model.txt illisible"):
+        LgbmDir5().load(corrupt(model.to_text()))
