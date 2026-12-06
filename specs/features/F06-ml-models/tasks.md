@@ -127,7 +127,7 @@
 
 ## Famille de modèles
 
-- [ ] **T10** Protocole `ModelFamily` et `FAMILIES` — R14
+- [x] **T10** Protocole `ModelFamily` et `FAMILIES` — R14
   - Tests : `tests/models/test_family.py::test_families_registry_contains_lgbm_dir5` (après T11 ; ici : registre
     vide accepté), `::test_family_protocol_runtime_checkable` (famille factice de test conforme),
     `::test_validate_hyperparams_strict` (famille factice : clé inconnue → erreur pydantic).
