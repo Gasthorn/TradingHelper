@@ -83,7 +83,8 @@ class MlClassifier:
     """Stratégie d'une famille ML.
 
     - mode walk-forward : construite sans modèle, entraînée par `fit` à chaque segment ;
-    - mode production (T18) : construite avec le modèle champion chargé, `fit` sans effet.
+    - mode production (`production=True`, F07) : construite avec le modèle champion chargé, ou
+      sans modèle s'il n'y a pas de champion (`decide` renvoie alors `None`) ; `fit` sans effet.
 
     `recorder` reçoit l'instance à chaque `fit` (ordre des segments, `th train`).
     """
@@ -97,6 +98,7 @@ class MlClassifier:
         family: ModelFamily,
         hyperparams: BaseModel,
         model: FittedModel | None = None,
+        production: bool = False,
         label_fn: LabelFn | None = None,
         recorder: list[MlClassifier] | None = None,
     ) -> None:
@@ -106,7 +108,7 @@ class MlClassifier:
         self.family = family
         self.hyperparams = hyperparams
         self._model = model
-        self._loaded = model is not None
+        self._loaded = production or model is not None
         self._label_fn = label_fn
         self._recorder = recorder
 
@@ -127,7 +129,8 @@ class MlClassifier:
     def fit(self, history: MarketDataView, until: date) -> None:
         """Entraîne la famille sur la fenêtre `[history.since, until]` (R2, R3).
 
-        Sans effet si un modèle a été fourni à la construction (mode production, décision 1).
+        Sans effet en mode production ou si un modèle a été fourni à la construction
+        (décision 1).
         Ne lit dans le cache que `rows_between(history.since, until)` ; les labels viennent de
         la vue `history` (nuls sur les `h + 1` dernières séances). `TrainingError` si un
         ensemble est vide ou n'a qu'une classe.

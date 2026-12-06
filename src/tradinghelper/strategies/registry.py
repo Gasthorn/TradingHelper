@@ -24,6 +24,7 @@ from tradinghelper.data.market import MarketData
 from tradinghelper.features.builder import build_arrays
 from tradinghelper.models import family as model_families
 from tradinghelper.models.dataset import FeatureCache
+from tradinghelper.models.registry import load_champion
 from tradinghelper.strategies.base import Strategy
 from tradinghelper.strategies.buy_hold import BuyHold, BuyHoldBenchmark
 from tradinghelper.strategies.ml_classifier import MlClassifier, MlClassifierParams
@@ -108,7 +109,11 @@ def _sma_cross(entry: StrategyEntry, context: BuildContext | None) -> Strategy:
 
 def _ml_classifier(entry: StrategyEntry, context: BuildContext | None) -> Strategy:
     """F06 R11 : params stricts, `id == params.family`, famille connue, hyperparamètres validés
-    par la famille ; les erreurs de configuration passent avant l'absence de contexte."""
+    par la famille ; les erreurs de configuration passent avant l'absence de contexte.
+
+    R12 : avec `context.models_root`, mode production : le champion de la famille est chargé
+    (`ModelLoadError` si sa carte ne correspond plus aux features courantes ou si `model.txt`
+    est illisible) ; sans champion, la stratégie ne décide rien."""
     params = _validate(entry, MlClassifierParams)
     family = model_families.FAMILIES.get(params.family)  # relu à l'appel (familles de test)
     if family is None:
@@ -130,8 +135,19 @@ def _ml_classifier(entry: StrategyEntry, context: BuildContext | None) -> Strate
         raise StrategyConfigError(f"{entry.id} : {details}") from exc
     if context is None:
         raise StrategyConfigError(f"{entry.id} : contexte : données requises")
+    if context.models_root is None:  # mode walk-forward : entraînée par `fit`
+        return MlClassifier(
+            id=entry.id, params=params, cache=context.cache, family=family, hyperparams=hyperparams
+        )
+    champion = load_champion(context.models_root, params.family)  # ModelLoadError → code 1
     return MlClassifier(
-        id=entry.id, params=params, cache=context.cache, family=family, hyperparams=hyperparams
+        id=entry.id,
+        params=params,
+        cache=context.cache,
+        family=family,
+        hyperparams=hyperparams,
+        model=None if champion is None else family.load(champion[1]),
+        production=True,
     )
 
 

@@ -14,16 +14,19 @@ from hypothesis import strategies as st
 from pydantic import BaseModel
 
 from market_fixtures import BENCHMARK, flat_bars, make_market, sessions, synthetic_market
+from model_fixtures import StoredModel, card_data, write_registry
 from support.dummy_family import DummyFamily
+from tradinghelper.backtest.engine import run
+from tradinghelper.backtest.state import PortfolioState
 from tradinghelper.backtest.walk_forward import add_months
-from tradinghelper.config import StrategyEntry, load_config
+from tradinghelper.config import BacktestConfig, StrategyEntry, load_config
 from tradinghelper.data.market import MarketData
-from tradinghelper.features.builder import FEATURE_COLUMNS, build_arrays
+from tradinghelper.features.builder import FEATURE_COLUMNS, FEATURE_SET_VERSION, build_arrays
 from tradinghelper.features.labels import DirectionArrays, direction_arrays
 from tradinghelper.models.dataset import FeatureCache, TrainingSet, training_rows
-from tradinghelper.models.family import FAMILIES, TrainingError
+from tradinghelper.models.family import FAMILIES, ModelLoadError, TrainingError
 from tradinghelper.models.lgbm import LgbmParams
-from tradinghelper.schemas import FeatureContribution, Signal
+from tradinghelper.schemas import FeatureContribution, PortfolioFile, Signal
 from tradinghelper.strategies import REGISTRY, StrategyConfigError, build
 from tradinghelper.strategies.base import DecisionContext, Strategy, validate_weights
 from tradinghelper.strategies.ml_classifier import MlClassifier, MlClassifierParams, Prediction
@@ -737,3 +740,154 @@ def test_explain_false_skips_contributions(policy_market: MarketData) -> None:
     strategy.decide(_ctx(policy_market))
 
     assert model.contribution_calls == 0
+
+
+# --- T18 : mode production (R12) -----------------------------------------------------------------
+
+CHAMPION_UNTIL = LONG_DAYS[420]
+PRODUCTION_START = LONG_DAYS[430]
+#: Seuils à 0,5 : presque chaque candidat est BUY ou SELL, le run passe des ordres.
+PRODUCTION_PARAMS = {"buy_threshold": 0.5, "sell_threshold": 0.5}
+BACKTEST = BacktestConfig(
+    initial_capital=10_000.0, commission_fixed=1.0, commission_pct=0.0, slippage_bps=5.0,
+    min_rebalance=0.0,
+)  # fmt: skip
+
+
+@pytest.fixture(scope="module")
+def champion_text(long_market: MarketData, long_cache: FeatureCache) -> str:
+    strategy = _strategy(long_cache, FAMILIES["lgbm_dir5"], params={"hyperparams": FAST_LGBM})
+    strategy.fit(long_market.view(CHAMPION_UNTIL, LONG_DAYS[0]), CHAMPION_UNTIL)
+    assert strategy.model is not None
+    return strategy.model.to_text()
+
+
+def _registry(root: Path, text: str, *, champion: bool = True, **card: Any) -> Path:
+    stored = StoredModel(card_data(**card), text=text)
+    write_registry(root, [stored], champion=stored.card["model_id"] if champion else None)
+    return root
+
+
+def _production(market: MarketData, cache: FeatureCache, root: Path) -> Strategy:
+    context = BuildContext(market_data=market, cache=cache, models_root=root)
+    return build(_entry(**PRODUCTION_PARAMS), context)
+
+
+def test_production_loads_champion(
+    tmp_path: Path, long_market: MarketData, long_cache: FeatureCache, champion_text: str
+) -> None:
+    strategy = _production(long_market, long_cache, _registry(tmp_path, champion_text))
+
+    assert isinstance(strategy, MlClassifier)
+    assert strategy.model is not None
+    assert strategy.model.to_text() == champion_text
+    reference = FAMILIES["lgbm_dir5"].load(champion_text)
+    symbols, matrix = long_cache.rows_on(LONG_DAYS[500])
+    ctx = DecisionContext(
+        date=LONG_DAYS[500], data=long_market.view(LONG_DAYS[500]), cash=10_000.0,
+        positions={}, weights={}, equity=10_000.0,
+    )  # fmt: skip
+    predictions = strategy.predictions(ctx)
+    expected = reference.predict(matrix)
+    assert [predictions[s].p for s in symbols.tolist()] == expected.tolist()
+    assert strategy.decide(ctx) is not None
+
+
+def test_production_fit_is_noop(
+    tmp_path: Path, long_market: MarketData, long_cache: FeatureCache, champion_text: str
+) -> None:
+    strategy = _production(long_market, long_cache, _registry(tmp_path, champion_text))
+    assert isinstance(strategy, MlClassifier)
+    model = strategy.model
+
+    strategy.fit(long_market.view(LONG_DAYS[650], LONG_DAYS[100]), LONG_DAYS[650])
+
+    assert strategy.model is model
+
+
+@pytest.mark.parametrize("registry", ["sans_champion", "registre_absent", "autre_famille"])
+def test_production_without_champion_returns_none(
+    tmp_path: Path,
+    long_market: MarketData,
+    long_cache: FeatureCache,
+    champion_text: str,
+    registry: str,
+) -> None:
+    if registry == "sans_champion":
+        _registry(tmp_path, champion_text, champion=False)
+    elif registry == "autre_famille":
+        _registry(tmp_path, champion_text, family="logreg_dir5")
+    strategy = _production(long_market, long_cache, tmp_path)
+    assert isinstance(strategy, MlClassifier)
+    ctx = DecisionContext(
+        date=LONG_DAYS[500], data=long_market.view(LONG_DAYS[500]), cash=10_000.0,
+        positions={"AAA": 3}, weights={"AAA": 0.1}, equity=10_000.0,
+    )  # fmt: skip
+
+    strategy.fit(long_market.view(LONG_DAYS[650], LONG_DAYS[100]), LONG_DAYS[650])
+
+    assert strategy.model is None  # mode production : jamais entraînée
+    assert strategy.decide(ctx) is None
+
+
+@pytest.mark.parametrize(
+    "card",
+    [
+        {"feature_set_version": FEATURE_SET_VERSION + 1},
+        {"features": FEATURE_COLUMNS[:-1]},
+    ],
+    ids=["version", "features"],
+)
+def test_production_feature_set_mismatch_raises(
+    tmp_path: Path,
+    long_market: MarketData,
+    long_cache: FeatureCache,
+    champion_text: str,
+    card: dict[str, Any],
+) -> None:
+    root = _registry(tmp_path, champion_text, **card)
+
+    with pytest.raises(ModelLoadError, match="feature"):
+        _production(long_market, long_cache, root)
+
+
+@pytest.mark.parametrize("corrupt", ["tronque", "vide"])
+def test_corrupted_model_raises(
+    tmp_path: Path,
+    long_market: MarketData,
+    long_cache: FeatureCache,
+    champion_text: str,
+    corrupt: str,
+) -> None:
+    text = champion_text[: len(champion_text) // 2] if corrupt == "tronque" else ""
+    root = _registry(tmp_path, text)
+
+    with pytest.raises(ModelLoadError, match=r"model.txt"):
+        _production(long_market, long_cache, root)
+
+
+def test_resume_equals_single_run(
+    tmp_path: Path, long_market: MarketData, long_cache: FeatureCache, champion_text: str
+) -> None:
+    """P2 : run coupé, état relu en JSON, stratégie reconstruite, reprise == run en une fois."""
+    root = _registry(tmp_path, champion_text)
+    full = run(
+        _production(long_market, long_cache, root), long_market, PRODUCTION_START,
+        LONG_DAYS[-1], BACKTEST,
+    )  # fmt: skip
+
+    for cut in (LONG_DAYS[431], LONG_DAYS[520], LONG_DAYS[650]):
+        head = run(
+            _production(long_market, long_cache, root), long_market, PRODUCTION_START, cut,
+            BACKTEST,
+        )  # fmt: skip
+        state = PortfolioState.from_file(
+            PortfolioFile.model_validate_json(head.to_file().model_dump_json())
+        )
+        resumed = run(
+            _production(long_market, long_cache, root), long_market, None, LONG_DAYS[-1],
+            BACKTEST, state,
+        )  # fmt: skip
+
+        assert resumed == full
+    assert full.trades  # la stratégie a réellement tradé

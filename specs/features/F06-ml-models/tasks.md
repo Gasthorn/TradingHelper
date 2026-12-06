@@ -228,7 +228,7 @@
     (registre de test écrit à la main).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T18** Mode production — R12
+- [x] **T18** Mode production — R12
   - Tests : `tests/strategies/test_ml_classifier.py` :
     - `::test_production_loads_champion` (`BuildContext(models_root=…)` → modèle du champion utilisé) ;
     - `::test_production_without_champion_returns_none` ;
