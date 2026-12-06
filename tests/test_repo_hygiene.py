@@ -482,6 +482,38 @@ def test_architecture_documents_f05_files(expected: str) -> None:
     assert expected in (REPO_ROOT / "specs" / "02-architecture.md").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(
+    "expected",
+    ["uv run th train", "uv run th promote", "TH_MODELS_DIR", "models/lgbm.py",
+     "`seed` entier passé à LightGBM"],
+)  # fmt: skip
+def test_claude_md_documents_f06(expected: str) -> None:
+    assert expected in (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "expected",
+    ["dataset.py", "evaluate.py", "family.py", "lgbm.py", "promote.py", "train.py",
+     "oos_equity.json", "BuildContext"],
+)  # fmt: skip
+def test_architecture_documents_f06_files(expected: str) -> None:
+    assert expected in (REPO_ROOT / "specs" / "02-architecture.md").read_text(encoding="utf-8")
+
+
+#: F06 (plan) : modules purs de `models/` (numpy seulement, sans E/S ni lightgbm).
+F06_PURE_MODULES_DOC = ("models/dataset.py", "models/evaluate.py", "models/promote.py")
+
+
+@pytest.mark.parametrize("doc", ["CLAUDE.md", "specs/02-architecture.md"])
+def test_docs_list_models_pure_modules(doc: str) -> None:
+    text = (REPO_ROOT / doc).read_text(encoding="utf-8")
+    names = [m if doc == "CLAUDE.md" else m.split("/")[1] for m in F06_PURE_MODULES_DOC]
+
+    assert any(
+        "pur" in line.lower() and all(name in line for name in names) for line in text.splitlines()
+    ), f"{doc} : aucune ligne ne cite {names} comme purs"
+
+
 #: F08 (plan) : `export/build.py` construit les fichiers en mémoire, sans aucune E/S.
 BUILD_FORBIDDEN_IMPORTS = (
     "os",
@@ -597,6 +629,23 @@ def test_readme_documents_backtest_random() -> None:
     for expected in (
         "--n", "--p-trade", "--start", "--end", "data/backtests/baselines.json", "`0`", "`1`",
         "`2`", "train_years", "univers",
+    ):  # fmt: skip
+        assert expected in section, expected
+
+
+def test_readme_documents_train_and_promote() -> None:
+    """F06 (T32) : commandes `th train` et `th promote`, options, codes de sortie, registre,
+    cycle candidat → champion."""
+    readme = _readme()
+    for command in ("uv run th train", "uv run th promote"):
+        assert command in readme, command
+    start = readme.index("### `th train` et `th promote`")
+    section = readme[start : readme.index("\n## ", start)]
+
+    for expected in (
+        "--family", "models/registry/", "TH_MODELS_DIR", "registry.json", "model_card.json",
+        "oos_equity.json", "candidate", "champion", "retired", "baselines.json", "0,75",
+        "excess_vs_buy_hold", "28 jours", "5 ", "`0`", "`1`", "`2`", "2 Mo",
     ):  # fmt: skip
         assert expected in section, expected
 

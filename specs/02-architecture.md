@@ -63,7 +63,7 @@ TradingHelper/
 ├── models/
 │   └── registry/
 │       ├── registry.json        # Index : champion par famille, historique
-│       └── {model_id}/          # model.txt (LightGBM), model_card.json, oos_equity.json
+│       └── {model_id}/          # model.txt (LightGBM), model_card.json (immuable), oos_equity.json (courbe OOS)
 ├── src/tradinghelper/
 │   ├── cli.py
 │   ├── config.py
@@ -73,7 +73,7 @@ TradingHelper/
 │   ├── strategies/  base.py, registry.py, _common.py, buy_hold.py, random_trader.py, sma_cross.py, ml_classifier.py
 │   ├── backtest/    engine.py, state.py, costs.py (pur), metrics.py (pur), ranking.py (pur), reference.py, walk_forward.py
 │   ├── portfolio/   paper.py
-│   ├── models/      train.py, registry.py, evaluate.py
+│   ├── models/      dataset.py (pur), evaluate.py (pur), promote.py (pur), train.py, family.py, lgbm.py, errors.py, registry.py
 │   ├── export/      build.py (pur), dashboard.py
 │   └── orchestration/ commit_message.py (pur, message de commit des workflows)
 ├── tests/                       # miroir de src/ + fixtures/ (données figées)
@@ -127,6 +127,17 @@ class Strategy(Protocol):
   N random traders sur la période out-of-sample du walk-forward ; `th backtest random` écrit le résultat dans
   `data/backtests/baselines.json` (contrat §8, ADR 0003) et `backtest/ranking.py` classe une stratégie dans cette
   distribution (`random_percentile`).
+- **Stratégies ML (F06)** : `strategies/ml_classifier.py` est générique ; il ne connaît que le protocole
+  `models.family.ModelFamily` (`fit` avec validation, `predict`, `contributions`, `to_text`/`load`), dont les
+  implémentations sont enregistrées dans `models.family.FAMILIES` (v1 : `lgbm_dir5`, `models/lgbm.py`, seul module
+  qui importe `lightgbm`). `strategies.build(entry, context)` reçoit un `BuildContext` (données chargées, cache de
+  features `models.dataset.FeatureCache` construit **une fois** par commande, racine du registre en mode production ;
+  ADR 0004) ; les baselines l'ignorent. Modules purs de `models/` : `dataset.py` (cache, lignes d'entraînement,
+  découpage temporel purgé), `evaluate.py` (AUC, log-loss, calibration), `promote.py` (conditions de promotion,
+  transitions de statut, rétention) — numpy seulement. `train.py` (sans E/S) enchaîne walk-forward, métriques OOS,
+  modèle final et model card ; `registry.py` écrit `models/registry/` atomiquement. `th train` écrit un
+  `candidate` ; `th promote` le compare au champion (période commune des `oos_equity.json`, percentile des random
+  traders de `baselines.json`, `excess_vs_buy_hold`) et met à jour `registry.json`, seule source du statut.
 - Les **signaux** affichés (BUY/HOLD/SELL + confiance) sont dérivés de la différence entre poids actuels et poids cibles
   et, pour les modèles ML, de la probabilité prédite.
 

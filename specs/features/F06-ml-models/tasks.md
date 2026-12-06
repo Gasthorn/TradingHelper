@@ -385,7 +385,7 @@
   - Fichiers : `tests/test_repo_hygiene.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T32** Documentation — R15, R16
+- [x] **T32** Documentation — R15, R16
   - Tests : `tests/test_repo_hygiene.py::test_claude_md_documents_f06[th train|th promote|TH_MODELS_DIR|models/lgbm.py|seed]`,
     `::test_architecture_documents_f06_files[dataset.py|evaluate.py|family.py|lgbm.py|promote.py|train.py|oos_equity.json]`,
     `::test_docs_list_backtest_modules` (mis à jour si la ligne des modules purs change).
