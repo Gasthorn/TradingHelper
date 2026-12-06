@@ -55,10 +55,33 @@ from tradinghelper.export.dashboard import export as run_export
 from tradinghelper.features.builder import build_arrays
 from tradinghelper.models.dataset import FeatureCache
 from tradinghelper.models.errors import TrainingError
-from tradinghelper.models.registry import RegistryError, models_dir, write_model
+from tradinghelper.models.promote import (
+    Candidate,
+    apply_promotion,
+    evaluate_candidate,
+    mark_deleted,
+    select_deletions,
+)
+from tradinghelper.models.registry import (
+    REGISTRY_FILE,
+    RegistryError,
+    delete_models,
+    models_dir,
+    read_model,
+    read_registry,
+    write_model,
+    write_registry,
+)
 from tradinghelper.models.train import TrainingResult, train_family
 from tradinghelper.orchestration.commit_message import PREFIX, CommitKind, build_commit_message
-from tradinghelper.schemas import BaselinesFile, ValidateViolation, write_json_schemas
+from tradinghelper.schemas import (
+    BaselinesFile,
+    ModelCard,
+    PromotionResult,
+    Registry,
+    ValidateViolation,
+    write_json_schemas,
+)
 from tradinghelper.strategies import StrategyConfigError
 from tradinghelper.strategies.registry import resolve_ml_entry
 
@@ -644,3 +667,156 @@ def train(
         for line in _train_summary(result, outcome):
             typer.echo(line)
     typer.echo(f"Registre : {registry_root.as_posix()}")
+
+
+# --- th promote (F06) --------------------------------------------------------------------------
+
+
+class _PromoteError(Exception):
+    """Échec de `th promote` (code 1) : registre, `baselines.json` ou modèle inutilisable."""
+
+
+def _read_baselines(path: Path) -> BaselinesFile:
+    try:
+        return BaselinesFile.model_validate_json(path.read_bytes())
+    except FileNotFoundError:
+        raise _PromoteError(
+            f"{path.as_posix()} absent : lancer `th backtest random` avant `th promote` (R7)"
+        ) from None
+    except (OSError, ValueError) as err:
+        raise _PromoteError(f"{path.as_posix()} illisible ou non conforme : {err}") from None
+
+
+def _check_baselines(baselines: BaselinesFile, card: ModelCard) -> None:
+    """R7 : `baselines.json` et la card du candidat portent la même période, les mêmes
+    données et la même config (ADR 0003)."""
+    mismatches = [
+        name
+        for name, ours, theirs in (
+            ("period", baselines.period, card.oos_period),
+            ("data_hash", baselines.data_hash, card.data_hash),
+            ("config", baselines.config, card.backtest_config),
+        )
+        if ours != theirs
+    ]
+    if mismatches:
+        raise _PromoteError(
+            f"{card.model_id} : baselines.json incohérent avec la model card "
+            f"({', '.join(mismatches)} différent(s)) : relancer `th backtest random` sur les "
+            "mêmes données (R7)"
+        )
+
+
+def _promotion_summary(
+    family: str, model_id: str, previous: str | None, result: PromotionResult
+) -> list[str]:
+    if result.promoted:
+        origin = "premier champion" if previous is None else f"remplace {previous}"
+        head = f"{family} : {model_id} promu champion ({origin})"
+    else:
+        head = (
+            f"{family} : {model_id} non promu "
+            f"(conditions non remplies : {', '.join(result.failed)})"
+        )
+    percentile = "n/d" if result.random_percentile is None else f"{result.random_percentile:.3f}"
+    return [
+        head,
+        f"  random percentile {percentile} ; Sharpe sur la période commune "
+        f"{_ratio(result.sharpe_common)} vs champion {_ratio(result.champion_sharpe_common)}"
+        + (" (rafraîchissement)" if result.refresh else ""),
+    ]
+
+
+def _promote_family(
+    root: Path, registry: Registry, family: str, baselines: BaselinesFile
+) -> tuple[Registry, list[str]]:
+    """Évalue le dernier modèle de `family` s'il est un candidat non évalué (R5, R7) et applique
+    les transitions (R8) puis la rétention (R10) au registre en mémoire."""
+    entry = registry.families.get(family)
+    alive = [] if entry is None else [m for m in entry.models if not m.deleted]
+    if entry is None or not alive:
+        raise _PromoteError(f"{family} : aucun modèle dans le registre (lancer `th train`)")
+    latest = max(alive, key=lambda m: (m.session, m.model_id))
+    lines: list[str]
+    if latest.status != "candidate" or latest.promotion is not None:
+        lines = [f"{family} : rien à évaluer (dernier modèle {latest.model_id} déjà évalué)"]
+    else:
+        try:
+            card, equity, _ = read_model(root, latest.model_id)
+            champion = None
+            if entry.champion is not None:
+                champion_card, champion_equity, _ = read_model(root, entry.champion)
+                champion = Candidate(champion_card, champion_equity)
+        except RegistryError as err:
+            raise _PromoteError(str(err)) from None
+        _check_baselines(baselines, card)
+        # Seul le Sharpe sert à la comparaison : pas de benchmark (bêta, alpha inutiles).
+        result = evaluate_candidate(
+            Candidate(card, equity), champion, baselines, {},
+            rf=card.backtest_config.risk_free_rate,
+        )  # fmt: skip
+        registry = apply_promotion(registry, family, latest.model_id, result)
+        lines = _promotion_summary(family, latest.model_id, entry.champion, result)
+    deletions = select_deletions(registry, family)
+    if deletions:
+        registry = mark_deleted(registry, family, deletions)
+    return registry, lines
+
+
+@app.command()
+def promote(
+    ctx: typer.Context,
+    family: Annotated[
+        str | None,
+        typer.Option(help="Famille à évaluer (id de l'entrée) ; défaut : toutes les actives."),
+    ] = None,
+) -> None:
+    """Évalue le dernier candidat de chaque famille ML et le promeut champion s'il bat le
+    champion, les random traders (percentile >= 0,75) et buy & hold.
+
+    Lit models/registry/ (ou $TH_MODELS_DIR) et data/backtests/baselines.json (même période,
+    mêmes données et même config que le candidat) ; réécrit registry.json puis supprime les
+    dossiers au-delà des 5 modèles les plus récents (champion conservé). Code 0 promu ou non ;
+    1 si le registre ou baselines.json est absent, illisible ou incohérent, ou si une famille
+    n'a aucun modèle (rien n'est écrit) ; 2 si la famille est inconnue ou inactive.
+    """
+    config: AppConfig = ctx.obj
+    entries = _ml_entries(config, family)
+    root = models_dir()
+    try:
+        if not (root / REGISTRY_FILE).exists():
+            raise _PromoteError(
+                f"{(root / REGISTRY_FILE).as_posix()} absent : lancer `th train` avant `th promote`"
+            )
+        try:
+            registry = read_registry(root)
+        except RegistryError as err:
+            raise _PromoteError(str(err)) from None
+        baselines = _read_baselines(baselines_path(data_dir()))
+        original = registry
+        lines: list[str] = []
+        for entry in entries:
+            registry, family_lines = _promote_family(root, registry, entry.id, baselines)
+            lines += family_lines
+    except _PromoteError as err:
+        typer.echo(f"Promotion annulée : {err} ; registre inchangé.", err=True)
+        raise typer.Exit(code=1) from None
+    if registry != original:
+        write_registry(root, registry)  # avant toute suppression de dossier (R10)
+    pending = [
+        model.model_id
+        for name in sorted(registry.families)
+        for model in registry.families[name].models
+        if model.deleted and (root / model.model_id).exists()
+    ]
+    try:
+        delete_models(root, pending)
+    except OSError as err:
+        typer.echo(f"Suppression des anciens modèles interrompue : {err} (reprise à la relance).",
+                   err=True)  # fmt: skip
+        raise typer.Exit(code=1) from None
+    for line in lines:
+        typer.echo(line)
+    if pending:
+        typer.echo(f"Rétention : {len(pending)} dossier(s) supprimé(s)")
+    typer.echo(f"Registre : {root.as_posix()}")

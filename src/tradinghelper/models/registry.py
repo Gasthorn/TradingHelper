@@ -5,9 +5,9 @@ Un dossier par modèle (`{model_id}/model.txt`, `model_card.json`, `oos_equity.j
 variable est définie et non vide, sinon `<racine du dépôt>/models/registry` (décision 6).
 
 - T17 : lecture (`read_registry`, `read_model`) et chargement du champion (`load_champion`) ;
-- T23 : écriture atomique d'un modèle et de son entrée `candidate` (`write_model`, R6, R9, R10).
-
-La suppression (rétention, R10) arrive en T27.
+- T23 : écriture atomique d'un modèle et de son entrée `candidate` (`write_model`, R6, R9, R10) ;
+- T27 : réécriture du registre (`write_registry`, R8) et suppression des dossiers (`delete_models`,
+  rétention R10).
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
@@ -192,10 +193,23 @@ def _register(root: Path, registry: Registry, card: ModelCard) -> None:
     )
     models = sorted([*family.models, entry], key=lambda m: (m.session, m.model_id))
     families = {**registry.families, card.family: family.model_copy(update={"models": models})}
-    updated = Registry.model_validate(
-        {**registry.model_dump(), "families": dict(sorted(families.items()))}
-    )
-    atomic_write_json(root / REGISTRY_FILE, updated.model_dump(mode="json"))
+    write_registry(root, registry.model_copy(update={"families": dict(sorted(families.items()))}))
+
+
+def write_registry(root: Path, registry: Registry) -> None:
+    """Réécrit `registry.json` atomiquement, après revalidation complète depuis un dump
+    (invariants du contrat §5 : tri, champion unique, historique)."""
+    checked = Registry.model_validate(registry.model_dump())
+    atomic_write_json(root / REGISTRY_FILE, checked.model_dump(mode="json"))
+
+
+def delete_models(root: Path, model_ids: Sequence[str]) -> None:
+    """Supprime les dossiers `{root}/{model_id}` (rétention, R10) ; un dossier déjà absent est
+    ignoré (suppression reprise après interruption). À appeler après `write_registry`."""
+    for model_id in model_ids:
+        folder = root / model_id
+        if folder.exists():
+            shutil.rmtree(folder)
 
 
 def _read_json[M: BaseModel](path: Path, model: type[M], *, what: str) -> M:

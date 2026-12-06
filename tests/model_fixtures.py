@@ -90,9 +90,14 @@ def equity_data(card: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class StoredModel:
+    """Modèle écrit par `write_registry` ; `equity` remplace la courbe OOS par défaut (deux
+    points), `promotion` le résultat d'évaluation (`null` par défaut)."""
+
     card: dict[str, Any]
     text: str = "tree\nmodèle de test\n"
     status: str = "candidate"
+    equity: list[list[Any]] | None = None
+    promotion: dict[str, Any] | None = None
 
 
 def write_registry(
@@ -107,13 +112,16 @@ def write_registry(
         folder = root / card["model_id"]
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "model_card.json").write_text(json.dumps(card, indent=2), encoding="utf-8")
-        (folder / "oos_equity.json").write_text(json.dumps(equity_data(card)), encoding="utf-8")
+        equity = equity_data(card)
+        if stored.equity is not None:
+            equity["equity_curve"] = stored.equity
+        (folder / "oos_equity.json").write_text(json.dumps(equity), encoding="utf-8")
         (folder / "model.txt").write_bytes(stored.text.encode("utf-8"))
         status = "champion" if card["model_id"] == champion else stored.status
         family = families.setdefault(card["family"], {"champion": None, "models": []})
         family["models"].append(
             {"model_id": card["model_id"], "session": card["session"], "status": status,
-             "deleted": False, "promotion": None}
+             "deleted": False, "promotion": stored.promotion}
         )  # fmt: skip
         if status == "champion":
             family["champion"] = card["model_id"]

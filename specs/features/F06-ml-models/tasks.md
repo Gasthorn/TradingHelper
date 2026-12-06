@@ -333,7 +333,7 @@
     `tests/models/test_promote.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T27** Commande `th promote` — R7, R8, R10, R15
+- [x] **T27** Commande `th promote` — R7, R8, R10, R15
   - Tests : `tests/test_cli_promote.py` (registre et `baselines.json` construits sous `tmp_path`) :
     - `::test_promotes_and_writes_registry`, `::test_not_promoted_exits_0` ;
     - `::test_baselines_missing_exits_1`, `::test_baselines_mismatch_exits_1[period|data_hash|config]` (registre

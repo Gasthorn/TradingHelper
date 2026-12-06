@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from model_fixtures import StoredModel, card_data, equity_data, write_registry
+from model_fixtures import StoredModel, card_data, equity_data
+from model_fixtures import write_registry as write_fixture_registry
 from tradinghelper.config import find_repo_root
 from tradinghelper.data.storage import dumps_oos_equity
 from tradinghelper.features.builder import FEATURE_COLUMNS, FEATURE_SET_VERSION
@@ -20,11 +21,13 @@ from tradinghelper.models.registry import (
     ModelExistsError,
     ModelTooLargeError,
     RegistryError,
+    delete_models,
     load_champion,
     models_dir,
     read_model,
     read_registry,
     write_model,
+    write_registry,
 )
 from tradinghelper.models.train import TrainingResult
 from tradinghelper.schemas import ModelCard, OosEquityFile, Registry
@@ -65,7 +68,7 @@ def test_read_registry_missing_returns_empty(tmp_path: Path, exists: bool) -> No
 
 def test_read_registry_valid(tmp_path: Path) -> None:
     card = card_data(session=NEW)
-    written = write_registry(tmp_path, [StoredModel(card)], champion=card["model_id"])
+    written = write_fixture_registry(tmp_path, [StoredModel(card)], champion=card["model_id"])
 
     registry = read_registry(tmp_path)
 
@@ -96,7 +99,7 @@ def test_read_registry_corrupted_raises(tmp_path: Path, content: str) -> None:
 
 def test_read_model(tmp_path: Path) -> None:
     card = card_data(session=NEW)
-    write_registry(tmp_path, [StoredModel(card, text="tree\nversion=v4\n")])
+    write_fixture_registry(tmp_path, [StoredModel(card, text="tree\nversion=v4\n")])
 
     loaded_card, equity, text = read_model(tmp_path, card["model_id"])
 
@@ -112,7 +115,7 @@ def test_read_model(tmp_path: Path) -> None:
 )
 def test_read_model_broken_raises(tmp_path: Path, defect: str) -> None:
     card = card_data(session=NEW)
-    write_registry(tmp_path, [StoredModel(card)])
+    write_fixture_registry(tmp_path, [StoredModel(card)])
     folder = tmp_path / card["model_id"]
     if defect == "dossier_absent":
         for path in folder.iterdir():
@@ -134,7 +137,7 @@ def test_read_model_broken_raises(tmp_path: Path, defect: str) -> None:
 def test_read_model_rejects_mismatched_id(tmp_path: Path) -> None:
     """La carte d'un dossier doit porter l'identifiant du dossier."""
     card = card_data(session=NEW)
-    write_registry(tmp_path, [StoredModel(card)])
+    write_fixture_registry(tmp_path, [StoredModel(card)])
     other = tmp_path / "lgbm_dir5_20261204_ffffff"
     (tmp_path / card["model_id"]).rename(other)
 
@@ -146,7 +149,7 @@ def test_read_model_rejects_mismatched_id(tmp_path: Path) -> None:
 
 
 def test_load_champion_none_without_champion(tmp_path: Path) -> None:
-    write_registry(tmp_path, [StoredModel(card_data(session=NEW))])
+    write_fixture_registry(tmp_path, [StoredModel(card_data(session=NEW))])
 
     assert load_champion(tmp_path, "lgbm_dir5") is None
     assert load_champion(tmp_path, "autre_famille") is None
@@ -156,7 +159,7 @@ def test_load_champion_none_without_champion(tmp_path: Path) -> None:
 def test_load_champion_returns_card_and_text(tmp_path: Path) -> None:
     old = card_data(session=OLD, h6="77aa01")
     new = card_data(session=NEW)
-    write_registry(
+    write_fixture_registry(
         tmp_path,
         [StoredModel(old, text="ancien\n"), StoredModel(new, text="nouveau\n")],
         champion=old["model_id"],
@@ -180,7 +183,7 @@ def test_load_champion_returns_card_and_text(tmp_path: Path) -> None:
     ids=["version", "feature_manquante", "ordre"],
 )
 def test_load_champion_feature_set_mismatch_raises(tmp_path: Path, card: dict[str, object]) -> None:
-    write_registry(tmp_path, [StoredModel(card)], champion=str(card["model_id"]))
+    write_fixture_registry(tmp_path, [StoredModel(card)], champion=str(card["model_id"]))
 
     with pytest.raises(ModelLoadError, match=r"features|feature_set_version"):
         load_champion(tmp_path, "lgbm_dir5")
@@ -189,7 +192,7 @@ def test_load_champion_feature_set_mismatch_raises(tmp_path: Path, card: dict[st
 def test_load_champion_broken_dir_raises_model_load_error(tmp_path: Path) -> None:
     """Champion référencé mais `model.txt` absent : modèle inutilisable (code 1)."""
     card = card_data(session=NEW)
-    write_registry(tmp_path, [StoredModel(card)], champion=card["model_id"])
+    write_fixture_registry(tmp_path, [StoredModel(card)], champion=card["model_id"])
     (tmp_path / card["model_id"] / "model.txt").unlink()
 
     with pytest.raises(ModelLoadError, match=card["model_id"]):
@@ -223,7 +226,7 @@ def test_model_dir_contents(tmp_path: Path) -> None:
     """R6, R9 : dossier `{model_id}/` (trois fichiers canoniques) et entrée `candidate` ajoutée,
     triée par séance puis `model_id`, sans toucher aux autres modèles."""
     older = card_data(session=OLD, h6="77aa01")
-    write_registry(tmp_path, [StoredModel(older)], champion=older["model_id"])
+    write_fixture_registry(tmp_path, [StoredModel(older)], champion=older["model_id"])
     result = _result()
 
     assert write_model(tmp_path, result) == "written"
@@ -316,7 +319,7 @@ def test_failure_during_model_write_leaves_nothing(
     """R9 : échec pendant l'écriture du dossier → ni dossier (temporaire ou final), ni registre
     modifié."""
     older = card_data(session=OLD, h6="77aa01")
-    write_registry(tmp_path, [StoredModel(older)])
+    write_fixture_registry(tmp_path, [StoredModel(older)])
     before = _snapshot(tmp_path)
 
     def broken(curve: OosEquityFile) -> str:
@@ -336,7 +339,7 @@ def test_failure_before_registry_leaves_nothing(
     """R9, décision 3 : échec de l'écriture de `registry.json` → le dossier renommé est retiré,
     registre inchangé."""
     older = card_data(session=OLD, h6="77aa01")
-    write_registry(tmp_path, [StoredModel(older)])
+    write_fixture_registry(tmp_path, [StoredModel(older)])
     before = _snapshot(tmp_path)
     real = model_registry.atomic_write_json
 
@@ -357,7 +360,7 @@ def test_orphan_dir_reregistered_on_rerun(tmp_path: Path) -> None:
     """Décision 3 : dossier identique présent mais absent du registre (arrêt brutal entre le
     renommage et le registre) → réenregistré, fichiers du dossier non réécrits."""
     older = card_data(session=OLD, h6="77aa01")
-    write_registry(tmp_path, [StoredModel(older)], champion=older["model_id"])
+    write_fixture_registry(tmp_path, [StoredModel(older)], champion=older["model_id"])
     registry_before = (tmp_path / "registry.json").read_bytes()
     result = _result()
     write_model(tmp_path, result)
@@ -393,3 +396,36 @@ def test_write_model_corrupted_registry_raises(tmp_path: Path) -> None:
     with pytest.raises(RegistryError, match=r"registry\.json"):
         write_model(tmp_path, _result())
     assert sorted(p.name for p in tmp_path.iterdir()) == ["registry.json"]
+
+
+# --- réécriture du registre et suppression (T27) -------------------------------------------------
+
+
+def test_write_registry_roundtrip_and_validation(tmp_path: Path) -> None:
+    card = card_data(session=NEW)
+    written = write_fixture_registry(tmp_path, [StoredModel(card)], champion=card["model_id"])
+    registry = Registry.model_validate(written)
+    (tmp_path / "registry.json").unlink()
+
+    write_registry(tmp_path, registry)
+
+    assert read_registry(tmp_path) == registry
+    assert (tmp_path / "registry.json").read_text(encoding="utf-8").endswith("}\n")
+    family = registry.families["lgbm_dir5"]
+    broken = registry.model_copy(update={"families": {"lgbm_dir5": family.model_copy(
+        update={"champion": None})}})  # fmt: skip
+    with pytest.raises(ValueError, match="champion"):
+        write_registry(tmp_path, broken)
+    assert read_registry(tmp_path) == registry  # fichier inchangé
+
+
+def test_delete_models_ignores_missing(tmp_path: Path) -> None:
+    old = card_data(session=OLD, h6="77aa01")
+    new = card_data(session=NEW)
+    write_fixture_registry(tmp_path, [StoredModel(old), StoredModel(new)])
+
+    delete_models(tmp_path, [old["model_id"], "lgbm_dir5_20260102_000000"])
+
+    assert not (tmp_path / old["model_id"]).exists()
+    assert (tmp_path / new["model_id"] / "model.txt").exists()
+    assert (tmp_path / "registry.json").exists()
