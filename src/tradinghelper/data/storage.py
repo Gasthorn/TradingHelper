@@ -19,7 +19,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
-from pydantic import JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from tradinghelper.backtest.state import PortfolioState
 from tradinghelper.config import UniverseConfig, find_repo_root
@@ -34,6 +34,7 @@ from tradinghelper.schemas import (
     PortfolioFile,
     PricesFile,
     RunReport,
+    SignalsFile,
     ValidateRun,
     ValidateViolation,
 )
@@ -87,6 +88,22 @@ def portfolios_dir(root: Path) -> Path:
 def portfolio_path(root: Path, strategy_id: str) -> Path:
     """`{root}/portfolios/{strategy_id}.json` (contrat §3)."""
     return portfolios_dir(root) / f"{strategy_id}.json"
+
+
+def signals_dir(root: Path) -> Path:
+    """`{root}/signals` : signaux quotidiens de `th paper` (contrat §4, F07)."""
+    return root / "signals"
+
+
+def signals_path(root: Path, day: date) -> Path:
+    """`{root}/signals/{YYYY-MM-DD}.json`, nommé d'après la séance des signaux `D` (R11)."""
+    return signals_dir(root) / f"{day.isoformat()}.json"
+
+
+def latest_signals_path(root: Path) -> Path:
+    """`{root}/signals/latest.json` : copie du fichier de la date la plus récente (R12) ; exclu
+    de `dated_files`."""
+    return signals_dir(root) / "latest.json"
 
 
 def prices_data_hash(root: Path, symbols: Iterable[str]) -> str:
@@ -220,12 +237,28 @@ def dumps_portfolio(file: PortfolioFile) -> str:
     return "{\n" + "\n".join(header + lists) + "\n}\n"
 
 
-# --- Portefeuilles fictifs (F07) ----------------------------------------------------------------
+def dumps_signals(file: SignalsFile) -> str:
+    """Sérialisation canonique d'un fichier de signaux (contrat §4, F07 R11).
+
+    Clés dans l'ordre du contrat, indentation 2, un signal par ligne (explication comprise),
+    `generated_at` en UTC à la seconde avec suffixe `Z`, flottants en représentation la plus
+    courte, LF, saut de ligne final.
+    """
+    generated_at = file.generated_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    header = [
+        f'  "schema_version": {file.schema_version},',
+        f'  "date": {json.dumps(file.date.isoformat())},',
+        f'  "generated_at": {json.dumps(generated_at)},',
+    ]
+    signals = [signal.model_dump(mode="json") for signal in file.signals]
+    return "{\n" + "\n".join([*header, _json_list("signals", signals, last=True)]) + "\n}\n"
 
 
-class PortfolioFileError(Exception):
-    """Portefeuille illisible ou non conforme au contrat §3 (F07 R13 : seule sa stratégie
-    échoue)."""
+# --- Portefeuilles fictifs et signaux (F07) ----------------------------------------------------
+
+
+class ContractFileError(Exception):
+    """Fichier de données illisible ou non conforme à son contrat (F07)."""
 
     def __init__(self, path: Path, reason: str) -> None:
         self.path = path
@@ -233,28 +266,52 @@ class PortfolioFileError(Exception):
         super().__init__(f"{path.as_posix()}: {reason}")
 
 
-def read_portfolio(path: Path) -> PortfolioState | None:
-    """État du portefeuille de `path` ; `None` s'il n'existe pas. `PortfolioFileError` s'il est
-    illisible, n'est pas du JSON UTF-8 valide ou viole le contrat §3 (invariants compris)."""
+class PortfolioFileError(ContractFileError):
+    """Portefeuille illisible ou non conforme au contrat §3 (F07 R13 : seule sa stratégie
+    échoue)."""
+
+
+class SignalsFileError(ContractFileError):
+    """Fichier de signaux illisible ou non conforme au contrat §4 (F07 R11)."""
+
+
+def _read_contract[M: BaseModel](
+    path: Path, model: type[M], error: type[ContractFileError]
+) -> M | None:
+    """Fichier JSON UTF-8 validé par `model` ; `None` s'il n'existe pas. `error` s'il est
+    illisible, n'est pas du JSON UTF-8 valide ou viole le contrat (premier motif cité)."""
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
         return None
     except OSError as exc:
-        raise PortfolioFileError(path, f"fichier illisible ({exc.strerror})") from exc
+        raise error(path, f"fichier illisible ({exc.strerror})") from exc
     try:
         data = json.loads(raw.decode(ENCODING))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise PortfolioFileError(path, f"JSON invalide ({exc})") from exc
+        raise error(path, f"JSON invalide ({exc})") from exc
     try:
-        file = PortfolioFile.model_validate(data)
+        return model.model_validate(data)
     except ValidationError as exc:
-        error = exc.errors(include_url=False)[0]
-        location = ".".join(str(part) for part in error["loc"])
-        message = str(error["msg"]).removeprefix("Value error, ")
+        first = exc.errors(include_url=False)[0]
+        location = ".".join(str(part) for part in first["loc"])
+        message = str(first["msg"]).removeprefix("Value error, ")
         where = f"{location}: " if location else ""
-        raise PortfolioFileError(path, f"non conforme au contrat : {where}{message}") from exc
-    return PortfolioState.from_file(file)
+        raise error(path, f"non conforme au contrat : {where}{message}") from exc
+
+
+def read_portfolio(path: Path) -> PortfolioState | None:
+    """État du portefeuille de `path` ; `None` s'il n'existe pas. `PortfolioFileError` s'il est
+    illisible, n'est pas du JSON UTF-8 valide ou viole le contrat §3 (invariants compris)."""
+    file = _read_contract(path, PortfolioFile, PortfolioFileError)
+    return None if file is None else PortfolioState.from_file(file)
+
+
+def read_signals(path: Path) -> SignalsFile | None:
+    """Fichier de signaux de `path` (daté ou `latest.json`) ; `None` s'il n'existe pas.
+    `SignalsFileError` s'il est illisible, n'est pas du JSON UTF-8 valide ou viole le contrat §4
+    (tri et unicité de `(strategy_id, symbol)` compris)."""
+    return _read_contract(path, SignalsFile, SignalsFileError)
 
 
 # --- Lecture et écriture des fichiers de prix --------------------------------------------------

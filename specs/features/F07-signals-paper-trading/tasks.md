@@ -141,7 +141,7 @@
     `PortfolioFileError`, `dumps_portfolio`, `write_text_if_changed`), `tests/data/test_storage.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T10** [P] Signaux : chemins, lecture, sérialisation canonique — R11, R12
+- [x] **T10** [P] Signaux : chemins, lecture, sérialisation canonique — R11, R12
   - Tests : `tests/data/test_storage.py::test_dumps_signals_canonical` (un signal par ligne, ordre des clés du contrat
     §4), `::test_signals_round_trip`, `::test_signals_paths` (`data/signals/{D}.json`, `latest.json` exclu de
     `dated_files`), `::test_read_signals_invalid_raises`.

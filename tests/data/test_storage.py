@@ -21,14 +21,18 @@ from tradinghelper.data.storage import (
     PortfolioFileError,
     PricesFileError,
     RunReportError,
+    SignalsFileError,
     append_run_report_entry,
     atomic_write_json,
     atomic_write_text,
     baselines_path,
     data_dir,
+    dated_files,
     dumps_oos_equity,
     dumps_portfolio,
     dumps_prices,
+    dumps_signals,
+    latest_signals_path,
     load_market_data,
     portfolio_path,
     portfolios_dir,
@@ -38,7 +42,10 @@ from tradinghelper.data.storage import (
     read_portfolio,
     read_prices,
     read_run_reports,
+    read_signals,
     run_report_path,
+    signals_dir,
+    signals_path,
     update_run_report,
     write_prices_if_changed,
     write_text_if_changed,
@@ -53,6 +60,7 @@ from tradinghelper.schemas import (
     PaperRun,
     PricesFile,
     RunReport,
+    SignalsFile,
     ValidateRun,
     ValidateViolation,
 )
@@ -1197,3 +1205,115 @@ def test_write_text_if_changed_is_atomic(tmp_path: Path, monkeypatch: pytest.Mon
 
     assert path.read_bytes() == b"old\n"
     assert [p.name for p in tmp_path.iterdir()] == ["file.json"]
+
+
+# --- Signaux (F07 T10, R11, R12 ; contrat §4) ---------------------------------------------------
+
+SIGNAL_DAY = date(2026, 11, 23)
+
+
+def _signals_file(*, empty: bool = False) -> SignalsFile:
+    signals: list[dict[str, Any]] = [
+        {
+            "strategy_id": "lgbm_dir5", "symbol": "AAPL", "action": "BUY", "confidence": 0.67,
+            "target_weight": 0.08, "horizon_days": 5, "model_id": "lgbm_dir5_20261122_ab12cd",
+            "explanation": [
+                {"feature": "rsi_14", "contribution": 0.12},
+                {"feature": "ret_5", "contribution": -0.1 - 0.2},
+            ],
+        },
+        {
+            "strategy_id": "sma_cross", "symbol": "AAPL", "action": "HOLD", "confidence": None,
+            "target_weight": 0.25, "horizon_days": None, "model_id": None, "explanation": None,
+        },
+    ]  # fmt: skip
+    return SignalsFile.model_validate(
+        {
+            "schema_version": 1,
+            "date": SIGNAL_DAY.isoformat(),
+            "generated_at": "2026-11-23T22:45:00Z",
+            "signals": [] if empty else signals,
+        }
+    )
+
+
+CANONICAL_SIGNALS = """{
+  "schema_version": 1,
+  "date": "2026-11-23",
+  "generated_at": "2026-11-23T22:45:00Z",
+  "signals": [
+    {"strategy_id": "lgbm_dir5", "symbol": "AAPL", "action": "BUY", "confidence": 0.67, "target_weight": 0.08, "horizon_days": 5, "model_id": "lgbm_dir5_20261122_ab12cd", "explanation": [{"feature": "rsi_14", "contribution": 0.12}, {"feature": "ret_5", "contribution": -0.30000000000000004}]},
+    {"strategy_id": "sma_cross", "symbol": "AAPL", "action": "HOLD", "confidence": null, "target_weight": 0.25, "horizon_days": null, "model_id": null, "explanation": null}
+  ]
+}
+"""  # noqa: E501
+
+
+def test_signals_paths(tmp_path: Path) -> None:
+    assert signals_dir(tmp_path) == tmp_path / "signals"
+    assert signals_path(tmp_path, SIGNAL_DAY) == tmp_path / "signals" / "2026-11-23.json"
+    assert latest_signals_path(tmp_path) == tmp_path / "signals" / "latest.json"
+    for path in (signals_path(tmp_path, SIGNAL_DAY), latest_signals_path(tmp_path)):
+        atomic_write_text(path, dumps_signals(_signals_file()))
+
+    assert dated_files(signals_dir(tmp_path)) == [
+        (SIGNAL_DAY, signals_path(tmp_path, SIGNAL_DAY))
+    ]  # latest.json exclu
+
+
+def test_dumps_signals_canonical() -> None:
+    """Clés dans l'ordre §4, un signal par ligne, `generated_at` à la seconde en `Z`, LF."""
+    text = dumps_signals(_signals_file())
+
+    assert text == CANONICAL_SIGNALS
+    assert "\r" not in text
+    assert SignalsFile.model_validate_json(text) == _signals_file()
+
+
+def test_dumps_signals_empty_and_utc() -> None:
+    file = _signals_file(empty=True).model_copy(
+        update={"generated_at": datetime(2026, 11, 23, 22, 45, 7, 123456, tzinfo=UTC)}
+    )
+
+    text = dumps_signals(file)
+
+    assert '  "generated_at": "2026-11-23T22:45:07Z",\n' in text
+    assert text.endswith('  "signals": []\n}\n')
+
+
+def test_signals_round_trip(tmp_path: Path) -> None:
+    path = signals_path(tmp_path, SIGNAL_DAY)
+    assert write_text_if_changed(path, dumps_signals(_signals_file())) is True
+
+    reread = read_signals(path)
+
+    assert reread == _signals_file()
+    assert reread is not None
+    assert dumps_signals(reread) == CANONICAL_SIGNALS
+
+
+def test_read_signals_missing_none(tmp_path: Path) -> None:
+    assert read_signals(latest_signals_path(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        (b"[", "JSON invalide"),
+        (b"\xff", "JSON invalide"),
+        (b'{"schema_version": 2}', "non conforme au contrat"),
+        (
+            CANONICAL_SIGNALS.replace('"lgbm_dir5", "symbol"', '"zz", "symbol"').encode(),
+            "triés",
+        ),
+    ],
+    ids=["json", "utf8", "champs", "ordre"],
+)
+def test_read_signals_invalid_raises(tmp_path: Path, content: bytes, reason: str) -> None:
+    path = signals_path(tmp_path, SIGNAL_DAY)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(content)
+
+    with pytest.raises(SignalsFileError, match=reason) as info:
+        read_signals(path)
+    assert info.value.path == path
