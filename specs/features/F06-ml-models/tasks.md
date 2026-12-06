@@ -65,7 +65,7 @@
 
 ## Features et jeux d'entraînement
 
-- [ ] **T5** Variantes numpy `build_arrays` et `direction_arrays` — R2
+- [x] **T5** Variantes numpy `build_arrays` et `direction_arrays` — R2
   - Tests : `tests/features/test_arrays.py` :
     - `::test_build_arrays_matches_build` (mêmes dates, symboles et valeurs que `build`, fixtures F03, dont une avec
       dividende et une vide) ;
