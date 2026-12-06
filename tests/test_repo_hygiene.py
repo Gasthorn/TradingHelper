@@ -7,6 +7,7 @@ import importlib
 import re
 import socket
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -285,6 +286,23 @@ PURE_F04_MODULES: dict[str, frozenset[str]] = {
         {"__future__", "typing", "collections", "math", "types", "numpy",
          "tradinghelper.schemas"}
     ),
+    # F06 (plan) : jeu d'entraînement, métriques ML et promotion — numpy seulement, ni E/S ni
+    # lightgbm. `dataset.py` lit `add_months` dans `backtest/periods.py` (pur, sans le moteur :
+    # importer `walk_forward` créerait un cycle via `engine` → `strategies` → `models`).
+    "models/dataset.py": frozenset(
+        {"__future__", "typing", "collections", "dataclasses", "datetime", "types", "numpy",
+         "tradinghelper.backtest.periods", "tradinghelper.data.market",
+         "tradinghelper.features.builder", "tradinghelper.features.labels",
+         "tradinghelper.models.errors"}
+    ),
+    "models/evaluate.py": frozenset(
+        {"__future__", "typing", "numpy", "tradinghelper.data.market", "tradinghelper.schemas"}
+    ),
+    "models/promote.py": frozenset(
+        {"__future__", "typing", "collections", "dataclasses", "datetime",
+         "tradinghelper.backtest.metrics", "tradinghelper.backtest.ranking",
+         "tradinghelper.schemas"}
+    ),
 }  # fmt: skip
 
 
@@ -326,6 +344,24 @@ def test_features_modules_do_no_io(module: str) -> None:
 
     assert not roots & IO_MODULES, roots & IO_MODULES
     assert opens == []
+
+
+def test_train_module_does_no_io() -> None:
+    """F06 (plan) : `models/train.py` orchestre l'entraînement sans E/S (horloge, `git_sha` et
+    `data_hash` reçus en paramètres) ; `registry.py` et la CLI écrivent."""
+    roots, opens = _module_imports_and_opens(
+        REPO_ROOT / "src" / "tradinghelper" / "models" / "train.py"
+    )
+
+    assert not roots & IO_MODULES, roots & IO_MODULES
+    assert not roots & {"lightgbm", "pandas", "time"}, roots
+    assert "tradinghelper.models.registry" not in roots
+    assert opens == []
+
+
+def test_models_modules_never_import_pandas() -> None:
+    """F06 R2 : aucun module de `models/` n'importe pandas (le cache est en numpy)."""
+    assert _imports_of(REPO_ROOT / "src" / "tradinghelper" / "models", "pandas") == []
 
 
 def test_reference_module_does_no_io() -> None:
@@ -446,6 +482,38 @@ def test_architecture_documents_f05_files(expected: str) -> None:
     assert expected in (REPO_ROOT / "specs" / "02-architecture.md").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(
+    "expected",
+    ["uv run th train", "uv run th promote", "TH_MODELS_DIR", "models/lgbm.py",
+     "`seed` entier passé à LightGBM"],
+)  # fmt: skip
+def test_claude_md_documents_f06(expected: str) -> None:
+    assert expected in (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "expected",
+    ["dataset.py", "evaluate.py", "family.py", "lgbm.py", "promote.py", "train.py",
+     "oos_equity.json", "BuildContext"],
+)  # fmt: skip
+def test_architecture_documents_f06_files(expected: str) -> None:
+    assert expected in (REPO_ROOT / "specs" / "02-architecture.md").read_text(encoding="utf-8")
+
+
+#: F06 (plan) : modules purs de `models/` (numpy seulement, sans E/S ni lightgbm).
+F06_PURE_MODULES_DOC = ("models/dataset.py", "models/evaluate.py", "models/promote.py")
+
+
+@pytest.mark.parametrize("doc", ["CLAUDE.md", "specs/02-architecture.md"])
+def test_docs_list_models_pure_modules(doc: str) -> None:
+    text = (REPO_ROOT / doc).read_text(encoding="utf-8")
+    names = [m if doc == "CLAUDE.md" else m.split("/")[1] for m in F06_PURE_MODULES_DOC]
+
+    assert any(
+        "pur" in line.lower() and all(name in line for name in names) for line in text.splitlines()
+    ), f"{doc} : aucune ligne ne cite {names} comme purs"
+
+
 #: F08 (plan) : `export/build.py` construit les fichiers en mémoire, sans aucune E/S.
 BUILD_FORBIDDEN_IMPORTS = (
     "os",
@@ -561,6 +629,23 @@ def test_readme_documents_backtest_random() -> None:
     for expected in (
         "--n", "--p-trade", "--start", "--end", "data/backtests/baselines.json", "`0`", "`1`",
         "`2`", "train_years", "univers",
+    ):  # fmt: skip
+        assert expected in section, expected
+
+
+def test_readme_documents_train_and_promote() -> None:
+    """F06 (T32) : commandes `th train` et `th promote`, options, codes de sortie, registre,
+    cycle candidat → champion."""
+    readme = _readme()
+    for command in ("uv run th train", "uv run th promote"):
+        assert command in readme, command
+    start = readme.index("### `th train` et `th promote`")
+    section = readme[start : readme.index("\n## ", start)]
+
+    for expected in (
+        "--family", "models/registry/", "TH_MODELS_DIR", "registry.json", "model_card.json",
+        "oos_equity.json", "candidate", "champion", "retired", "baselines.json", "0,75",
+        "excess_vs_buy_hold", "28 jours", "5 ", "`0`", "`1`", "`2`", "2 Mo",
     ):  # fmt: skip
         assert expected in section, expected
 
@@ -921,3 +1006,68 @@ def test_docs_list_dashboard_layout() -> None:
     for part in ("lib/", "data/", "pages/", "components/", "charts/", "e2e/", "tests/fixtures/"):
         assert part in architecture.split("├── dashboard/", 1)[1].split("├── specs/", 1)[0], part
     assert "lib/data.ts" not in architecture
+
+
+#: F06 T14 : `walk_forward` → `engine` → `strategies` → `models` → `walk_forward` formait un cycle
+#: (`add_months` déplacé dans `backtest/periods.py`). Chaque module est importé en premier.
+FIRST_IMPORT_PACKAGES = ("backtest", "models", "strategies")
+
+
+def _modules_of(package: str) -> list[str]:
+    root = REPO_ROOT / "src" / "tradinghelper" / package
+    return sorted(
+        f"tradinghelper.{package}" + ("" if path.stem == "__init__" else f".{path.stem}")
+        for path in root.glob("*.py")
+    )
+
+
+def test_modules_import_first_without_cycle() -> None:
+    """Chaque module de `backtest/`, `models/` et `strategies/` s'importe en premier (un cycle
+    d'imports ne se voit qu'avec le bon ordre). Un seul sous-processus : les modules
+    `tradinghelper` sont retirés de `sys.modules` avant chaque import, les dépendances tierces
+    restent chargées (test rapide)."""
+    modules = [m for package in FIRST_IMPORT_PACKAGES for m in _modules_of(package)]
+    script = (
+        "import importlib, sys\n"
+        "failed = []\n"
+        "for name in sys.argv[1:]:\n"
+        "    for loaded in [k for k in sys.modules if k.startswith('tradinghelper')]:\n"
+        "        del sys.modules[loaded]\n"
+        "    try:\n"
+        "        importlib.import_module(name)\n"
+        "    except ImportError as error:\n"
+        "        failed.append(name + '=' + str(error).replace(' ', '_'))\n"
+        "print(' '.join(failed))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, *modules],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=REPO_ROOT,
+    )
+
+    assert len(modules) > 20
+    assert result.stdout.split() == []
+
+
+# F06 R14 : une famille s'ajoute sans toucher au moteur ni à la stratégie générique.
+
+
+def test_backtest_does_not_import_models() -> None:
+    """Le moteur (`backtest/`) ignore tout des familles de modèles (seul `strategies` les voit)."""
+    backtest = REPO_ROOT / "src" / "tradinghelper" / "backtest"
+
+    assert _imports_of(backtest, "tradinghelper.models") == []
+    assert _imports_of(backtest, "lightgbm") == []
+
+
+def test_ml_classifier_has_no_family_specific_code() -> None:
+    """`strategies/ml_classifier.py` ne parle qu'au protocole `ModelFamily` : aucune mention de
+    LightGBM ni de la famille v1 (code, commentaires et docstrings)."""
+    path = REPO_ROOT / "src" / "tradinghelper" / "strategies" / "ml_classifier.py"
+    text = path.read_text(encoding="utf-8").lower()
+
+    assert "lightgbm" not in text
+    assert "lgbm" not in text
+    assert _imports_of(path.parent, "tradinghelper.models.lgbm") == []

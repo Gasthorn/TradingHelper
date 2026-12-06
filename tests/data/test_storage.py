@@ -24,6 +24,7 @@ from tradinghelper.data.storage import (
     atomic_write_text,
     baselines_path,
     data_dir,
+    dumps_oos_equity,
     dumps_prices,
     load_market_data,
     prices_data_hash,
@@ -41,6 +42,7 @@ from tradinghelper.schemas import (
     IngestArgs,
     IngestRun,
     IngestTickerResult,
+    OosEquityFile,
     PricesFile,
     RunReport,
     ValidateRun,
@@ -123,6 +125,56 @@ def test_dumps_output_is_valid_json_matching_model() -> None:
     reparsed = PricesFile.model_validate(json.loads(dumps_prices(prices)))
 
     assert reparsed == prices
+
+
+# --- Courbe OOS d'un modèle (contrat §5, F06 R6, R16) -------------------------------------------
+
+
+def _oos_curve(rows: list[list[Any]]) -> OosEquityFile:
+    return OosEquityFile.model_validate(
+        {"schema_version": 1, "model_id": "lgbm_dir5_20261204_ab12cd", "equity_curve": rows}
+    )
+
+
+def test_dumps_oos_equity_canonical() -> None:
+    curve = _oos_curve(
+        [["2026-07-01", 10000.0, 10000.0], ["2026-07-02", 9987.4, 412.33],
+         ["2026-07-06", 10012.125, 0.0]]
+    )  # fmt: skip
+
+    assert dumps_oos_equity(curve) == (
+        "{\n"
+        '  "schema_version": 1,\n'
+        '  "model_id": "lgbm_dir5_20261204_ab12cd",\n'
+        '  "equity_curve": [\n'
+        '    ["2026-07-01", 10000.0, 10000.0],\n'
+        '    ["2026-07-02", 9987.4, 412.33],\n'
+        '    ["2026-07-06", 10012.125, 0.0]\n'
+        "  ]\n"
+        "}\n"
+    )
+
+
+def test_dumps_oos_equity_shortest_float_repr() -> None:
+    text = dumps_oos_equity(_oos_curve([["2026-07-01", 0.1 + 0.2, 1e-7]]))
+
+    assert '["2026-07-01", 0.30000000000000004, 1e-07]' in text
+
+
+def test_dumps_oos_equity_roundtrip() -> None:
+    curve = _oos_curve([["2026-07-01", 10000.0, 10000.0], ["2026-07-02", 9987.4, 412.33]])
+    text = dumps_oos_equity(curve)
+
+    assert OosEquityFile.model_validate_json(text) == curve
+    assert json.loads(text) == curve.model_dump(mode="json")
+    assert dumps_oos_equity(OosEquityFile.model_validate_json(text)) == text
+
+
+def test_dumps_oos_equity_deterministic() -> None:
+    rows: list[list[Any]] = [[f"2026-07-{d:02d}", 1000.0 + d / 3, d / 7] for d in range(1, 29)]
+
+    assert dumps_oos_equity(_oos_curve(rows)) == dumps_oos_equity(_oos_curve(rows))
+    assert dumps_oos_equity(_oos_curve(rows)).count("\n") == len(rows) + 6
 
 
 # --- Écriture atomique -------------------------------------------------------------------------

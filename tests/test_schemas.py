@@ -33,9 +33,12 @@ from tradinghelper.schemas import (
     IngestWarning,
     ManifestFile,
     Metrics,
+    ModelCard,
+    OosEquityFile,
     OverviewFile,
     PortfolioFile,
     PricesFile,
+    Registry,
     RunReport,
     Signal,
     SignalsFile,
@@ -521,8 +524,11 @@ EXPECTED_SCHEMA_FILES = [
     "export_manifest.schema.json",
     "export_overview.schema.json",
     "export_ticker.schema.json",
+    "model_card.schema.json",
+    "oos_equity.schema.json",
     "portfolio.schema.json",
     "prices.schema.json",
+    "registry.schema.json",
     "run_report.schema.json",
     "signals.schema.json",
 ]
@@ -1318,3 +1324,315 @@ def test_baselines_file_validates_json_schema() -> None:
 
     assert list(Draft202012Validator(schema).iter_errors(valid)) == []
     assert list(Draft202012Validator(schema).iter_errors(INVALID_BASELINES["seeds_vides"]))
+
+
+# --- Registre de modèles — `models/registry/` (contrat §5, F06 T3) ------------------------------
+
+MODEL_ID = "lgbm_dir5_20261204_ab12cd"
+PREVIOUS_ID = "lgbm_dir5_20261127_77aa01"
+
+
+def _model_card_example() -> dict[str, Any]:
+    """Model card valide (contrat §5) : deux segments contigus, 20 prédictions en 2 classes."""
+    return {
+        "schema_version": 1,
+        "model_id": MODEL_ID,
+        "family": "lgbm_dir5",
+        "created_at": "2026-12-05T03:10:00Z",
+        "session": "2026-12-04",
+        "git_sha": "430115d4c1f0e2b3a49587c6d1e0f2a3b4c5d6e7",
+        "data_hash": "sha256:" + "ab" * 32,
+        "recipe_hash": "sha256:" + "9c" * 32,
+        "feature_set_version": 1,
+        "features": ["ret_1", "ret_5", "rsi_14"],
+        "seed": 42,
+        "params": {
+            "h": 5, "threshold": 0.0, "buy_threshold": 0.55, "sell_threshold": 0.45,
+            "max_weight": 0.15, "test_months": 3, "val_months": 6,
+            "hyperparams": {"num_leaves": 31, "learning_rate": 0.05, "num_boost_round": 1000,
+                            "early_stopping_rounds": 50, "num_threads": 4},
+        },
+        "backtest_config": {
+            "initial_capital": 10000.0, "commission_fixed": 1.0, "commission_pct": 0.0,
+            "slippage_bps": 5.0, "min_rebalance": 0.02, "risk_free_rate": 0.0, "train_years": 5,
+        },
+        "train_period": ["2021-12-06", "2026-12-04"],
+        "n_iter": 212,
+        "oos_period": ["2026-07-01", "2026-12-04"],
+        "segments": [
+            {"train_start": "2021-07-01", "train_end": "2026-06-30", "test_start": "2026-07-01",
+             "test_end": "2026-09-30", "n_iter": 187},
+            {"train_start": "2021-10-01", "train_end": "2026-09-30", "test_start": "2026-10-01",
+             "test_end": "2026-12-04", "n_iter": 201},
+        ],
+        "metrics_oos": {
+            "financial": _metrics(0.1),
+            "ml": {"auc": 0.531, "log_loss": 0.6912, "accuracy": 0.521, "n_predictions": 20,
+                   "positive_rate": 0.55},
+            "calibration": [
+                {"p_mean": 0.44, "observed": 0.4, "n": 10},
+                {"p_mean": 0.58, "observed": 0.7, "n": 10},
+            ],
+        },
+    }  # fmt: skip
+
+
+def _promotion(promoted: bool, failed: list[str]) -> dict[str, Any]:
+    return {
+        "evaluated_on": "2026-12-04", "promoted": promoted, "random_percentile": 0.91,
+        "common_period": ["2015-01-02", "2026-11-27"], "sharpe_common": 0.92,
+        "champion_sharpe_common": 0.90, "refresh": True, "failed": failed,
+    }  # fmt: skip
+
+
+def _registry_example() -> dict[str, Any]:
+    """Registre valide : un ancien champion retiré, le nouveau champion, un historique cohérent."""
+    return {
+        "schema_version": 1,
+        "families": {
+            "lgbm_dir5": {
+                "champion": MODEL_ID,
+                "models": [
+                    {"model_id": PREVIOUS_ID, "session": "2026-11-27", "status": "retired",
+                     "deleted": False, "promotion": None},
+                    {"model_id": MODEL_ID, "session": "2026-12-04", "status": "champion",
+                     "deleted": False, "promotion": _promotion(True, [])},
+                ],
+            }
+        },
+        "history": [
+            {"session": "2026-11-27", "family": "lgbm_dir5", "from_model_id": None,
+             "to_model_id": PREVIOUS_ID},
+            {"session": "2026-12-04", "family": "lgbm_dir5", "from_model_id": PREVIOUS_ID,
+             "to_model_id": MODEL_ID},
+        ],
+    }  # fmt: skip
+
+
+def _set(data: dict[str, Any], path: tuple[str | int, ...], value: Any) -> dict[str, Any]:
+    data = copy.deepcopy(data)
+    target: Any = data
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = copy.deepcopy(value)
+    return data
+
+
+def _card_with(path: tuple[str | int, ...], value: Any) -> dict[str, Any]:
+    return _set(_model_card_example(), path, value)
+
+
+def _registry_with(path: tuple[str | int, ...], value: Any) -> dict[str, Any]:
+    return _set(_registry_example(), path, value)
+
+
+def test_model_card_valid_instance() -> None:
+    card = ModelCard.model_validate(_model_card_example())
+
+    assert card.session == date(2026, 12, 4)
+    assert card.params.hyperparams["num_leaves"] == 31
+    assert card.metrics_oos.ml.n_predictions == 20
+    assert [s.n_iter for s in card.segments] == [187, 201]
+    dumped = card.model_dump(mode="json")
+    assert ModelCard.model_validate(dumped) == card
+    assert dumped["created_at"] == "2026-12-05T03:10:00Z"
+    assert list(dumped) == list(_model_card_example())  # ordre des clés du contrat
+
+
+def test_model_card_git_sha_and_auc_may_be_null() -> None:
+    data = _card_with(("git_sha",), None)
+    data["metrics_oos"]["ml"]["auc"] = None
+
+    card = ModelCard.model_validate(data)
+
+    assert card.git_sha is None
+    assert card.metrics_oos.ml.auc is None
+
+
+INVALID_MODEL_CARDS: dict[str, dict[str, Any]] = {
+    "statut_present": _card_with(("status",), "champion"),
+    "schema_version_2": _card_with(("schema_version",), 2),
+    "data_hash_sans_prefixe": _card_with(("data_hash",), "ab" * 32),
+    "recipe_hash_sans_prefixe": _card_with(("recipe_hash",), "9c" * 32),
+    "created_at_sans_fuseau": _card_with(("created_at",), "2026-12-05T03:10:00"),
+    "model_id_famille_differente": _card_with(("model_id",), "logreg_dir5_20261204_ab12cd"),
+    "model_id_seance_differente": _card_with(("model_id",), "lgbm_dir5_20261127_ab12cd"),
+    "model_id_mal_forme": _card_with(("model_id",), "lgbm_dir5_ab12cd"),
+    "train_period_inversee": _card_with(("train_period",), ["2026-12-04", "2021-12-06"]),
+    "train_period_fin_differente": _card_with(("train_period",), ["2021-12-06", "2026-12-03"]),
+    "oos_period_inversee": _card_with(("oos_period",), ["2026-12-04", "2026-07-01"]),
+    "oos_period_debut_different": _card_with(("oos_period",), ["2026-06-30", "2026-12-04"]),
+    "segments_vides": _card_with(("segments",), []),
+    "segments_chevauchants": _set(
+        _card_with(("segments", 1, "train_end"), "2026-09-14"),
+        ("segments", 1, "test_start"),
+        "2026-09-15",
+    ),
+    "segment_train_apres_test": _card_with(("segments", 0, "train_end"), "2026-07-01"),
+    "nan_metrique_financiere": _card_with(("metrics_oos", "financial", "cagr"), float("nan")),
+    "auc_hors_unite": _card_with(("metrics_oos", "ml", "auc"), 1.2),
+    "calibration_n_nul": _card_with(("metrics_oos", "calibration", 0, "n"), 0),
+    "calibration_somme_differente": _card_with(("metrics_oos", "calibration", 0, "n"), 9),
+    "calibration_vide": _card_with(("metrics_oos", "calibration"), []),
+    "calibration_trop_de_classes": _card_with(
+        ("metrics_oos", "calibration"), [{"p_mean": 0.5, "observed": 0.5, "n": 2}] * 11
+    ),
+    "seuils_incoherents": _card_with(("params", "sell_threshold"), 0.6),
+    "max_weight_nul": _card_with(("params", "max_weight"), 0.0),
+    "features_dupliquees": _card_with(("features",), ["ret_1", "ret_1"]),
+    "seed_negatif": _card_with(("seed",), -1),
+    "n_iter_nul": _card_with(("n_iter",), 0),
+}
+
+
+@pytest.mark.parametrize("data", list(INVALID_MODEL_CARDS.values()), ids=list(INVALID_MODEL_CARDS))
+def test_model_card_rules(data: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        ModelCard.model_validate(data)
+
+
+def _oos_equity_example() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "model_id": MODEL_ID,
+        "equity_curve": [["2026-07-01", 10000.0, 10000.0], ["2026-07-02", 9987.4, 412.33]],
+    }
+
+
+def test_oos_equity_valid_instance() -> None:
+    curve = OosEquityFile.model_validate(_oos_equity_example())
+
+    assert curve.equity_curve[1] == (date(2026, 7, 2), 9987.4, 412.33)
+    assert OosEquityFile.model_validate(curve.model_dump(mode="json")) == curve
+
+
+@pytest.mark.parametrize(
+    "curve",
+    [
+        [],
+        [["2026-07-02", 1.0, 1.0], ["2026-07-01", 1.0, 1.0]],
+        [["2026-07-01", 1.0, 1.0], ["2026-07-01", 1.0, 1.0]],
+        [["2026-07-01", -1.0, 1.0]],
+    ],
+    ids=["vide", "decroissante", "doublon", "equity_negative"],
+)
+def test_oos_equity_dates_increasing(curve: list[Any]) -> None:
+    with pytest.raises(ValidationError):
+        OosEquityFile.model_validate({**_oos_equity_example(), "equity_curve": curve})
+
+
+def test_registry_valid_instance() -> None:
+    registry = Registry.model_validate(_registry_example())
+    family = registry.families["lgbm_dir5"]
+
+    assert family.champion == MODEL_ID
+    assert [m.status for m in family.models] == ["retired", "champion"]
+    assert family.models[0].promotion is None
+    assert Registry.model_validate(registry.model_dump(mode="json")) == registry
+
+
+def test_registry_empty_is_valid() -> None:
+    assert Registry.model_validate({"schema_version": 1, "families": {}, "history": []})
+
+
+def test_registry_family_without_champion_is_valid() -> None:
+    data = {
+        "schema_version": 1,
+        "families": {"lgbm_dir5": {"champion": None, "models": [
+            {"model_id": MODEL_ID, "session": "2026-12-04", "status": "candidate",
+             "deleted": False, "promotion": _promotion(False, ["random_percentile"])},
+        ]}},
+        "history": [],
+    }  # fmt: skip
+
+    assert Registry.model_validate(data).families["lgbm_dir5"].champion is None
+
+
+_TWO_CHAMPIONS = _registry_with(("families", "lgbm_dir5", "models", 0, "status"), "champion")
+
+INVALID_REGISTRIES: dict[str, dict[str, Any]] = {
+    "deux_champions": _TWO_CHAMPIONS,
+    "champion_incoherent": _registry_with(("families", "lgbm_dir5", "champion"), PREVIOUS_ID),
+    "champion_absent_des_modeles": _registry_with(
+        ("families", "lgbm_dir5", "champion"), "lgbm_dir5_20261211_ffffff"
+    ),
+    "champion_sans_statut": _registry_with(
+        ("families", "lgbm_dir5", "models", 1, "status"), "candidate"
+    ),
+    "modele_d_une_autre_famille": _registry_with(
+        ("families", "lgbm_dir5", "models", 0, "model_id"), "logreg_dir5_20261127_77aa01"
+    ),
+    "modeles_non_tries": _registry_with(
+        ("families", "lgbm_dir5", "models", 0, "session"), "2026-12-11"
+    ),
+    "champion_supprime": _registry_with(("families", "lgbm_dir5", "models", 1, "deleted"), True),
+    "supprime_non_retire": _set(
+        _registry_with(("families", "lgbm_dir5", "models", 0, "status"), "candidate"),
+        ("families", "lgbm_dir5", "models", 0, "deleted"),
+        True,
+    ),
+    "condition_inconnue": _registry_with(
+        ("families", "lgbm_dir5", "models", 1, "promotion", "failed"), ["omega"]
+    ),
+    "promu_avec_echec": _registry_with(
+        ("families", "lgbm_dir5", "models", 1, "promotion", "failed"), ["excess_vs_buy_hold"]
+    ),
+    "historique_vers_inconnu": _registry_with(
+        ("history", 1, "to_model_id"), "lgbm_dir5_20261211_ffffff"
+    ),
+    "historique_dernier_different_du_champion": _registry_with(
+        ("history",), [_registry_example()["history"][0]]
+    ),
+    "historique_non_trie": _registry_with(("history", 0, "session"), "2026-12-11"),
+    "historique_famille_inconnue": _registry_with(("history", 0, "family"), "logreg_dir5"),
+    "schema_version_2": _registry_with(("schema_version",), 2),
+}
+
+
+@pytest.mark.parametrize("data", list(INVALID_REGISTRIES.values()), ids=list(INVALID_REGISTRIES))
+def test_registry_rules(data: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        Registry.model_validate(data)
+
+
+def test_registry_single_champion_validator() -> None:
+    with pytest.raises(ValidationError, match="champion"):
+        Registry.model_validate(_TWO_CHAMPIONS)
+
+
+@pytest.mark.parametrize("condition", ["beats_champion", "random_percentile", "excess_vs_buy_hold"])
+def test_registry_failed_conditions_enum(condition: str) -> None:
+    data = _registry_with(("families", "lgbm_dir5", "models", 1), {
+        "model_id": MODEL_ID, "session": "2026-12-04", "status": "candidate", "deleted": False,
+        "promotion": _promotion(False, [condition]),
+    })  # fmt: skip
+    data["families"]["lgbm_dir5"]["champion"] = PREVIOUS_ID
+    data["families"]["lgbm_dir5"]["models"][0]["status"] = "champion"
+    data["history"] = data["history"][:1]
+
+    assert Registry.model_validate(data).families["lgbm_dir5"].models[1].promotion
+
+
+def test_section5_models_registered() -> None:
+    assert SCHEMA_MODELS["model_card"] is ModelCard
+    assert SCHEMA_MODELS["oos_equity"] is OosEquityFile
+    assert SCHEMA_MODELS["registry"] is Registry
+
+
+@pytest.mark.parametrize(
+    ("name", "valid", "invalid"),
+    [
+        ("model_card", _model_card_example(), INVALID_MODEL_CARDS["statut_present"]),
+        ("oos_equity", _oos_equity_example(), {**_oos_equity_example(), "equity_curve": []}),
+        ("registry", _registry_example(), INVALID_REGISTRIES["schema_version_2"]),
+    ],
+)
+def test_section5_validates_json_schema(
+    name: str, valid: dict[str, Any], invalid: dict[str, Any]
+) -> None:
+    schema = json.loads((REPO_ROOT / "schemas" / f"{name}.schema.json").read_text("utf-8"))
+    Draft202012Validator.check_schema(schema)
+    dumped = SCHEMA_MODELS[name].model_validate(valid).model_dump(mode="json")
+
+    assert list(Draft202012Validator(schema).iter_errors(dumped)) == []
+    assert list(Draft202012Validator(schema).iter_errors(invalid))

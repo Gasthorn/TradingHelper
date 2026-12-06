@@ -44,6 +44,8 @@ La CLI `th` expose une commande par étape du pipeline. Les commandes disponible
 | `uv run th export` | Produit les fichiers JSON du dashboard dans `dashboard/public/data/`, sans modifier les données. |
 | `uv run th schemas` | Régénère les JSON Schemas de `schemas/` depuis `src/tradinghelper/schemas.py`. |
 | `uv run th backtest random` | Simule les baselines et N random traders ; écrit `data/backtests/baselines.json`. |
+| `uv run th train` | Entraîne les familles ML (walk-forward, métriques OOS, modèle final) ; écrit chaque modèle dans `models/registry/` en statut `candidate`. |
+| `uv run th promote` | Compare le dernier candidat de chaque famille au champion ; le promeut s'il remplit les trois conditions. |
 | `uv run th commit-message --kind daily --since T0` | Affiche le message de commit des données d'un run démarré à `T0` (utilisé par les workflows, voir [Mise en service](#mise-en-service)). |
 
 Les étapes suivantes (signaux, paper trading…) arrivent avec les features F07 et au-delà.
@@ -200,6 +202,61 @@ mis à part). Les tirages d'un random trader dépendent de la liste triée des t
 retirer un ticker décale les tirages des tickers qui le suivent dans l'ordre alphabétique et change les poids
 (`1/N` sur les tickers détenus). Les trajectoires de tous les seeds, et donc la distribution, changent même sans
 nouvelle donnée de prix.
+
+### `th train` et `th promote`
+
+F06 entraîne chaque semaine les familles de modèles ML déclarées dans `config/strategies.yaml` (entrées de type
+`ml_classifier`, famille v1 : `lgbm_dir5`, LightGBM sur les 28 features de F03, label « hausse à 5 séances ») puis
+décide quel modèle trade. Aucune commande ne lit le réseau ni n'écrit dans `data/`.
+
+```bash
+uv run th train                       # toutes les familles actives
+uv run th train --family lgbm_dir5    # une seule famille
+uv run th backtest random             # distribution de référence de la même période (requis par th promote)
+uv run th promote                     # évalue le dernier candidat de chaque famille active
+```
+
+**`th train`** charge les prix, construit les features une fois, puis pour chaque famille :
+
+1. lance un walk-forward (F04) sur la période de référence de `th backtest random` : `train_years` ans
+   d'entraînement (`config/backtest.yaml`), segments de test de `test_months` mois (3 par défaut), validation
+   temporelle des `val_months` derniers mois de chaque fenêtre avec purge et early stopping ;
+2. calcule les métriques out-of-sample : financières (F04), ML (AUC, log-loss, accuracy) et calibration ;
+3. entraîne le modèle final sur les `train_years` dernières années ;
+4. écrit `models/registry/{model_id}/` (`model.txt`, `model_card.json`, `oos_equity.json`) et l'ajoute à
+   `registry.json` en statut `candidate`, dans une même opération atomique.
+
+`model_id` = `{famille}_{AAAAMMJJ}_{6 hex}` (empreinte des données, de la recette et du code) : relancer `th train`
+sur les mêmes données ne réécrit rien. À données, configuration, seed et plateforme identiques, deux entraînements
+produisent les mêmes octets.
+
+**`th promote`** compare le candidat le plus récent de chaque famille au champion. Il est promu si et seulement si :
+
+1. il bat le champion (Sharpe recalculé sur la période commune des deux courbes OOS ; à recette identique, une
+   égalité suffit) ; sans champion, la condition est remplie ;
+2. son Sharpe OOS est au moins au percentile 0,75 de la distribution des random traders de
+   `data/backtests/baselines.json` (même période, mêmes données et même config, vérifiées avant toute écriture) ;
+3. son `excess_vs_buy_hold` est strictement positif.
+
+Cycle de vie dans `registry.json` (seule source du statut ; une model card est immuable) : `candidate` → `champion`
+s'il est promu, l'ancien champion passant `retired` (événement ajouté à `history`, lu par F07) ; un candidat non
+promu reste `candidate`, puis passe `retired` quand un candidat évalué a plus de 28 jours d'avance sur lui. Seuls les
+5 modèles les plus récents d'une famille gardent leur dossier, le champion étant toujours conservé ; les autres
+restent dans le registre, marqués `deleted`. Relancer `th promote` sans nouveau candidat ne change rien.
+
+| Option | Défaut | Effet |
+|---|---|---|
+| `--family` | toutes les familles actives | `id` de l'entrée `ml_classifier` (égal à sa famille). |
+
+Variable d'environnement : `TH_MODELS_DIR` remplace `models/registry/` (essais locaux, tests).
+
+Codes de sortie (les deux commandes) :
+
+| Code | Signification |
+|---|---|
+| `0` | Succès, **promu ou non** ; un résumé (période OOS, Sharpe, AUC, conditions non remplies) est affiché. |
+| `1` | Données de prix inutilisables, échec d'entraînement (segment nommé), `model.txt` de 2 Mo ou plus, `model_id` existant avec un autre contenu, registre ou `baselines.json` absent, illisible ou incohérent, famille sans modèle : rien n'est écrit (les familles déjà entraînées restent écrites). |
+| `2` | Famille inconnue ou inactive, aucune entrée `ml_classifier` active, `params` invalides (configuration). |
 
 ### Configuration
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+import numpy as np
 import pytest
 
 from market_fixtures import sessions, synthetic_market
@@ -14,10 +15,13 @@ from support.look_ahead import (
     LeakyStrategy,
     SpyStrategy,
     assert_no_look_ahead,
+    assert_no_look_ahead_with_data,
 )
 from tradinghelper.backtest.engine import run
 from tradinghelper.config import BacktestConfig
-from tradinghelper.data.market import LookAheadError, MarketDataView
+from tradinghelper.data.market import LookAheadError, MarketData, MarketDataView
+from tradinghelper.features.builder import FEATURE_COLUMNS, build_arrays
+from tradinghelper.models.dataset import FeatureCache
 from tradinghelper.strategies.base import DecisionContext, TargetWeights
 
 DAYS = sessions(date(2025, 1, 2), 60)
@@ -143,3 +147,74 @@ def test_harness_with_positions_still_fails_on_leaky_strategy() -> None:
         assert_no_look_ahead(
             lambda: LeakyStrategy(SYMBOLS), MARKET, SAMPLE, positions={SYMBOLS[0]: 10}
         )
+
+
+# --- F06 T19 : harnais avec données (cache de features, ADR 0004) --------------------------------
+
+CACHE_DAYS = sessions(date(2020, 1, 2), 300)
+CACHE_MARKET = synthetic_market(list(SYMBOLS), CACHE_DAYS, seed=22)
+CACHE_SAMPLE = [CACHE_DAYS[i] for i in (251, 260, 280, 298, 299)]
+
+
+@dataclass
+class CacheStrategy:
+    """Achète les symboles dont `ret_1` est positif dans la ligne du cache lue : à `ctx.date`
+    (honnête) ou à la séance suivante du cache (fautive, `leaky=True`)."""
+
+    cache: FeatureCache
+    leaky: bool = False
+    id: str = "cache"
+    seed: int | None = None
+
+    def fit(self, history: MarketDataView, until: date) -> None:
+        return None
+
+    def decide(self, ctx: DecisionContext) -> TargetWeights | None:
+        day = ctx.date
+        if self.leaky:
+            later = self.cache.dates[self.cache.dates > np.datetime64(day, "D")]
+            if later.size:
+                day = later[0].item()
+        symbols, matrix = self.cache.rows_on(day)
+        column = FEATURE_COLUMNS.index("ret_1")
+        winners = [s for s, row in zip(symbols.tolist(), matrix, strict=True) if row[column] > 0]
+        return TargetWeights({s: 0.9 / len(winners) for s in winners}) if winners else None
+
+
+def _cache_of(data: MarketData) -> FeatureCache:
+    last = data.last_date
+    assert last is not None
+    return FeatureCache.from_arrays(build_arrays(data, last), last)
+
+
+def test_with_data_honest_passes() -> None:
+    assert_no_look_ahead_with_data(
+        lambda data: CacheStrategy(_cache_of(data)), CACHE_MARKET, CACHE_SAMPLE
+    )
+
+
+def test_with_data_detects_leaky_cache() -> None:
+    """Lire la ligne `t+1` du cache : présente avec les données complètes, absente du cache des
+    données tronquées à `t` → décisions différentes."""
+    with pytest.raises(AssertionError, match="look-ahead détecté"):
+        assert_no_look_ahead_with_data(
+            lambda data: CacheStrategy(_cache_of(data), leaky=True), CACHE_MARKET, CACHE_SAMPLE
+        )
+
+
+def test_with_data_factory_receives_full_then_truncated() -> None:
+    seen: list[date | None] = []
+
+    def factory(data: MarketData) -> HonestStrategy:
+        seen.append(data.last_date)
+        return HonestStrategy(SYMBOLS)
+
+    assert_no_look_ahead_with_data(factory, MARKET, SAMPLE[:2])
+
+    assert seen == [DAYS[-1], SAMPLE[0], DAYS[-1], SAMPLE[1]]
+
+
+def test_without_data_delegates() -> None:
+    """`assert_no_look_ahead` garde son comportement (fuite par `ndarray.base` détectée)."""
+    with pytest.raises(AssertionError, match="look-ahead détecté"):
+        assert_no_look_ahead(lambda: LeakyStrategy(SYMBOLS), MARKET, SAMPLE)

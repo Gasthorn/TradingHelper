@@ -35,9 +35,17 @@ EXPECTED_CLASSES: dict[str, type] = {
 }
 
 
-def test_registry_has_four_baseline_types() -> None:
-    assert set(REGISTRY) == {"buy_hold", "buy_hold_spy", "random_trader", "sma_cross"}
-    assert frozenset(REGISTRY) == BASELINE_TYPES
+def test_registry_has_baseline_and_ml_types() -> None:
+    """Quatre baselines (F05) et `ml_classifier` (F06 R11)."""
+    assert set(REGISTRY) == {
+        "buy_hold",
+        "buy_hold_spy",
+        "ml_classifier",
+        "random_trader",
+        "sma_cross",
+    }
+    assert {"buy_hold", "buy_hold_spy", "random_trader", "sma_cross"} == BASELINE_TYPES
+    assert frozenset(REGISTRY) - BASELINE_TYPES == {"ml_classifier"}
 
 
 def test_registry_is_read_only() -> None:
@@ -167,17 +175,23 @@ REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
 
 
 def test_default_config_has_four_active_baselines() -> None:
+    """Quatre baselines actives (F05 R3), puis la famille ML `lgbm_dir5` (F06, décision 7)."""
     entries = load_config(REPO_CONFIG).strategies.strategies
     assert [(e.id, e.type, e.active, e.params) for e in entries] == [
         ("buy_hold", "buy_hold", True, {}),
         ("buy_hold_spy", "buy_hold_spy", True, {}),
         ("random_s42", "random_trader", True, {"seed": 42}),
         ("sma_cross", "sma_cross", True, {}),
+        ("lgbm_dir5", "ml_classifier", True, {"family": "lgbm_dir5", "seed": 42}),
     ]
 
 
 def test_default_config_entries_build() -> None:
+    """Les baselines se construisent sans données ; `ml_classifier` en exige (F06, testé dans
+    `test_ml_classifier.py`)."""
     for entry in load_config(REPO_CONFIG).strategies.strategies:
+        if entry.type not in BASELINE_TYPES:
+            continue
         built = build(entry)
         assert built.id == entry.id
         assert isinstance(built, Strategy)

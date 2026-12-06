@@ -2,22 +2,24 @@
 
 Calcul en numpy, symbole par symbole, sur les barres en prix ajustés (`features.adjusted`).
 Toutes les colonnes sont sans unité de prix (ratios, rendements, oscillateurs) et ne lisent que
-les barres `<= t` (P1, R3) : aucune normalisation calculée hors de la fenêtre passée. pandas ne
-sert qu'à l'assemblage final de `build` (décision Q5). Rien n'est écrit sur disque (R8). La
-matrice ne contient aucun label : ceux-ci viennent de `features.labels`, réservés à
-l'entraînement (R7).
+les barres `<= t` (P1, R3) : aucune normalisation calculée hors de la fenêtre passée.
+`build_arrays` (F06 R2) est en numpy seul ; pandas ne sert qu'à l'enveloppe `build` (décision
+Q5). Rien n'est écrit sur disque (R8). La matrice ne contient aucun label : ceux-ci viennent de
+`features.labels`, réservés à l'entraînement (R7).
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from datetime import date
 from typing import Final
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 
-from tradinghelper.data.market import FloatArray, PriceHistory
+from tradinghelper.data.market import DateArray, FloatArray, PriceHistory
 from tradinghelper.features.adjusted import AdjustedBars, adjusted_bars
 from tradinghelper.features.indicators import (
     atr_wilder,
@@ -142,20 +144,30 @@ def _relative_volume(volume: FloatArray, n: int) -> FloatArray:
     return relative
 
 
-def build(market_data: PriceHistory, until: date) -> pd.DataFrame:
-    """Matrice de features de l'univers à `until` inclus (R4).
+@dataclass(frozen=True)
+class FeatureArrays:
+    """Matrice de features en tableaux numpy (F06 R2, ADR 0004), triée par date puis symbole.
+
+    - `dates` : `datetime64[D]` ;
+    - `symbols` : chaînes numpy (`<U…`) ;
+    - `matrix` : `(n, len(FEATURE_COLUMNS))` en `float64`, lignes toutes finies.
+    """
+
+    dates: DateArray
+    symbols: npt.NDArray[np.str_]
+    matrix: FloatArray
+
+
+def build_arrays(market_data: PriceHistory, until: date) -> FeatureArrays:
+    """Matrice de features de l'univers à `until` inclus (R4), sans pandas (F06 R2).
 
     - Une ligne par barre de chaque symbole de `market_data.universe` (benchmark exclu), de
       date `<= until` ; les colonnes `spy_*` sont jointes par date depuis les barres du
       benchmark.
     - Une ligne est conservée si et seulement si ses 28 features sont finies : warm-up, date
       sans barre du benchmark et valeurs indéfinies sont supprimés, jamais comblés.
-    - Index `MultiIndex` (`date` : `datetime.date`, `symbol` : `str`) trié par date puis
-      symbole ; colonnes `FEATURE_COLUMNS` en `float64`.
-
-    - `DataFrame` vide, mêmes colonnes et dtypes, si aucune ligne n'est conservée (historique
-      trop court, `until` antérieur aux données) ; un symbole en retard n'a pas de ligne à
-      `until`.
+    - Lignes triées par date puis symbole ; aucune ligne si l'historique est trop court ou si
+      `until` précède les données ; un symbole en retard n'a pas de ligne à `until`.
 
     `market_data` est un `MarketData` ou une `MarketDataView` (P1 : une vue borne les données).
     `FeatureError` si le benchmark n'a pas de données.
@@ -167,9 +179,9 @@ def build(market_data: PriceHistory, until: date) -> pd.DataFrame:
     spy_matrix = np.column_stack([spy[name] for name in BENCHMARK_COLUMNS])
     symbol_columns = FEATURE_COLUMNS[: -len(BENCHMARK_COLUMNS)]
 
-    dates: list[np.ndarray] = []
-    symbols: list[np.ndarray] = []
-    blocks: list[FloatArray] = []
+    dates: list[DateArray] = [np.array([], dtype="datetime64[D]")]
+    symbols: list[npt.NDArray[np.str_]] = [np.array([], dtype=np.str_)]
+    blocks: list[FloatArray] = [np.empty((0, len(FEATURE_COLUMNS)))]
     for symbol in sorted(market_data.universe):
         bars = adjusted_bars(market_data, symbol, until)
         own = symbol_features(bars)
@@ -178,22 +190,31 @@ def build(market_data: PriceHistory, until: date) -> pd.DataFrame:
         )
         keep = np.isfinite(values).all(axis=1)
         dates.append(bars.dates[keep])
-        symbols.append(np.full(int(keep.sum()), symbol, dtype=object))
+        symbols.append(np.full(int(keep.sum()), symbol))
         blocks.append(values[keep])
 
-    all_dates = np.concatenate(dates) if dates else np.array([], dtype="datetime64[D]")
-    all_symbols = np.concatenate(symbols) if symbols else np.array([], dtype=object)
-    matrix = np.vstack(blocks) if blocks else np.empty((0, len(FEATURE_COLUMNS)))
-    order = np.lexsort((all_symbols.astype(str), all_dates))  # date puis symbole, stable
+    all_dates = np.concatenate(dates).astype("datetime64[D]")
+    all_symbols = np.concatenate(symbols)
+    order = np.lexsort((all_symbols, all_dates))  # date puis symbole, stable
+    return FeatureArrays(
+        dates=all_dates[order],
+        symbols=all_symbols[order],
+        matrix=np.vstack(blocks)[order].astype(np.float64, copy=False),
+    )
+
+
+def build(market_data: PriceHistory, until: date) -> pd.DataFrame:
+    """Matrice de `build_arrays` en `DataFrame` (R4).
+
+    Index `MultiIndex` (`date` : `datetime.date`, `symbol` : `str`) trié par date puis symbole ;
+    colonnes `FEATURE_COLUMNS` en `float64` ; `DataFrame` vide, mêmes colonnes et dtypes, si
+    aucune ligne n'est conservée. `FeatureError` si le benchmark n'a pas de données.
+    """
+    arrays = build_arrays(market_data, until)
     index = pd.MultiIndex.from_arrays(
-        [all_dates[order].astype(object), all_symbols[order]], names=["date", "symbol"]
+        [arrays.dates.astype(object), arrays.symbols.astype(object)], names=["date", "symbol"]
     )
-    return pd.DataFrame(
-        matrix[order].reshape(-1, len(FEATURE_COLUMNS)),
-        index=index,
-        columns=list(FEATURE_COLUMNS),
-        dtype=np.float64,
-    )
+    return pd.DataFrame(arrays.matrix, index=index, columns=list(FEATURE_COLUMNS), dtype=np.float64)
 
 
 def _join_by_date(bars: AdjustedBars, benchmark: AdjustedBars, spy: FloatArray) -> FloatArray:

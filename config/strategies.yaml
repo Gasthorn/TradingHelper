@@ -1,7 +1,6 @@
 # Stratégies actives. Chaque entrée : { id, type, active, params }.
 # `type` indexe le registre (`tradinghelper.strategies.REGISTRY`) ; `params` est validé par type
-# (F05 R2) et toute erreur fait sortir les commandes `th` en code 2. Les modèles ML (F06) ajouteront
-# leurs entrées.
+# (F05 R2) et toute erreur fait sortir les commandes `th` en code 2.
 strategies:
   # Baselines (F05 R3) : suivies en paper trading (F07) et toujours affichées (F08, P3).
 
@@ -28,3 +27,21 @@ strategies:
   - id: sma_cross
     type: sma_cross
     active: true
+
+  # Modèle ML (F06) : classifieur LightGBM poolé sur les 28 features F03, label dir_5. `id` =
+  # `params.family` (strategy_id stable quand le champion change, F07). Entraîné chaque semaine
+  # par `th train`, promu par `th promote`. Valeurs par défaut des autres paramètres :
+  #   h: 5, threshold: 0.0          # label : 1 si a_open[t+6] / a_open[t+1] - 1 > threshold
+  #   buy_threshold: 0.55           # BUY si p > 0.55
+  #   sell_threshold: 0.45          # SELL si p < 0.45, HOLD sinon
+  #   max_weight: 0.15              # poids maximal d'un titre
+  #   test_months: 3, val_months: 6 # walk-forward : segments de test ; validation interne
+  #   hyperparams:                  # LightGBM (num_leaves: 31, learning_rate: 0.05,
+  #                                 # min_data_in_leaf: 100, num_boost_round: 1000,
+  #                                 # early_stopping_rounds: 50, num_threads: 4)
+  - id: lgbm_dir5
+    type: ml_classifier
+    active: true
+    params:
+      family: lgbm_dir5
+      seed: 42
