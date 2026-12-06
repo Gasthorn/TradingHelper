@@ -313,7 +313,7 @@
 
 ## Promotion et commande `th promote`
 
-- [ ] **T25** Décision de promotion — R5
+- [x] **T25** Décision de promotion — R5
   - Tests : `tests/models/test_promote.py::test_promotion_table[beats|not_beats|refresh_equal|new_recipe_equal|percentile_074|percentile_075|excess_zero|excess_positive|no_champion|sharpe_none_candidate|sharpe_none_champion|common_period_too_short]`
     (cartes et courbes construites, résultat `promoted` et `failed` attendus),
     `::test_common_period_is_intersection`, `::test_sharpe_recomputed_on_common_period`.

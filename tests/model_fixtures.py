@@ -124,3 +124,36 @@ def write_registry(
     registry = {"schema_version": 1, "families": families, "history": history}
     (root / "registry.json").write_text(json.dumps(registry, indent=2), encoding="utf-8")
     return registry
+
+
+def baselines_data(
+    sharpes: Sequence[float | None],
+    *,
+    period: tuple[str, str] = ("2026-07-01", "2026-12-04"),
+    data_hash: str = "sha256:" + "ab" * 32,
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """`baselines.json` valide (contrat §8) dont la distribution des Sharpe des random traders
+    vaut `sharpes` (seeds `0..n-1`) ; période, `data_hash` et config de `card_data` par défaut."""
+    from tradinghelper.backtest.ranking import percentile_summary
+
+    n = len(sharpes)
+    values: dict[str, list[float | None]] = {name: [0.1] * n for name in METRIC_NAMES}
+    values["sharpe"] = list(sharpes)
+    return {
+        "schema_version": 1,
+        "generated_at": "2026-12-05T03:20:41Z",
+        "git_sha": GIT_SHA,
+        "data_hash": data_hash,
+        "period": list(period),
+        "config": config or card_data()["backtest_config"],
+        "baselines": [
+            {"strategy_id": "buy_hold", "type": "buy_hold", "seed": None, "metrics": _metrics(0.1)}
+        ],
+        "random": {
+            "p_trade": 0.1,
+            "seeds": list(range(n)),
+            "metrics": values,
+            "percentiles": {name: percentile_summary(v).model_dump() for name, v in values.items()},
+        },
+    }
