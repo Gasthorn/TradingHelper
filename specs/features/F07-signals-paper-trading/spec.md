@@ -1,6 +1,6 @@
 # F07 — Signaux quotidiens & portefeuilles fictifs
 
-- **Statut** : ✅ Approved (2026-12-06)
+- **Statut** : 🧭 Planned (2026-12-06)
 - **Milestone** : M3
 - **Dépend de** : F01 (`S`, calendrier, rapport de run), F02 (règles bloquantes), F03 (cache de features), F04 (moteur,
   reprise incrémentale, `PortfolioState`), F05 (registre de stratégies, baselines), F06 (`ml_classifier` en mode
