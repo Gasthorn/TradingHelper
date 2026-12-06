@@ -10,8 +10,10 @@ from __future__ import annotations
 from typing import Final
 
 import numpy as np
+import numpy.typing as npt
 
-from tradinghelper.data.market import FloatArray
+from tradinghelper.data.market import DateArray, FloatArray
+from tradinghelper.schemas import CALIBRATION_BINS, CalibrationBin, MlMetrics
 
 #: Borne des probabilités de la log-loss : une erreur certaine coûte `-ln(1e-15)` ≈ 34,5.
 LOG_LOSS_EPS: Final = 1e-15
@@ -44,6 +46,43 @@ def accuracy(y: FloatArray, p: FloatArray) -> float:
     _check(y, p)
     predicted = (p > 0.5).astype(np.float64)
     return float(np.mean(predicted == y))
+
+
+def calibration(
+    y: FloatArray,
+    p: FloatArray,
+    dates: DateArray,
+    symbols: npt.NDArray[np.str_],
+    bins: int = CALIBRATION_BINS,
+) -> list[CalibrationBin]:
+    """Classes de calibration à effectifs égaux de `p` (R4) : prédictions triées par
+    `(p, date, symbol)` (ex aequo départagés par la clé de ligne), découpées en `min(bins, n)`
+    classes de tailles égales à 1 près (les premières plus grandes). Chaque classe donne son
+    `p` moyen, la fréquence observée du label et son effectif."""
+    _check(y, p)
+    if dates.shape != y.shape or symbols.shape != y.shape:
+        raise ValueError(
+            f"dates et symbols doivent avoir la taille de y ({dates.shape}, {symbols.shape}, "
+            f"{y.shape})"
+        )
+    order = np.lexsort((symbols, dates, p))
+    return [
+        CalibrationBin(p_mean=float(p[part].mean()), observed=float(y[part].mean()), n=part.size)
+        for part in np.array_split(order, min(bins, y.size))
+    ]
+
+
+def ml_metrics(y: FloatArray, p: FloatArray) -> MlMetrics:
+    """`auc` (`None` si une seule classe), `log_loss`, `accuracy`, `n_predictions` et
+    `positive_rate` (part des labels à 1) des prédictions OOS (R4)."""
+    _check(y, p)
+    return MlMetrics(
+        auc=auc(y, p),
+        log_loss=log_loss(y, p),
+        accuracy=accuracy(y, p),
+        n_predictions=int(y.size),
+        positive_rate=float(y.mean()),
+    )
 
 
 def _average_ranks(values: FloatArray) -> FloatArray:

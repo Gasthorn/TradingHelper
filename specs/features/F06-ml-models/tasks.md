@@ -115,7 +115,7 @@
   - Fichiers : `src/tradinghelper/models/evaluate.py` (`auc`, `log_loss`, `accuracy`), `tests/models/test_evaluate.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T9** Calibration par décile et `ml_metrics` — R4
+- [x] **T9** Calibration par décile et `ml_metrics` — R4
   - Tests : `tests/models/test_evaluate.py` :
     - `::test_calibration_equal_count_deciles` (100 prédictions → 10 classes de 10, `p_mean` et `observed` à la main) ;
     - `::test_calibration_uneven_split` (103 prédictions → tailles 11/10, différence ≤ 1) ;
