@@ -105,7 +105,7 @@
 
 ## Évaluation
 
-- [ ] **T8** [P] AUC, log-loss, accuracy — R4
+- [x] **T8** [P] AUC, log-loss, accuracy — R4
   - Tests : `tests/models/test_evaluate.py` :
     - `::test_auc_hand_computed` (valeurs calculées à la main), `::test_auc_ties` (rangs moyens),
       `::test_auc_single_class_none`, `::test_auc_matches_pairwise_definition` (hypothesis, comparaison à la définition
