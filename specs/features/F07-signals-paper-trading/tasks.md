@@ -118,7 +118,7 @@
     `src/tradinghelper/strategies/__init__.py`, `tests/strategies/test_ml_classifier.py`.
   - Fini quand : tests verts ; couverture de `strategies/` ≥ 90 % ; qualité verte.
 
-- [ ] **T8** [P] `annotate` sans look-ahead — R9 (P1)
+- [x] **T8** [P] `annotate` sans look-ahead — R9 (P1)
   - Tests : `tests/strategies/test_baselines_look_ahead.py::test_annotate_no_look_ahead` (à chaque date échantillonnée,
     `annotate` sur le cache des données complètes == sur le cache de `market_data.truncated(t)`).
   - Fichiers : `tests/strategies/test_baselines_look_ahead.py`.
