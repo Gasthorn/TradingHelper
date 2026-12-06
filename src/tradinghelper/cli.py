@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 from collections import Counter
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
@@ -17,6 +18,7 @@ from typer.core import TyperGroup
 
 from tradinghelper import __version__
 from tradinghelper.backtest.reference import ReferenceError, default_period, run_reference
+from tradinghelper.backtest.state import PortfolioState
 from tradinghelper.backtest.walk_forward import WalkForwardError
 from tradinghelper.config import (
     AppConfig,
@@ -29,16 +31,19 @@ from tradinghelper.config import (
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.ingest import IngestOutcome, IngestRequest
 from tradinghelper.data.ingest import ingest as run_ingest
-from tradinghelper.data.market import MarketDataError
+from tradinghelper.data.market import MarketData, MarketDataError
 from tradinghelper.data.source import PriceSource, YFinanceSource
 from tradinghelper.data.storage import (
+    PortfolioFileError,
     RunReportError,
     append_run_report_entry,
     atomic_write_json,
     baselines_path,
     data_dir,
     load_market_data,
+    portfolio_path,
     prices_data_hash,
+    read_portfolio,
     read_run_reports,
     run_report_path,
     update_run_report,
@@ -54,7 +59,7 @@ from tradinghelper.export.dashboard import (
 from tradinghelper.export.dashboard import export as run_export
 from tradinghelper.features.builder import build_arrays
 from tradinghelper.models.dataset import FeatureCache
-from tradinghelper.models.errors import TrainingError
+from tradinghelper.models.errors import ModelLoadError, TrainingError
 from tradinghelper.models.promote import (
     Candidate,
     apply_promotion,
@@ -74,6 +79,7 @@ from tradinghelper.models.registry import (
 )
 from tradinghelper.models.train import TrainingResult, train_family
 from tradinghelper.orchestration.commit_message import PREFIX, CommitKind, build_commit_message
+from tradinghelper.portfolio.paper import StrategyRun, advance, check_inception, held_symbols
 from tradinghelper.schemas import (
     BaselinesFile,
     ModelCard,
@@ -83,7 +89,9 @@ from tradinghelper.schemas import (
     write_json_schemas,
 )
 from tradinghelper.strategies import StrategyConfigError
-from tradinghelper.strategies.registry import resolve_ml_entry
+from tradinghelper.strategies import build as build_strategy
+from tradinghelper.strategies.base import Strategy
+from tradinghelper.strategies.registry import BuildContext, resolve_ml_entry
 
 # Commandes qui n'ont pas besoin d'une config valide.
 CONFIG_EXEMPT_COMMANDS: frozenset[str] = frozenset({"schemas", "commit-message"})
@@ -820,3 +828,111 @@ def promote(
     if pending:
         typer.echo(f"Rétention : {len(pending)} dossier(s) supprimé(s)")
     typer.echo(f"Registre : {root.as_posix()}")
+
+
+# --- th paper (F07) ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _PaperInputs:
+    """Ce que `th paper` a chargé et construit avant toute avancée (étapes 1 à 4 du plan)."""
+
+    signal_date: date
+    market: MarketData
+    entries: list[StrategyEntry]
+    states: dict[str, PortfolioState | None]
+    strategies: dict[str, Strategy]
+    failures: dict[str, str]
+
+
+def _paper_config_error(err: StrategyConfigError) -> typer.Exit:
+    typer.echo(f"Erreur de configuration : {err} ; rien n'est écrit.", err=True)
+    return typer.Exit(code=CONFIG_ERROR_EXIT_CODE)
+
+
+def _paper_inputs(config: AppConfig, root: Path, calendar: NyseCalendar) -> _PaperInputs:
+    """Étapes 1 à 4 (R1 à R3, R8) : portefeuilles des entrées actives (triées par `id`), données
+    de marché (symboles détenus hors univers compris), `D`, `inception` des nouvelles entrées,
+    stratégies construites. Code 2 sans écriture si la config est invalide ; un portefeuille
+    illisible ou un champion inchargeable met seulement sa stratégie en échec (R13)."""
+    entries = sorted((e for e in config.strategies.strategies if e.active), key=lambda e: e.id)
+    states: dict[str, PortfolioState | None] = {}
+    failures: dict[str, str] = {}
+    for entry in entries:
+        try:
+            states[entry.id] = read_portfolio(portfolio_path(root, entry.id))
+        except PortfolioFileError as err:
+            failures[entry.id] = f"{type(err).__name__}: {err}"
+    known = {t.symbol for t in config.universe.tickers} | {config.universe.benchmark}
+    extra = held_symbols(s for s in states.values() if s is not None) - known
+    market = load_market_data(
+        root, config.universe, calendar=calendar,
+        last_session=calendar.last_closed_session(_now()), extra_symbols=tuple(sorted(extra)),
+    )  # fmt: skip
+    signal_date = market.last_date
+    if signal_date is None:
+        raise MarketDataError([])
+    pending = [e for e in entries if e.id not in failures and states.get(e.id) is None]
+    ml = [e for e in entries if e.type == ML_TYPE]
+    try:
+        for entry in pending:
+            check_inception(entry, signal_date, calendar)
+        for entry in ml:
+            resolve_ml_entry(entry)  # paramètres validés avant de construire le cache
+    except StrategyConfigError as err:
+        raise _paper_config_error(err) from None
+    context = BuildContext.for_data(market, models_dir()) if ml else None
+    strategies: dict[str, Strategy] = {}
+    for entry in entries:
+        if entry.id in failures:
+            continue
+        try:
+            strategies[entry.id] = build_strategy(entry, context)
+        except StrategyConfigError as err:
+            raise _paper_config_error(err) from None
+        except ModelLoadError as err:
+            failures[entry.id] = f"{type(err).__name__}: {err}"
+    return _PaperInputs(signal_date, market, entries, states, strategies, failures)
+
+
+def _failed_run(entry: StrategyEntry, error: str) -> StrategyRun:
+    return StrategyRun(entry.id, "failed", None, False, 0, None, None, error)
+
+
+@app.command()
+def paper(ctx: typer.Context) -> None:
+    """Avance le portefeuille fictif de chaque stratégie active jusqu'à la dernière séance des
+    données (D) et publie les signaux de la décision prise à D.
+
+    Lit config/, data/raw/prices/, data/portfolios/ et le registre de modèles ($TH_MODELS_DIR).
+    Code 2 si la config est invalide (rien n'est écrit) ; 1 si les données de marché sont
+    inutilisables ou si une stratégie est en échec (les autres sont traitées) ; 0 sinon.
+    """
+    config: AppConfig = ctx.obj
+    calendar = NyseCalendar()
+    root = data_dir()
+    try:
+        inputs = _paper_inputs(config, root, calendar)
+    except MarketDataError as err:
+        for problem in err.problems:
+            typer.echo(_violation_line(problem), err=True)
+        typer.echo("th paper annulé : données de marché inutilisables, rien n'est écrit.",
+                   err=True)  # fmt: skip
+        raise typer.Exit(code=1) from None
+    runs: list[StrategyRun] = []
+    for entry in inputs.entries:
+        failure = inputs.failures.get(entry.id)
+        if failure is not None:
+            runs.append(_failed_run(entry, failure))
+            continue
+        runs.append(
+            advance(
+                entry, inputs.strategies[entry.id], inputs.states[entry.id], inputs.market,
+                config.backtest, calendar=calendar, signal_date=inputs.signal_date,
+            )
+        )  # fmt: skip
+    failed = [run for run in runs if run.status == "failed"]
+    for run in failed:
+        typer.echo(f"{run.strategy_id} : en échec : {run.error}", err=True)
+    if failed:
+        raise typer.Exit(code=1)

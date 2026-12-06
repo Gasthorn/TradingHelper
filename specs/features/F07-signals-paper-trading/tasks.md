@@ -245,7 +245,7 @@
 
 ## Commande `th paper`
 
-- [ ] **T19** Chargement, construction et codes 2 — R1, R2, R3, R8
+- [x] **T19** Chargement, construction et codes 2 — R1, R2, R3, R8
   - Tests : `tests/test_cli_paper.py` (`TH_DATA_DIR`, `TH_MODELS_DIR`, horloge injectée) :
     - `::test_config_error_exit_2_writes_nothing` (paramètre invalide → `StrategyConfigError`) ;
     - `::test_past_or_non_session_inception_exit_2` (aucun fichier écrit, rapport compris) ;
