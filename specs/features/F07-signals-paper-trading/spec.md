@@ -205,6 +205,8 @@ moteur vient de prendre à cette séance. Les portefeuilles mesurent la performa
 
 ## Pré-requis sur d'autres specs (appliqués le 2026-12-06, implémentés par les tâches de F07)
 - **F04 A7** : observateur facultatif `on_decision` de `engine.run`.
+- **F04 A8** (ajouté le 2026-12-07, constaté par T18) : à la reprise, une barre manquante à `as_of` sur un symbole
+  détenu est remplacée par la dernière barre antérieure pour la vérification des splits (R13, R15).
 - **F06 A1** : protocole `SignalAnnotator` (`annotate(ctx)`, `model_id`) implémenté par `ml_classifier`.
 - **F10** : étape `th paper` unique dans `daily`, codes de sortie de `th paper` (R7) et commit déclenché aussi par une
   exécution `paper` (R3, R5).

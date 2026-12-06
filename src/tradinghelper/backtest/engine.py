@@ -341,15 +341,28 @@ class _SplitRatio:
         return whole, rest / self.exact.denominator
 
 
+def _reference_close(market: MarketData, symbol: str, as_of: date) -> float:
+    """`close` de la dernière barre de `symbol` `<= as_of` : la barre d'`as_of`, ou à défaut la
+    précédente (clôture de référence de R7, amendement A8). `EngineError` sans aucune barre."""
+    hi = int(np.searchsorted(market.dates(symbol), np.datetime64(as_of, "D"), side="right"))
+    if hi == 0:
+        raise EngineError(
+            f"{symbol} détenu : aucune barre jusqu'à as_of {as_of.isoformat()}, "
+            "impossible de vérifier un split"
+        )
+    return market.bar_at(symbol, hi - 1)[4]
+
+
 def _adjust_for_splits(state: PortfolioState, market: MarketData, day: date) -> PortfolioState:
     """Ajustements de reprise (R14), journalisés à `day`, première séance reprise.
 
-    Pour chaque position, `r = last_close / close` de la barre actuelle à `as_of` (absente :
-    erreur). `|r - 1| <= SPLIT_REVISION_TOLERANCE` : révision, rien à ajuster (seule la
-    valorisation des séances suivantes change). Sinon split, `r` rapproché de `p/q` (A6) :
-    `floor(qty * r)` actions, reliquat
-    crédité en cash sans frais, `avg_cost / r`, ordres en attente du symbole multipliés par `r`
-    (arrondi par défaut ; ramenés à 0, ils disparaissent), événement `split` de valeur `r`.
+    Pour chaque position, `r = last_close / close` de la barre actuelle à `as_of`, ou à défaut
+    de la dernière barre antérieure (A8 ; aucune barre jusqu'à `as_of` : erreur).
+    `|r - 1| <= SPLIT_REVISION_TOLERANCE` : révision, rien à ajuster (seule la valorisation des
+    séances suivantes change). Sinon split, `r` rapproché de `p/q` (A6) : `floor(qty * r)`
+    actions, reliquat crédité en cash sans frais, `avg_cost / r`, ordres en attente du symbole
+    multipliés par `r` (arrondi par défaut ; ramenés à 0, ils disparaissent), événement `split`
+    de valeur `r`.
     `equity_curve` et `trades` passés ne sont pas réécrits.
     """
     if state.as_of is None:
@@ -360,13 +373,7 @@ def _adjust_for_splits(state: PortfolioState, market: MarketData, day: date) -> 
     ratios: dict[str, _SplitRatio] = {}
     events = list(state.events)
     for position in state.positions:
-        bar = market.bar(position.symbol, as_of)
-        if bar is None:
-            raise EngineError(
-                f"{position.symbol} détenu sans barre à as_of {as_of.isoformat()} : "
-                "impossible de vérifier un split"
-            )
-        close = bar[4]
+        close = _reference_close(market, position.symbol, as_of)
         ratio = _SplitRatio.of(position.last_close, close)
         if abs(ratio.raw - 1) <= SPLIT_REVISION_TOLERANCE:
             positions.append(position)

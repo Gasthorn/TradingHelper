@@ -253,6 +253,7 @@ def paper(ctx: typer.Context) -> None: ...   # codes 0 / 1 / 2 (R2)
 | R16 | Cache unique, une séance par stratégie | `tests/backtest/test_performance.py::test_paper_command_under_60s` |
 | R17 | `ExportMarker.confidence` facultative, `build.py` | `test_build.py::test_marker_null_confidence` ; `test_dashboard.py::test_m1_signals_fixture_valid` ; `markers.test.ts` ; `e2e/ticker.spec.ts` (« confiance — ») |
 | F04 A7 | Observateur | `test_engine.py::test_observer_*` (dont l'égalité des états avec et sans observateur, propriété hypothesis existante réutilisée) |
+| F04 A8 | `_adjust_for_splits` : dernière barre `<= as_of` | `test_resume.py::test_missing_as_of_bar_*`, `::test_no_bar_up_to_as_of_raises` ; `test_paper.py::test_incremental_equals_backtest` (trou dans la fenêtre) |
 | F06 A1 | `MlClassifier.annotate`, `model_id` | `test_ml_classifier.py::test_annotate_*`, `test_baselines_look_ahead.py::test_annotate_no_look_ahead` |
 
 ## Dépendances ajoutées
@@ -273,6 +274,8 @@ informations propres au ML (`p`, explication, `model_id`) passent par le protoco
   - l'observateur ne doit jamais modifier l'état.
 
 ## Risques & mitigations
+- **Barre manquante d'un symbole détenu à `as_of` (constaté en T18).** F04 R14 exigeait une erreur, ce qui bloquait
+  la reprise quotidienne. Amendement F04 A8 : la vérification des splits utilise la dernière barre `<= as_of`.
 - **L'observateur modifie ou retient un état mutable du moteur.** `DecisionContext` copie `positions` et `weights` dans
   des `MappingProxyType`, et les ordres sont des dataclasses figées. Un test vérifie que l'état final est identique avec
   et sans observateur.

@@ -286,10 +286,36 @@ def test_pending_order_scaled_to_zero_dropped() -> None:
     assert state.positions[0].qty == 3
 
 
-def test_missing_as_of_bar_raises() -> None:
-    with pytest.raises(EngineError, match="AAPL"):
-        run(Idle(), _after_split(4.0, drop_as_of=True), None, DAYS[8], NO_COSTS,
-            _held(cash=0.0, qty=10))  # fmt: skip
+def test_missing_as_of_bar_detects_split_from_previous_bar() -> None:
+    """A8 : sans barre à `as_of`, la dernière barre antérieure (clôture de référence de R7) sert
+    à la vérification ; un split réécrit aussi cette barre, il est donc détecté."""
+    state = run(Idle(), _after_split(4.0, drop_as_of=True), None, DAYS[8], NO_COSTS,
+                _held(cash=500.0, qty=10))  # fmt: skip
+
+    assert state.positions == (Position("AAPL", 40, 25.0, 25.0),)
+    assert state.events == (Event(DAYS[6], "split", "AAPL", 4.0),)
+
+
+def test_missing_as_of_bar_without_split() -> None:
+    """A8 : sans barre à `as_of` ni split, la reprise continue sans ajustement."""
+    aapl = [bar for bar in flat_bars(DAYS) if bar[0] != AS_OF]
+    market = make_market({"AAPL": aapl, BENCHMARK: flat_bars(DAYS)})
+    held = _held(cash=0.0, qty=10)
+
+    state = run(Idle(), market, None, DAYS[8], NO_COSTS, held)
+
+    assert state.events == ()
+    assert state.positions == held.positions
+    assert [row[0] for row in state.equity_curve[2:]] == DAYS[6:9]
+
+
+def test_no_bar_up_to_as_of_raises() -> None:
+    """A8 : aucune barre du symbole détenu jusqu'à `as_of` → erreur explicite."""
+    aapl = [bar for bar in flat_bars(DAYS) if bar[0] > AS_OF]
+    market = make_market({"AAPL": aapl, BENCHMARK: flat_bars(DAYS)})
+
+    with pytest.raises(EngineError, match=r"AAPL.*aucune barre"):
+        run(Idle(), market, None, DAYS[8], NO_COSTS, _held(cash=0.0, qty=10))
 
 
 def test_history_not_rewritten() -> None:
