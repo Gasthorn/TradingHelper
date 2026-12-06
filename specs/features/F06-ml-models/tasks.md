@@ -394,7 +394,7 @@
     `specs/02-architecture.md` (fichiers de `models/`, `BuildContext`), `tests/test_repo_hygiene.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F06`)
+- [x] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F06`)
   - Fini quand : chaque case de la spec est cochée avec sa preuve (test ou commande) ;
     `uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` vert ; un
     `th train` puis `th promote` sur les données réelles du dépôt mesure la durée (< 60 min, R17) et la taille de
