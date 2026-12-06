@@ -77,12 +77,13 @@
     `dashboard/src/types/run_report.ts`, `tests/test_schemas.py`, `tests/data/test_storage.py`.
   - Fini quand : tests verts ; schémas et types à jour ; qualité verte.
 
-- [ ] **T5** [P] Clé `inception` de `StrategyEntry` — R3
-  - Tests : `tests/test_config.py::test_strategy_inception_optional_date` (absente → `None` ; date YAML → `date` ;
-    chaîne invalide ou entier → `ConfigError` nommant fichier et champ) ; `::test_shipped_strategies_config_loads`
+- [x] **T5** Clé `inception` de `StrategyEntry` — R3
+  - Tests : `tests/test_config.py::test_strategy_inception_optional_date` (absente → `None` ; date YAML → `date`, pour
+    une baseline sans `params`) ; `::test_strategy_inception_must_be_yaml_date[chaine_iso|texte|entier|booleen]`
+    (`ConfigError` nommant fichier et champ `strategies[0].inception`) ; `::test_shipped_strategies_config_loads`
     (existant, inchangé).
-  - Fichiers : `src/tradinghelper/config.py`, `config/strategies.yaml` (commentaire documentant `inception`, aucune
-    valeur), `tests/test_config.py`.
+  - Fichiers : `src/tradinghelper/config.py` (`inception: date | None`, strict : date YAML non quotée seulement),
+    `config/strategies.yaml` (commentaire documentant `inception`, aucune valeur), `tests/test_config.py`.
   - Fini quand : tests verts ; qualité verte.
 
 ## Moteur et stratégies

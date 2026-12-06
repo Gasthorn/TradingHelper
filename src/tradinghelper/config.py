@@ -158,9 +158,18 @@ class BacktestConfig(_Strict):
 
 
 class StrategyEntry(_Strict):
+    """Entrée de `config/strategies.yaml` ; `params` validés par type (F05 R2).
+
+    `inception` (F07 R3) : date de création du portefeuille fictif, valable pour tous les types ;
+    `None` = séance `D` du premier `th paper`. Date YAML non quotée seulement (ni chaîne, ni
+    entier). Sa cohérence (séance NYSE, pas antérieure à `D`) est vérifiée par `th paper`, et
+    seulement à la création du portefeuille.
+    """
+
     id: str
     type: str
     active: bool = True
+    inception: Annotated[date | None, Field(strict=True)] = None
     params: dict[str, JsonValue] = Field(default_factory=dict)
 
 
