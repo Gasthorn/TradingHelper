@@ -77,7 +77,7 @@
     `tests/features/test_arrays.py`.
   - Fini quand : tests verts ; `tests/features/test_performance.py` toujours sous 30 s ; qualité verte.
 
-- [ ] **T6** `FeatureCache` — R2
+- [x] **T6** `FeatureCache` — R2
   - Tests : `tests/models/test_dataset.py` :
     - `::test_rows_on_returns_day_rows` (symboles triés, matrice identique à `build_arrays`) ;
     - `::test_rows_on_unknown_day_empty` ;
