@@ -1,6 +1,6 @@
 # F06 — Modèles d'IA : entraînement, évaluation, registre
 
-- **Statut** : 🚧 In progress
+- **Statut** : 🔍 Verifying
 - **Milestone** : M3
 - **Dépend de** : F03 (features, labels, `FEATURE_SET_VERSION`), F04 (moteur, walk-forward, métriques, harnais
   anti-look-ahead), F05 (registre de stratégies, `train_years`, `baselines.json`, `random_percentile`)
@@ -180,46 +180,46 @@ les baselines), et ne promouvoir que ceux qui battent le champion en place, le h
   de `market_data.truncated(t)`, ce qui détecte toute lecture de ligne `> ctx.date`.
 
 ## Critères d'acceptation
-- [ ] **Le pipeline sait apprendre** : via le point d'injection des labels de `models.train`, avec le label
+- [x] **Le pipeline sait apprendre** : via le point d'injection des labels de `models.train`, avec le label
   `y = 1[ret_5 > 0]` de la même ligne (fonction déterministe d'une feature passée), AUC OOS > 0,95. (R1, R3, R4)
-- [ ] **Le pipeline ne s'illusionne pas** : marche aléatoire géométrique seedée (fixture figée : 5 tickers + benchmark ×
+- [x] **Le pipeline ne s'illusionne pas** : marche aléatoire géométrique seedée (fixture figée : 5 tickers + benchmark ×
   12 ans, seed 7), `≥ 10 000` prédictions OOS : AUC ∈ [0,45 ; 0,55] ; sur cette fixture figée, le candidat n'est pas promu
   et le résumé indique la ou les conditions de R5 non remplies. (R4, R5)
-- [ ] **Purge** : une famille espionne vérifie, pour chaque `fit`, que toute ligne d'apprentissage a sa ligne `t+1+h`
+- [x] **Purge** : une famille espionne vérifie, pour chaque `fit`, que toute ligne d'apprentissage a sa ligne `t+1+h`
   avant `v0`, que la validation est postérieure à l'apprentissage, et qu'aucune ligne du cache `> until` n'est lue ;
   ensemble vide ou mono-classe → `TrainingError`, code 1. (R2, R3)
-- [ ] **Warm-up** : le cache construit sur l'historique complet donne pour une ligne d'entraînement de début de fenêtre
+- [x] **Warm-up** : le cache construit sur l'historique complet donne pour une ligne d'entraînement de début de fenêtre
   la même valeur que `build(market_data, until=t)` (aucune perte des 251 premières séances de la fenêtre). (R2)
-- [ ] `fit` avec le cache de `market_data` complet et avec celui de `market_data.truncated(until)` → `model.txt`
+- [x] `fit` avec le cache de `market_data` complet et avec celui de `market_data.truncated(until)` → `model.txt`
   identiques. (R2, P1)
-- [ ] Métriques financières égales à `metrics.compute` sur l'état du walk-forward (référence `buy_hold` sur la même
+- [x] Métriques financières égales à `metrics.compute` sur l'état du walk-forward (référence `buy_hold` sur la même
   période) ; `auc`, `log_loss`, `accuracy` et calibration vérifiées sur un cas construit à la main ; une seule classe →
   `auc: null`. (R4)
-- [ ] Table de cas de `th promote` : champion battu / non battu ; égalité avec recette identique (rafraîchissement, promu)
+- [x] Table de cas de `th promote` : champion battu / non battu ; égalité avec recette identique (rafraîchissement, promu)
   et différente (non promu) ; percentile 0,74 / 0,75 ; `excess_vs_buy_hold` 0 / > 0 ; pas de champion ; Sharpe `None` ;
   candidat de plus de 28 jours → `retired` ; ancien champion → `retired` et événement `history` ; relance → aucun
   changement. (R5, R8)
-- [ ] `baselines.json` absent, ou `period` / `data_hash` / `config` différents → code 1, registre inchangé. (R7)
-- [ ] Écriture : échec simulé en cours de `th train` → ni dossier partiel ni registre modifié ; relance identique →
+- [x] `baselines.json` absent, ou `period` / `data_hash` / `config` différents → code 1, registre inchangé. (R7)
+- [x] Écriture : échec simulé en cours de `th train` → ni dossier partiel ni registre modifié ; relance identique →
   aucun fichier réécrit ; même `model_id` avec contenu différent → code 1. (R6, R9)
-- [ ] `model.txt` > 2 Mo (hyperparamètres de test) → code 1, rien écrit ; 7 modèles d'une famille → 5 plus récents +
+- [x] `model.txt` > 2 Mo (hyperparamètres de test) → code 1, rien écrit ; 7 modèles d'une famille → 5 plus récents +
   champion conservés, les autres marqués `deleted`. (R10)
-- [ ] `config/strategies.yaml` contient l'entrée `lgbm_dir5` ; `id ≠ family`, seuils incohérents, hyperparamètre inconnu
+- [x] `config/strategies.yaml` contient l'entrée `lgbm_dir5` ; `id ≠ family`, seuils incohérents, hyperparamètre inconnu
   → `StrategyConfigError`, code 2. (R11, R15)
-- [ ] Politique de décision sur un cas construit : statuts BUY/SELL/HOLD, HOLD conservé, budget `B`, plafond
+- [x] Politique de décision sur un cas construit : statuts BUY/SELL/HOLD, HOLD conservé, budget `B`, plafond
   `max_weight` avec excédent en cash, `None` quand rien ne change, ticker sans features → HOLD. (R12)
-- [ ] Mode production : champion chargé et utilisé ; pas de champion → `None` ; `feature_set_version` différent ou
+- [x] Mode production : champion chargé et utilisé ; pas de champion → `None` ; `feature_set_version` différent ou
   `model.txt` corrompu → `ModelLoadError`, code 1. (R12)
-- [ ] `explanation` : 5 contributions, biais exclu, ordre spécifié, noms dans `FEATURE_COLUMNS`. (R13)
-- [ ] Une famille factice de test (classe + entrée de config) passe `th train` et `th promote` sans modification de
+- [x] `explanation` : 5 contributions, biais exclu, ordre spécifié, noms dans `FEATURE_COLUMNS`. (R13)
+- [x] Une famille factice de test (classe + entrée de config) passe `th train` et `th promote` sans modification de
   `backtest/`, de `ml_classifier.py` ni de la CLI. (R14)
-- [ ] Deux `th train` (même seed, mêmes données, horloge et `git_sha` figés) → `model.txt`, `oos_equity.json` et
+- [x] Deux `th train` (même seed, mêmes données, horloge et `git_sha` figés) → `model.txt`, `oos_equity.json` et
   `model_card.json` identiques (SHA-256). (R16)
-- [ ] `ModelCard`, `Registry` et `OosEquityFile` valident leur JSON Schema (`th schemas` régénéré, `schema_version`) ;
+- [x] `ModelCard`, `Registry` et `OosEquityFile` valident leur JSON Schema (`th schemas` régénéré, `schema_version`) ;
   la card contient `git_sha`, `data_hash`, `recipe_hash`, `feature_set_version`, la calibration. (R6, contrat §5)
 - [ ] Tests de performance en CI : `engine.run` de `ml_classifier` < 5 s ; `fit` d'un segment < 30 s ; durée réelle du
   job `weekly-train` < 60 min relevée lors de la vérification. (R17)
-- [ ] `assert_no_look_ahead` passe pour `ml_classifier` en mode walk-forward et en mode production. (R18)
+- [x] `assert_no_look_ahead` passe pour `ml_classifier` en mode walk-forward et en mode production. (R18)
 - [ ] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI (P9).
 
 ## Hors périmètre
