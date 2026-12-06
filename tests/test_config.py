@@ -199,8 +199,21 @@ def test_default_config_loads() -> None:
     assert len({t.sector for t in config.universe.tickers}) >= 8  # Q2
     assert config.backtest.initial_capital == 10000.0
     assert [e.id for e in config.strategies.strategies] == [
-        "buy_hold", "buy_hold_spy", "random_s42", "sma_cross",
-    ]  # fmt: skip  # F05 R3
+        "buy_hold", "buy_hold_spy", "random_s42", "sma_cross", "lgbm_dir5",
+    ]  # fmt: skip  # F05 R3, F06 (décision 7)
+
+
+def test_default_config_has_lgbm_dir5() -> None:
+    """F06 R11 : entrée `lgbm_dir5` active, `id` = `params.family`, `seed` fixé."""
+    entries = {
+        e.id: e for e in load_config(REPO_ROOT / "config", today=TODAY).strategies.strategies
+    }
+
+    entry = entries["lgbm_dir5"]
+
+    assert entry.type == "ml_classifier"
+    assert entry.active
+    assert entry.params == {"family": "lgbm_dir5", "seed": 42}
 
 
 def test_load_config_from_written_dir(write_config: WriteConfig) -> None:

@@ -161,7 +161,7 @@
 
 ## Stratégie `ml_classifier`
 
-- [ ] **T13** Paramètres, `BuildContext`, fabrique et entrée de config — R11
+- [x] **T13** Paramètres, `BuildContext`, fabrique et entrée de config — R11
   - Tests : `tests/strategies/test_ml_classifier.py` :
     - `::test_config_entry_builds` (entrée de `config/strategies.yaml` + `BuildContext.for_data`) ;
     - `::test_invalid_params[id_mismatch|sell_gt_half|buy_lt_half|sell_zero|buy_one|max_weight_zero|max_weight_gt_1|unknown_hyperparam|unknown_family|seed_negative|seed_bool]`
