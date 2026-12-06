@@ -286,6 +286,23 @@ PURE_F04_MODULES: dict[str, frozenset[str]] = {
         {"__future__", "typing", "collections", "math", "types", "numpy",
          "tradinghelper.schemas"}
     ),
+    # F06 (plan) : jeu d'entraînement, métriques ML et promotion — numpy seulement, ni E/S ni
+    # lightgbm. `dataset.py` lit `add_months` dans `backtest/periods.py` (pur, sans le moteur :
+    # importer `walk_forward` créerait un cycle via `engine` → `strategies` → `models`).
+    "models/dataset.py": frozenset(
+        {"__future__", "typing", "collections", "dataclasses", "datetime", "types", "numpy",
+         "tradinghelper.backtest.periods", "tradinghelper.data.market",
+         "tradinghelper.features.builder", "tradinghelper.features.labels",
+         "tradinghelper.models.errors"}
+    ),
+    "models/evaluate.py": frozenset(
+        {"__future__", "typing", "numpy", "tradinghelper.data.market", "tradinghelper.schemas"}
+    ),
+    "models/promote.py": frozenset(
+        {"__future__", "typing", "collections", "dataclasses", "datetime",
+         "tradinghelper.backtest.metrics", "tradinghelper.backtest.ranking",
+         "tradinghelper.schemas"}
+    ),
 }  # fmt: skip
 
 
@@ -327,6 +344,24 @@ def test_features_modules_do_no_io(module: str) -> None:
 
     assert not roots & IO_MODULES, roots & IO_MODULES
     assert opens == []
+
+
+def test_train_module_does_no_io() -> None:
+    """F06 (plan) : `models/train.py` orchestre l'entraînement sans E/S (horloge, `git_sha` et
+    `data_hash` reçus en paramètres) ; `registry.py` et la CLI écrivent."""
+    roots, opens = _module_imports_and_opens(
+        REPO_ROOT / "src" / "tradinghelper" / "models" / "train.py"
+    )
+
+    assert not roots & IO_MODULES, roots & IO_MODULES
+    assert not roots & {"lightgbm", "pandas", "time"}, roots
+    assert "tradinghelper.models.registry" not in roots
+    assert opens == []
+
+
+def test_models_modules_never_import_pandas() -> None:
+    """F06 R2 : aucun module de `models/` n'importe pandas (le cache est en numpy)."""
+    assert _imports_of(REPO_ROOT / "src" / "tradinghelper" / "models", "pandas") == []
 
 
 def test_reference_module_does_no_io() -> None:

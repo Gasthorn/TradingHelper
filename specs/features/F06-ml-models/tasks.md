@@ -376,7 +376,7 @@
   - Fini quand : `uv run pytest tests/backtest/test_performance.py --no-cov` vert en local et dans l'étape CI
     « Performance » ; durées mesurées notées dans le commit ; qualité verte.
 
-- [ ] **T31** [P] Hygiène : pureté des modules `models/` — R16, P9
+- [x] **T31** [P] Hygiène : pureté des modules `models/` — R16, P9
   - Tests : `tests/test_repo_hygiene.py` :
     - `::test_f04_module_is_pure[models/dataset.py|models/evaluate.py|models/promote.py]` (imports autorisés listés) ;
     - `::test_train_module_does_no_io` (comme `test_reference_module_does_no_io`) ;
