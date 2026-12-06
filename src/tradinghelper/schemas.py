@@ -425,9 +425,78 @@ class ValidateRun(_Contract):
         return self
 
 
+# --- Section `paper` du rapport de run (contrat §6, F07 R14) --------------------------------------
+
+#: `{family}_{YYYYMMDD}_{6 hex}` (F06 R6) ; la famille peut contenir des `_`.
+MODEL_ID_PATTERN: Final = r"^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$"
+
+ModelId = Annotated[str, Field(pattern=MODEL_ID_PATTERN)]
+
+PaperStatus = Literal["created", "advanced", "unchanged", "pending_inception", "failed"]
+
+
+class PaperStrategyResult(_Contract):
+    """Résultat d'une stratégie suivie dans une exécution de `th paper` (F07 R14).
+
+    `sessions` : séances simulées dans l'exécution (≥ 1 pour `created` et `advanced`, 0 sinon) ;
+    `as_of` après l'exécution (`null` si non démarré, toujours pour `pending_inception`) ;
+    `model_id` : champion utilisé (stratégie ML) ; `error` renseigné si et seulement si `failed`.
+    """
+
+    strategy_id: str
+    status: PaperStatus
+    sessions: NonNegativeInt
+    as_of: date | None
+    model_id: ModelId | None
+    error: str | None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if (self.status == "failed") != (self.error is not None):
+            raise ValueError("`error` renseigné si et seulement si `status` vaut `failed`")
+        if (self.status in ("created", "advanced")) != (self.sessions > 0):
+            raise ValueError("`sessions` > 0 si et seulement si `status` vaut created / advanced")
+        if self.status == "pending_inception" and self.as_of is not None:
+            raise ValueError("`pending_inception` : `as_of` doit valoir null")
+        return self
+
+
+class PaperRun(_Contract):
+    """Une exécution de `th paper` (F07 R14).
+
+    `signal_date` (`D`) à `null` si les données sont inutilisables (`MarketDataError`) : code 1,
+    aucun signal écrit. `exit_code` vaut 1 si et seulement si `signal_date` est nul ou qu'au
+    moins une stratégie est en échec. `strategies` trié par `strategy_id`, sans doublon.
+    """
+
+    started_at: UtcDatetime
+    finished_at: UtcDatetime
+    duration_s: NonNegativeFloat
+    exit_code: Literal[0, 1]
+    signal_date: date | None
+    signals_written: bool
+    strategies: list[PaperStrategyResult]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.finished_at < self.started_at:
+            raise ValueError("finished_at antérieur à started_at")
+        failed = self.signal_date is None or any(s.status == "failed" for s in self.strategies)
+        if (self.exit_code == 1) != failed:
+            raise ValueError(
+                "exit_code vaut 1 si et seulement si signal_date est nul ou une stratégie a échoué"
+            )
+        if self.signal_date is None and self.signals_written:
+            raise ValueError("aucun signal écrit sans signal_date")
+        ids = [s.strategy_id for s in self.strategies]
+        if ids != sorted(set(ids)):
+            raise ValueError("`strategies` : `strategy_id` uniques, triés")
+        return self
+
+
 class RunReport(BaseModel):
     """Rapport de run d'une séance. Chaque commande met à jour sa seule section ;
-    les sections des features suivantes (ex. `signal`) sont conservées telles quelles.
+    les sections d'autres étapes éventuelles sont conservées telles quelles.
 
     Sérialiser avec `by_alias=True` (clé JSON `validate`) et `exclude_unset=True` (une section
     absente du fichier n'y est pas ajoutée vide).
@@ -444,6 +513,7 @@ class RunReport(BaseModel):
     # `validate` masquerait la méthode `BaseModel.validate` : champ Python `validate_`,
     # clé JSON `validate` (F02 R8).
     validate_: list[ValidateRun] = Field(default_factory=list, alias="validate")
+    paper: list[PaperRun] = Field(default_factory=list)
 
 
 # --- Signaux — `data/signals/{YYYY-MM-DD}.json` + `latest.json` (contrat §4) --------------------
@@ -463,12 +533,6 @@ class FeatureContribution(_Contract):
 
     feature: str
     contribution: Annotated[float, Field(allow_inf_nan=False)]
-
-
-#: `{family}_{YYYYMMDD}_{6 hex}` (F06 R6) ; la famille peut contenir des `_`.
-MODEL_ID_PATTERN: Final = r"^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$"
-
-ModelId = Annotated[str, Field(pattern=MODEL_ID_PATTERN)]
 
 
 class Signal(_Contract):

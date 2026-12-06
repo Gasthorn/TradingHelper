@@ -204,6 +204,81 @@ def test_contract_validate_example_is_valid() -> None:
     assert {w.rule for w in run.warnings} == {"missing_session", "large_move", "stale"}
 
 
+def _paper_report(**changes: Any) -> dict[str, Any]:
+    """Exemple de section `paper` du contrat §6 (F07 R14), dans un rapport complet."""
+    run: dict[str, Any] = _contract_example("6", index=2)["paper"][0]
+    run.update(copy.deepcopy(changes))
+    return {"schema_version": 1, "session_date": "2026-12-07", "paper": [run]}
+
+
+def _paper_strategy(index: int, **changes: Any) -> dict[str, Any]:
+    data = _paper_report()
+    data["paper"][0]["strategies"][index].update(changes)
+    return data
+
+
+def test_contract_paper_example_is_valid() -> None:
+    """F07 R14 : l'exemple de section `paper` du contrat §6 est accepté par `RunReport`."""
+    (run,) = RunReport.model_validate(_paper_report()).paper
+
+    assert run.exit_code == 1
+    assert run.signal_date == date(2026, 12, 7)
+    assert [s.status for s in run.strategies] == ["advanced", "failed"]
+
+
+def test_contract_paper_example_valid_json_schema() -> None:
+    schema = json.loads((REPO_ROOT / "schemas" / "run_report.schema.json").read_text("utf-8"))
+
+    assert list(Draft202012Validator(schema).iter_errors(_paper_report())) == []
+
+
+def test_paper_run_market_data_error_has_no_signal_date() -> None:
+    """Plan F07, décision 2 : `MarketDataError` → `signal_date: null`, code 1, aucune stratégie."""
+    data = _paper_report(signal_date=None, signals_written=False, strategies=[])
+
+    (run,) = RunReport.model_validate(data).paper
+    assert (run.signal_date, run.exit_code, run.strategies) == (None, 1, [])
+
+
+def test_paper_run_all_ok_exit_0() -> None:
+    data = _paper_report(exit_code=0)
+    data["paper"][0]["strategies"] = data["paper"][0]["strategies"][:1]
+
+    assert RunReport.model_validate(data).paper[0].exit_code == 0
+
+
+INVALID_PAPER_RUNS: dict[str, dict[str, Any]] = {
+    "statut_inconnu": _paper_strategy(0, status="skipped"),
+    "exit_code_2": _paper_report(exit_code=2),
+    "exit_code_0_avec_echec": _paper_report(exit_code=0),
+    "sans_date_exit_0": _paper_report(
+        signal_date=None, signals_written=False, strategies=[], exit_code=0
+    ),
+    "sans_date_signaux_ecrits": _paper_report(signal_date=None, strategies=[]),
+    "strategies_non_triees": _paper_report(
+        strategies=list(reversed(_paper_report()["paper"][0]["strategies"]))
+    ),
+    "strategies_en_double": _paper_report(
+        strategies=[_paper_report()["paper"][0]["strategies"][1]] * 2
+    ),
+    "echec_sans_erreur": _paper_strategy(1, error=None),
+    "erreur_sans_echec": _paper_strategy(0, error="x"),
+    "seances_negatives": _paper_strategy(0, sessions=-1),
+    "avancee_sans_seance": _paper_strategy(0, sessions=0),
+    "inchangee_avec_seance": _paper_strategy(0, status="unchanged"),
+    "en_attente_avec_as_of": _paper_strategy(0, status="pending_inception", sessions=0),
+    "model_id_invalide": _paper_strategy(1, model_id="lgbm"),
+    "fin_avant_debut": _paper_report(finished_at="2026-12-07T22:33:00Z"),
+    "cle_inconnue": _paper_report(extra=1),
+}
+
+
+@pytest.mark.parametrize("data", list(INVALID_PAPER_RUNS.values()), ids=list(INVALID_PAPER_RUNS))
+def test_paper_run_rules(data: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        RunReport.model_validate(data)
+
+
 def test_contract_example_run_report_is_valid() -> None:
     report = RunReport.model_validate(_contract_example("6"))
 

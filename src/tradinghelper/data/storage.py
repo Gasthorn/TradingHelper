@@ -29,6 +29,7 @@ from tradinghelper.schemas import (
     Bar,
     IngestRun,
     OosEquityFile,
+    PaperRun,
     PricesFile,
     RunReport,
     ValidateRun,
@@ -318,12 +319,14 @@ class RunReportError(Exception):
         super().__init__(f"{path.as_posix()}: {reason}")
 
 
-type ReportSection = Literal["ingest", "validate"]
+type ReportSection = Literal["ingest", "validate", "paper"]
+type ReportEntry = IngestRun | ValidateRun | PaperRun
 
 # Type d'entrée attendu par section : une entrée n'est jamais rangée dans la mauvaise section.
-_SECTION_ENTRY: Final[dict[str, type[IngestRun | ValidateRun]]] = {
+_SECTION_ENTRY: Final[dict[str, type[ReportEntry]]] = {
     "ingest": IngestRun,
     "validate": ValidateRun,
+    "paper": PaperRun,  # F07 R14
 }
 
 
@@ -333,9 +336,10 @@ def update_run_report(path: Path, session: date, run: IngestRun) -> None:
 
 
 def append_run_report_entry(
-    path: Path, session: date, section: ReportSection, entry: IngestRun | ValidateRun
+    path: Path, session: date, section: ReportSection, entry: ReportEntry
 ) -> None:
-    """Ajoute `entry` à la liste `section` du rapport de la séance `session` (F01 R15, F02 R7).
+    """Ajoute `entry` à la liste `section` du rapport de la séance `session` (F01 R15, F02 R7,
+    F07 R14).
 
     Le fichier est créé s'il n'existe pas, avec la seule section concernée. Les autres sections
     sont conservées telles quelles ; une section absente du fichier n'y est pas ajoutée vide.

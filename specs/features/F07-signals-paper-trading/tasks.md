@@ -60,15 +60,20 @@
   - Fini quand : tests verts ; `uv run python tests/dashboard_fixtures.py --check` sort en 0 ; `cd dashboard && npm test
     && npm run test:e2e` verts, sans erreur console ; qualité verte.
 
-- [ ] **T4** [P] Contrat §6 : section `paper` du rapport de run — R14
+- [x] **T4** Contrat §6 : section `paper` du rapport de run — R14
   - Tests :
-    - `tests/test_schemas.py::test_paper_run_valid_instance` (exemple du contrat §6) ;
-    - `::test_paper_run_rules[...]`, paramétré sur : `status` inconnu → refusé ; `exit_code: 2` → refusé ;
-      `signal_date: null` admis ; `strategies` non trié → refusé ;
-    - `tests/data/test_storage.py::test_append_paper_section` (création du rapport, ajout à côté d'`ingest` et de
-      `validate` conservés, rapport d'une autre séance → `RunReportError`).
-  - Fichiers : `src/tradinghelper/schemas.py` (`PaperStatus`, `PaperStrategyResult`, `PaperRun`, `RunReport.paper`),
-    `src/tradinghelper/data/storage.py` (`_SECTION_ENTRY["paper"]`), `schemas/run_report.schema.json`,
+    - `tests/test_schemas.py::test_contract_paper_example_is_valid` (exemple du contrat §6),
+      `::test_contract_paper_example_valid_json_schema`, `::test_paper_run_market_data_error_has_no_signal_date`
+      (décision 2 du plan), `::test_paper_run_all_ok_exit_0` ;
+    - `::test_paper_run_rules[...]`, paramétré sur : `status` inconnu ; `exit_code: 2` ; `exit_code` incohérent avec
+      les échecs ou l'absence de `signal_date` ; signaux écrits sans `signal_date` ; `strategies` non trié ou en
+      double ; `error` sans échec ou échec sans `error` ; `sessions` négatif ou incohérent avec le statut ;
+      `pending_inception` avec `as_of` ; `model_id` hors motif ; fin avant début ; clé inconnue ;
+    - `tests/data/test_storage.py::test_append_paper_section_creates_report`, `::test_append_paper_keeps_ingest_and_validate`,
+      `::test_append_paper_refuses_other_session`.
+  - Fichiers : `src/tradinghelper/schemas.py` (`ModelId` déplacé avant `RunReport`, `PaperStatus`,
+    `PaperStrategyResult`, `PaperRun`, `RunReport.paper`), `src/tradinghelper/data/storage.py`
+    (`ReportSection`, `ReportEntry`, `_SECTION_ENTRY["paper"]`), `schemas/run_report.schema.json`,
     `dashboard/src/types/run_report.ts`, `tests/test_schemas.py`, `tests/data/test_storage.py`.
   - Fini quand : tests verts ; schémas et types à jour ; qualité verte.
 

@@ -43,6 +43,7 @@ from tradinghelper.schemas import (
     IngestRun,
     IngestTickerResult,
     OosEquityFile,
+    PaperRun,
     PricesFile,
     RunReport,
     ValidateRun,
@@ -690,6 +691,66 @@ def test_append_entry_refuses_unreadable_report(tmp_path: Path, content: bytes) 
         append_run_report_entry(target, SESSION, "validate", _validate_run())
 
     assert target.read_bytes() == content
+
+
+def _paper_run(exit_code: int = 0) -> PaperRun:
+    strategies = [
+        {"strategy_id": "buy_hold", "status": "advanced", "sessions": 1, "as_of": "2026-11-23",
+         "model_id": None, "error": None},
+    ]  # fmt: skip
+    if exit_code:
+        strategies.append(
+            {"strategy_id": "lgbm_dir5", "status": "failed", "sessions": 0, "as_of": None,
+             "model_id": None, "error": "ModelLoadError: x"}
+        )  # fmt: skip
+    return PaperRun.model_validate(
+        {
+            "started_at": "2026-11-23T22:34:00Z",
+            "finished_at": "2026-11-23T22:34:10Z",
+            "duration_s": 10.0,
+            "exit_code": exit_code,
+            "signal_date": "2026-11-23",
+            "signals_written": True,
+            "strategies": strategies,
+        }
+    )
+
+
+def test_append_paper_section_creates_report(tmp_path: Path) -> None:
+    """F07 R14 : section `paper`, créée seule si le rapport n'existe pas."""
+    target = tmp_path / "runs" / "2026-11-23.json"
+
+    append_run_report_entry(target, SESSION, "paper", _paper_run(1))
+
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert list(data) == ["schema_version", "session_date", "paper"]
+    assert _load_report(target).paper == [_paper_run(1)]
+
+
+def test_append_paper_keeps_ingest_and_validate(tmp_path: Path) -> None:
+    target = tmp_path / "2026-11-23.json"
+    update_run_report(target, SESSION, _run())
+    append_run_report_entry(target, SESSION, "validate", _validate_run())
+    before = json.loads(target.read_text(encoding="utf-8"))
+
+    append_run_report_entry(target, SESSION, "paper", _paper_run())
+    append_run_report_entry(target, SESSION, "paper", _paper_run(1))
+
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert list(data) == ["schema_version", "session_date", "ingest", "validate", "paper"]
+    assert (data["ingest"], data["validate"]) == (before["ingest"], before["validate"])
+    assert [run["exit_code"] for run in data["paper"]] == [0, 1]
+
+
+def test_append_paper_refuses_other_session(tmp_path: Path) -> None:
+    target = tmp_path / "2026-11-23.json"
+    append_run_report_entry(target, SESSION, "paper", _paper_run())
+    before = target.read_bytes()
+
+    with pytest.raises(RunReportError, match="2026-11-24"):
+        append_run_report_entry(target, date(2026, 11, 24), "paper", _paper_run())
+
+    assert target.read_bytes() == before
 
 
 def test_append_entry_rejects_mismatched_section(tmp_path: Path) -> None:
