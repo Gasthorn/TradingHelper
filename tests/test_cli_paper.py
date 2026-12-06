@@ -1,5 +1,5 @@
 """Tests de la commande `th paper` (F07 ; T19 : chargement, construction, code 2 ; T20 : écritures ;
-T21 : rapport de run et isolation).
+T21 : rapport de run et isolation ; T22 : de bout en bout).
 
 `CliRunner` dans un dépôt temporaire (`pyproject.toml`), config temporaire (`TH_CONFIG_DIR`),
 données synthétiques dans `<repo>/data`, registre vide dans `TH_MODELS_DIR`, horloge et
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -22,13 +23,17 @@ from jsonschema import Draft202012Validator
 from typer.testing import CliRunner, Result
 
 from fakes import FakeClock
+from market_fixtures import make_market
 from model_fixtures import StoredModel, card_data, write_registry
 from synthetic import write_synthetic_prices
 from tradinghelper import cli
 from tradinghelper.backtest.state import PortfolioState, Position
+from tradinghelper.cli import build_strategy
+from tradinghelper.config import StrategyEntry
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.storage import (
     dumps_portfolio,
+    dumps_prices,
     dumps_signals,
     latest_signals_path,
     portfolio_path,
@@ -613,3 +618,170 @@ def test_failed_strategy_reports_previous_as_of(setup_repo: Callable[..., _Cli])
     assert result.exit_code == 1
     (run,) = _paper_runs(th)
     assert _results(run)["buy_hold"] == ("failed", 0, CAL.shift(D, -1), None)
+
+
+# --- T22 : de bout en bout — changement de champion, signaux, déterminisme (R6, R10, R15) --------
+
+#: Historique étendu au 01/12/2026 : chaque exécution reçoit les prix tronqués à sa séance.
+EXTENDED = CAL.sessions(date(2025, 6, 2), date(2026, 12, 1))
+CHAMPION_UNTIL = date(2026, 11, 20)
+TRAINER = {
+    "id": "lgbm_dir5", "type": "ml_classifier",
+    "params": {"family": "lgbm_dir5", "seed": 42, "val_months": 1,
+               "hyperparams": {"min_data_in_leaf": 20, "num_leaves": 7, "num_boost_round": 30,
+                               "num_threads": 1}},
+}  # fmt: skip
+
+
+def _evening(day: date) -> datetime:
+    """Après la clôture de `day` : `S = day`."""
+    return datetime(day.year, day.month, day.day, 22, 50, 12, tzinfo=UTC)
+
+
+@pytest.fixture(scope="module")
+def extended_prices(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    folder = tmp_path_factory.mktemp("prices")
+    write_synthetic_prices(folder, [*SYMBOLS, "SPY", FORMER], EXTENDED,
+                           np.random.default_rng(5))  # fmt: skip
+    return folder
+
+
+@pytest.fixture(scope="module")
+def champion_text(extended_prices: Path) -> str:
+    """Modèle `lgbm_dir5` réellement entraîné (jusqu'au 20/11) : les trois champions de test
+    partagent ce texte, seuls leurs `model_id` diffèrent."""
+    bars = {}
+    for symbol in [*SYMBOLS, "SPY"]:
+        prices = read_prices(extended_prices / f"{symbol}.json")
+        assert prices is not None
+        bars[symbol] = prices.bars
+    market = make_market(bars, universe=SYMBOLS)
+    trainer = build_strategy(StrategyEntry.model_validate(TRAINER), BuildContext.for_data(market))
+    trainer.fit(market.view(CHAMPION_UNTIL), CHAMPION_UNTIL)
+    model = getattr(trainer, "model", None)
+    assert model is not None
+    text: str = model.to_text()
+    return text
+
+
+def _prices_until(th: _Cli, source: Path, day: date) -> None:
+    """Fichiers de prix du dépôt = historique étendu tronqué à `day` (ingestion de `day`)."""
+    for path in sorted(source.glob("*.json")):
+        prices = read_prices(path)
+        assert prices is not None
+        kept = prices.model_copy(update={"bars": [bar for bar in prices.bars if bar[0] <= day]})
+        target = th.data / "raw" / "prices" / path.name
+        target.write_text(dumps_prices(kept), encoding="utf-8", newline="\n")
+
+
+def _run_on(th: _Cli, source: Path, day: date) -> Result:
+    _prices_until(th, source, day)
+    th.clock.now = _evening(day)
+    return th()
+
+
+def _champion(session: date, h6: str, text: str) -> StoredModel:
+    return StoredModel(card_data(session=session, h6=h6), text=text)
+
+
+def test_model_switch_end_to_end(
+    setup_repo: Callable[..., _Cli], extended_prices: Path, champion_text: str
+) -> None:
+    """Sans champion, puis champion `A`, puis `B` et `C` promus entre deux exécutions :
+    événements `null → A` puis `A → C` (daté de la première séance rattrapée) ; le `strategy_id`
+    ne change pas ; les signaux ML portent le `model_id` qui a décidé (R6, R10)."""
+    th = setup_repo([BUY_HOLD, LGBM])
+    a = _champion(date(2026, 11, 20), "aaaaaa", champion_text)
+    b = _champion(date(2026, 11, 23), "bbbbbb", champion_text)
+    c = _champion(date(2026, 11, 25), "cccccc", champion_text)
+    a_id, c_id = a.card["model_id"], c.card["model_id"]
+
+    first = _run_on(th, extended_prices, date(2026, 11, 24))  # registre absent : aucun champion
+    assert first.exit_code == 0, first.output
+    assert {s.model_id for s in _signals(th, date(2026, 11, 24)).signals} == {None}
+
+    write_registry(th.models, [a], champion=a_id)
+    second = _run_on(th, extended_prices, date(2026, 11, 25))
+    assert second.exit_code == 0, second.output
+
+    write_registry(th.models, [a, b, c], champion=c_id)
+    third = _run_on(th, extended_prices, date(2026, 11, 30))  # rattrape le 27/11 et le 30/11
+    assert third.exit_code == 0, third.output
+
+    state = read_portfolio(portfolio_path(th.data, "lgbm_dir5"))
+    assert state is not None
+    assert state.strategy_id == "lgbm_dir5"
+    switches = [(e.date, e.from_model_id, e.to_model_id) for e in state.events
+                if e.type == "model_switch"]  # fmt: skip
+    assert switches == [(date(2026, 11, 25), None, a_id), (date(2026, 11, 27), a_id, c_id)]
+    ml = [s for s in _signals(th, date(2026, 11, 25)).signals if s.strategy_id == "lgbm_dir5"]
+    assert {s.model_id for s in ml} == {a_id}
+    assert all(s.confidence is not None and s.explanation for s in ml)
+    assert all(s.horizon_days == 5 for s in ml)
+    latest = [s for s in _signals(th, date(2026, 11, 30)).signals if s.strategy_id == "lgbm_dir5"]
+    assert {s.model_id for s in latest} == {c_id}
+    baseline = [s for s in _signals(th, date(2026, 11, 30)).signals if s.strategy_id == "buy_hold"]
+    assert {(s.model_id, s.confidence, s.horizon_days) for s in baseline} == {(None, None, None)}
+    runs = _paper_runs(th, date(2026, 11, 30))
+    ml_result = next(r for r in runs[-1].strategies if r.strategy_id == "lgbm_dir5")
+    assert (ml_result.status, ml_result.sessions, ml_result.model_id) == ("advanced", 2, c_id)
+
+
+def test_baseline_signals_match_pending_orders(
+    setup_repo: Callable[..., _Cli], extended_prices: Path
+) -> None:
+    """Pour chaque baseline et chaque exécution : BUY/SELL ⇔ ordre en attente décidé à `D`,
+    HOLD sinon (R10, P2)."""
+    th = setup_repo([BUY_HOLD, {**BUY_HOLD, "id": "buy_hold_spy", "type": "buy_hold_spy"},
+                     RANDOM, SMA])  # fmt: skip
+    for day in (date(2026, 11, 24), date(2026, 11, 25), date(2026, 11, 27)):
+        result = _run_on(th, extended_prices, day)
+        assert result.exit_code == 0, result.output
+        signals = _signals(th, day).signals
+        for strategy_id in ("buy_hold", "buy_hold_spy", "random_s42", "sma_cross"):
+            state = read_portfolio(portfolio_path(th.data, strategy_id))
+            assert state is not None
+            assert state.as_of == day
+            orders = {(o.symbol, o.side) for o in state.pending_orders}
+            published = {
+                (s.symbol, s.action)
+                for s in signals
+                if s.strategy_id == strategy_id and s.action != "HOLD"
+            }
+            assert published == orders, (day, strategy_id)
+    # Garde : le test n'est pas vide de sens. Les baselines achètent le premier jour ; le
+    # random trader (seed 42, sans position) ne tire que des SELL sur ces séances, donc HOLD.
+    first = {(s.strategy_id, s.action) for s in _signals(th, date(2026, 11, 24)).signals}
+    assert {("buy_hold", "BUY"), ("buy_hold_spy", "BUY"), ("sma_cross", "BUY")} <= first
+    assert ("random_s42", "HOLD") in first
+
+
+def test_two_runs_identical_bytes(
+    setup_repo: Callable[..., _Cli],
+    extended_prices: Path,
+    champion_text: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mêmes données, config, registre, horloge et `git_sha` dans deux dépôts : fichiers
+    identiques octet pour octet, sur deux exécutions successives (R15, P4)."""
+    th = setup_repo([*ACTIVE, LGBM])
+    a = _champion(date(2026, 11, 20), "aaaaaa", champion_text)
+    write_registry(th.models, [a], champion=a.card["model_id"])
+    twin_repo = th.repo.parent / "twin"
+    shutil.copytree(th.repo, twin_repo)
+    twin = _Cli(twin_repo, twin_repo / "data", th.models, th.runner, th.clock)
+
+    digests = []
+    for cli_ in (th, twin):
+        monkeypatch.chdir(cli_.repo)
+        for day in (date(2026, 11, 24), date(2026, 11, 25)):
+            result = _run_on(cli_, extended_prices, day)
+            assert result.exit_code == 0, result.output
+        digests.append({
+            name: hashlib.sha256((cli_.data / name).read_bytes()).hexdigest()
+            for name in cli_.written()
+        })  # fmt: skip
+
+    assert digests[0] == digests[1]
+    # 4 portefeuilles, signaux du 24 et du 25 + latest, rapports du 24 et du 25.
+    assert len(digests[0]) == 9

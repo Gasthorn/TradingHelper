@@ -280,7 +280,7 @@
   - Fichiers : `src/tradinghelper/cli.py` (étapes 8 et 9, codes de sortie), `tests/test_cli_paper.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T22** De bout en bout : changement de champion et déterminisme — R6, R10, R15
+- [x] **T22** De bout en bout : changement de champion et déterminisme — R6, R10, R15
   - Tests : `tests/test_cli_paper.py` :
     - `::test_model_switch_end_to_end` (registre sans champion, puis champion `A`, puis `B` et `C` promus entre deux
       exécutions : événements `null → A`, puis `A → C` ; `strategy_id` inchangé ; signaux ML portant le `model_id`) ;
