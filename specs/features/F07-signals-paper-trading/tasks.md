@@ -184,7 +184,7 @@
 
 ## Avancée d'un portefeuille (sans E/S)
 
-- [ ] **T14** Création et `inception` — R3
+- [x] **T14** Création et `inception` — R3
   - Tests : `tests/portfolio/test_paper.py` :
     - `::test_check_inception[...]` (absente → `D` ; future et séance → acceptée ; passée → `StrategyConfigError` ;
       samedi → `StrategyConfigError`) ;
@@ -194,7 +194,7 @@
       instantané) ;
     - `::test_file_wins_over_config` (fichier existant : `inception` et `initial_capital` de la config ignorés).
   - Fichiers : `src/tradinghelper/portfolio/paper.py` (`StrategyRun`, `check_inception`, `advance`),
-    `tests/portfolio/conftest.py` (marché synthétique tronquable, fabriques d'entrées), `tests/portfolio/test_paper.py`.
+    `tests/paper_fixtures.py` (marché synthétique tronquable, fabriques d'entrées), `tests/portfolio/test_paper.py`.
   - Fini quand : tests verts ; qualité verte.
 
 - [ ] **T15** Reprise et décision capturée à `D` — R4, R9
@@ -240,7 +240,7 @@
     - `::test_catch_up_three_sessions_no_past_change` (3 séances simulées, préfixes de `equity_curve`, `trades` et
       `events` identiques à l'état précédent) ;
     - `::test_reactivated_strategy_resumes` (reprise depuis `as_of`, mêmes résultats qu'un rattrapage).
-  - Fichiers : `tests/portfolio/test_paper.py`, `tests/portfolio/conftest.py`.
+  - Fichiers : `tests/portfolio/test_paper.py`, `tests/paper_fixtures.py`.
   - Fini quand : tests verts ; qualité verte.
 
 ## Commande `th paper`

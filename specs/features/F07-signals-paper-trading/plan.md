@@ -97,7 +97,7 @@ fusion n'écrit pas une seconde fois.
 | `tests/strategies/test_ml_classifier.py` | modifier | `annotate` : même `p` que `decide`, explication, `model_id`, `horizon_days`, lecture limitée à `D` (F06 A1). |
 | `tests/strategies/test_baselines_look_ahead.py` | modifier | `annotate` identique avec un cache tronqué à `D` (P1). |
 | `tests/portfolio/__init__.py`, `test_signals.py`, `test_paper.py` | créer | R3–R13, R15. |
-| `tests/portfolio/conftest.py` | créer | Fixtures : marché synthétique tronquable, registre avec champions successifs (s'appuie sur `tests/model_fixtures.py` et `trained_registry`). |
+| `tests/paper_fixtures.py` | créer | Fixtures : marché synthétique tronquable, registre avec champions successifs (s'appuie sur `tests/model_fixtures.py` et `trained_registry`). |
 | `tests/data/test_storage.py` | modifier | Sérialisations canoniques, aller-retour, `write_text_if_changed`, section `paper`. |
 | `tests/test_cli_paper.py` | créer | R1, R2, R7, R11–R15 de bout en bout (`TH_DATA_DIR`, `TH_MODELS_DIR`, horloge et `git_sha` injectés). |
 | `tests/test_config.py`, `tests/test_schemas.py` | modifier | `inception` ; schémas §4, §6 et §7 régénérés et à jour. |
