@@ -197,7 +197,7 @@
     `tests/paper_fixtures.py` (marché synthétique tronquable, fabriques d'entrées), `tests/portfolio/test_paper.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T15** Reprise et décision capturée à `D` — R4, R9
+- [x] **T15** Reprise et décision capturée à `D` — R4, R9
   - Tests : `tests/portfolio/test_paper.py` :
     - `::test_order_decided_t_traded_t_plus_1` (`pending_orders` à `as_of = t`, puis trade à `t+1` au prix
       `round(open × (1 ± s), 4)`) ;

@@ -13,16 +13,17 @@ from typing import TYPE_CHECKING
 
 from tradinghelper.backtest import engine
 from tradinghelper.backtest.state import PortfolioState
+from tradinghelper.portfolio.signals import DecisionSnapshot
 from tradinghelper.schemas import PaperStatus
 from tradinghelper.strategies import StrategyConfigError
 from tradinghelper.strategies.base import SignalAnnotator
 
 if TYPE_CHECKING:
+    from tradinghelper.backtest.state import PendingOrder
     from tradinghelper.config import BacktestConfig, StrategyEntry
     from tradinghelper.data.calendar import NyseCalendar
     from tradinghelper.data.market import MarketData
-    from tradinghelper.portfolio.signals import DecisionSnapshot
-    from tradinghelper.strategies.base import Strategy
+    from tradinghelper.strategies.base import DecisionContext, Strategy, TargetWeights
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,14 @@ def check_inception(entry: StrategyEntry, signal_date: date, calendar: NyseCalen
     return inception
 
 
+def first_session(state: PortfolioState, calendar: NyseCalendar) -> date:
+    """Première séance que la prochaine avancée simulera : `inception` pour un portefeuille non
+    démarré, sinon la séance NYSE qui suit `as_of` (date d'un `model_switch`, R6)."""
+    if state.as_of is None:
+        return state.inception
+    return calendar.shift(state.as_of, 1)
+
+
 def advance(
     entry: StrategyEntry,
     strategy: Strategy,
@@ -81,25 +90,67 @@ def advance(
       (`check_inception`, capital de `config`, `seed` de la stratégie) ; un fichier existant
       fait foi (son `inception` et son `initial_capital` ne changent jamais) ;
     - `inception > D` : `pending_inception`, moteur non appelé ;
+    - `D < as_of` (données revenues en arrière) : `failed`, aucun état renvoyé ;
     - sinon `engine.run(strategy, market, None, D, config, state)` : reprise à la séance qui
-      suit `as_of` (ou à `inception`), jusqu'à `D`.
+      suit `as_of` (ou à `inception`), jusqu'à `D` ; `as_of == D` donne `unchanged`.
+
+    La décision du moteur à `D` est capturée par l'observateur `on_decision` (R9, P2) : `decide`
+    n'est appelé que par le moteur ; `annotate` (`SignalAnnotator`) une seule fois, avec le
+    contexte de `D`.
     """
     created = state is None
     if state is None:
         inception = check_inception(entry, signal_date, calendar)
         state = PortfolioState.initial(entry.id, inception, config.initial_capital, strategy.seed)
-    model_id = strategy.model_id if isinstance(strategy, SignalAnnotator) else None
+    annotator = strategy if isinstance(strategy, SignalAnnotator) else None
+    model_id = None if annotator is None else annotator.model_id
+
+    def result(
+        status: PaperStatus,
+        new: PortfolioState | None,
+        sessions: int = 0,
+        snapshot: DecisionSnapshot | None = None,
+        error: str | None = None,
+    ) -> StrategyRun:
+        changed = new is not None and (created or sessions > 0)
+        return StrategyRun(entry.id, status, new, changed, sessions, snapshot, model_id, error)
+
     if state.as_of is None and state.inception > signal_date:
-        return StrategyRun(
-            strategy_id=entry.id, status="pending_inception", state=state, changed=created,
-            sessions=0, snapshot=None, model_id=model_id, error=None,
+        return result("pending_inception", state)
+    if state.as_of is not None and signal_date < state.as_of:
+        return result(
+            "failed", None, error=f"données revenues en arrière : date de signal "
+            f"{signal_date.isoformat()} antérieure à as_of {state.as_of.isoformat()}",
         )  # fmt: skip
-    simulated = engine.run(strategy, market, None, signal_date, config, state, calendar=calendar)
+
+    snapshots: list[DecisionSnapshot] = []
+
+    def observe(
+        ctx: DecisionContext, target: TargetWeights | None, orders: tuple[PendingOrder, ...]
+    ) -> None:
+        if ctx.date != signal_date:
+            return
+        snapshots.append(
+            DecisionSnapshot(
+                strategy_id=entry.id,
+                date=ctx.date,
+                universe=market.universe,
+                tradable=market.tradable,
+                positions=ctx.positions,
+                weights=ctx.weights,
+                target=target,
+                orders=orders,
+                annotations=None if annotator is None else annotator.annotate(ctx),
+                model_id=model_id,
+                horizon_days=None if annotator is None else annotator.horizon_days,
+            )
+        )
+
+    simulated = engine.run(
+        strategy, market, None, signal_date, config, state, calendar=calendar, on_decision=observe
+    )
     sessions = len(simulated.equity_curve) - len(state.equity_curve)
-    status: PaperStatus = "unchanged"
-    if sessions:
-        status = "created" if created else "advanced"
-    return StrategyRun(
-        strategy_id=entry.id, status=status, state=simulated, changed=created or sessions > 0,
-        sessions=sessions, snapshot=None, model_id=model_id, error=None,
-    )  # fmt: skip
+    if not sessions:
+        return result("unchanged", simulated)
+    snapshot = snapshots[0] if snapshots else None
+    return result("created" if created else "advanced", simulated, sessions, snapshot)
