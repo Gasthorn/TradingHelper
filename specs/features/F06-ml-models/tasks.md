@@ -285,7 +285,7 @@
 
 ## Registre et commande `th train`
 
-- [ ] **T23** Écriture atomique d'un modèle — R6, R9, R10
+- [x] **T23** Écriture atomique d'un modèle — R6, R9, R10
   - Tests : `tests/models/test_registry.py` :
     - `::test_model_dir_contents` (`model.txt`, `model_card.json`, `oos_equity.json` ; entrée `candidate` ajoutée,
       `promotion: null`) ;
