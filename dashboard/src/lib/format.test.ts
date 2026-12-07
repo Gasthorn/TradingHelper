@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   EMPTY,
+  METRIC_LABELS,
+  METRIC_NAMES,
   changeParts,
   formatAmount,
+  formatCount,
   formatConfidence,
   formatDate,
   formatDecimal,
+  formatMetric,
   formatPercent,
   formatPrice,
 } from "./format";
@@ -137,5 +141,50 @@ describe("formatDecimal (ratios sans unité : Sharpe)", () => {
 
   it("affiche — pour null", () => {
     expect(formatDecimal(null)).toBe(EMPTY);
+  });
+});
+
+describe("formatCount (R11)", () => {
+  it("écrit un entier avec séparateur de milliers (espace fine insécable)", () => {
+    expect(formatCount(7257)).toBe("7 257");
+    expect(formatCount(0)).toBe("0");
+    expect(formatCount(null)).toBe("—");
+  });
+});
+
+describe("METRIC_NAMES, METRIC_LABELS et formatMetric (R11, R19, R21)", () => {
+  it("couvre les 14 métriques du contrat, dans son ordre", () => {
+    expect(METRIC_NAMES).toEqual([
+      "total_return",
+      "cagr",
+      "volatility",
+      "sharpe",
+      "sortino",
+      "max_drawdown",
+      "max_drawdown_duration",
+      "calmar",
+      "hit_rate",
+      "turnover",
+      "exposure",
+      "beta",
+      "alpha",
+      "excess_vs_buy_hold",
+    ]);
+    for (const name of METRIC_NAMES) expect(METRIC_LABELS[name]).not.toBe("");
+  });
+
+  it("formate chaque métrique selon son unité", () => {
+    expect(formatMetric("cagr", 0.1234)).toBe("12,34 %");
+    expect(formatMetric("max_drawdown", -0.2)).toBe("−20,00 %");
+    expect(formatMetric("sharpe", 1.17)).toBe("1,17");
+    expect(formatMetric("sharpe", -0.42)).toBe("−0,42");
+    expect(formatMetric("max_drawdown_duration", 42)).toBe("42 séances");
+    expect(formatMetric("max_drawdown_duration", 1)).toBe("1 séance");
+    expect(formatMetric("turnover", 3.25)).toBe("3,25");
+  });
+
+  it("affiche « — » pour une métrique nulle ou absente", () => {
+    expect(formatMetric("sharpe", null)).toBe("—");
+    expect(formatMetric("sharpe", undefined)).toBe("—");
   });
 });

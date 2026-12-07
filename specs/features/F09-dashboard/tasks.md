@@ -482,7 +482,7 @@
     ticker) ; `#/portfolios/x`, `#/models/x`, `#/health/x` introuvables ; sous 600 px la navigation passe sur sa propre
     ligne, défilante. Vitest 304 (routes 68) ; e2e 105 (routage M3 sur `m3`, bandeau P8 sur les 4 routes).
 
-- [ ] **T29** [P] Formats, signaux et leaderboard — R11, R13, R18, R23
+- [x] **T29** [P] Formats, signaux et leaderboard — R11, R13, R18, R23
   - Tests (d'abord) : `src/lib/format.test.ts` : `formatRatio` (`1,17`, `−0,42`, `null` → `—`), `formatCount`
     (`7 257` avec espace insécable), `METRIC_LABELS` couvre les 14 métriques du contrat ; `src/lib/signals.test.ts` :
     `signalOptions` (uniques, triées), `filterSignals` (chaque filtre seul, combinés, `null` = tous, aucun résultat),
@@ -490,6 +490,10 @@
     baselines, puis `strategy_id`, entrée non modifiée).
   - Fichiers : `src/lib/format.ts`, `src/lib/signals.ts`, `src/lib/leaderboard.ts`.
   - Fini quand : `npm test` vert sous les deux fuseaux ; qualité dashboard verte.
+  - Fait (2026-12-07) : pas de `formatRatio` : `formatDecimal` (M1) écrit déjà `1,17` et `−0,42`. Ajouts :
+    `formatCount`, `METRIC_NAMES` / `MetricName`, `METRIC_LABELS` et `formatMetric(name, x)` (% pour les rendements et
+    parts, « N séances » pour la durée du drawdown, 2 décimales sinon) ; `NO_FILTERS` (signals) et `kindLabel`
+    (leaderboard, libellé des badges). Vitest 338.
 
 - [ ] **T30** [P] Base 100 et portefeuille — R19, R20, R23
   - Tests (d'abord) : `src/lib/base100.test.ts` : première valeur 100, proportions conservées, vide ou première
