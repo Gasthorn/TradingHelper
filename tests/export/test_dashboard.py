@@ -14,12 +14,13 @@ from typing import Any
 import numpy as np
 import pytest
 
+import export_m3_fixture as m3
 from model_fixtures import StoredModel, baselines_data, card_data, write_registry
 from paper_fixtures import entry as strategy_entry
 from synthetic import write_synthetic_prices
 from tradinghelper.config import BacktestConfig, StrategiesConfig, UniverseConfig
 from tradinghelper.data.calendar import NyseCalendar
-from tradinghelper.data.storage import baselines_path, portfolio_path
+from tradinghelper.data.storage import baselines_path, dumps_prices, portfolio_path
 from tradinghelper.export import dashboard
 from tradinghelper.export.dashboard import (
     ExportOutcome,
@@ -629,10 +630,14 @@ def _repo(tmp_path: Path, *, signals: bool = False, runs: bool = True) -> dict[s
     return {"repo": repo, "data": data, "out": repo / "dashboard" / "public" / "data"}
 
 
-def _export(paths: dict[str, Path], git_sha: str | None = SHA) -> ExportOutcome:
+def _export(
+    paths: dict[str, Path],
+    git_sha: str | None = SHA,
+    strategies: StrategiesConfig = STRATEGIES,
+) -> ExportOutcome:
     return export(
         _universe(),
-        STRATEGIES,
+        strategies,
         BACKTEST,
         data_root=paths["data"],
         models_root=_models_root(paths["data"]),
@@ -719,6 +724,113 @@ def test_m3_files_rendered(tmp_path: Path) -> None:
     assert overview.latest_signals  # `latest.json` des fixtures, enrichi
 
 
+def _m3_repo(tmp_path: Path) -> dict[str, Path]:
+    """Dépôt du scénario M3 : prix synthétiques (seed 1) et rapports de `_repo`, sources de
+    `tests/fixtures/export/m3/` (portefeuilles, baselines, signaux, registre et cards)."""
+    paths = _repo(tmp_path)
+    shutil.copytree(m3.FIXTURE_DIR / "data", paths["data"], dirs_exist_ok=True)
+    shutil.copytree(m3.FIXTURE_DIR / "models", paths["data"] / "models")
+    return paths
+
+
+def test_m3_fixture_up_to_date() -> None:
+    """La fixture commitée correspond à son générateur (`tests/export_m3_fixture.py`)."""
+    assert m3.main(["--check"]) == 0
+
+
+def test_m3_fixture_prices_match_repo_prices(tmp_path: Path) -> None:
+    """Les portefeuilles de la fixture sont simulés sur les prix écrits par `_repo`."""
+    paths = _repo(tmp_path)
+
+    for symbol, file in m3.fixture_prices().items():
+        assert (_prices_dir(paths["data"]) / f"{symbol}.json").read_text("utf-8") == dumps_prices(
+            file
+        )
+
+
+def test_m3_fixture_export(tmp_path: Path) -> None:
+    """Critères M3 sur le scénario figé : R16 (leaderboard, signaux, manifest), R17
+    (portefeuilles, `model_switch`), R18 (cards, distribution, calibration)."""
+    paths = _m3_repo(tmp_path)
+
+    outcome = _export(paths, strategies=m3.STRATEGIES)
+
+    out = paths["out"]
+    tree = _tree(out)
+    exported = ["buy_hold", "buy_hold_spy", "lgbm_dir5", "random_s42", "sma_cross"]
+    assert [p for p in tree if p.startswith("portfolios/")] == [
+        f"portfolios/{strategy_id}.json" for strategy_id in exported
+    ]  # orphelin `old_strategy` exclu, `buy_hold_spy` inactif et sans séance inclus
+    assert outcome.sizes == {name: len(content) for name, content in tree.items()}
+
+    # R16 : leaderboard (baselines toujours présentes, P3), KPI, signaux enrichis, manifest.
+    overview = OverviewFile.model_validate(_json(out / "overview.json"))
+    rows = {row.strategy_id: row for row in overview.leaderboard}
+    assert sorted(rows) == exported
+    assert {sid for sid, row in rows.items() if row.kind == "baseline"} == {
+        "buy_hold", "buy_hold_spy", "random_s42", "sma_cross",
+    }  # fmt: skip
+    assert rows["lgbm_dir5"].kind == "model"
+    assert (rows["lgbm_dir5"].sharpe_oos, rows["lgbm_dir5"].random_percentile) == (0.8123, 0.93)
+    assert rows["sma_cross"].sharpe_oos == 1.17
+    assert rows["buy_hold_spy"].equity is None
+    assert rows["buy_hold_spy"].return_30d is None
+    assert rows["buy_hold"].return_30d is not None
+    best = max(
+        (row for row in overview.leaderboard if row.return_30d is not None),
+        key=lambda row: (row.return_30d, [-ord(c) for c in row.strategy_id]),
+    )
+    assert overview.kpis.best_strategy_30d == best.strategy_id
+    signals = {(s.strategy_id, s.symbol): s for s in overview.latest_signals}
+    assert len(signals) == 6
+    ml_signal = signals[("lgbm_dir5", "AAPL")]
+    assert (ml_signal.model_id, ml_signal.sharpe_oos) == (m3.CHAMPION_ID, 0.8123)
+    baseline_signal = signals[("buy_hold", "AAPL")]
+    assert (baseline_signal.model_id, baseline_signal.sharpe_oos) == (None, 0.91)
+    manifest = ManifestFile.model_validate(_json(out / "manifest.json"))
+    assert [(s.id, s.kind, s.model_id, s.sharpe_oos) for s in manifest.strategies] == [
+        (sid, rows[sid].kind, m3.CHAMPION_ID if sid == "lgbm_dir5" else None, rows[sid].sharpe_oos)
+        for sid in exported
+    ]
+    aapl = TickerFile.model_validate(_json(out / "tickers" / "AAPL.json"))
+    assert [(m.strategy_id, m.action) for m in aapl.markers] == [("lgbm_dir5", "BUY")]
+
+    # R17 : portefeuille ML avec son `model_switch`, colonnes alignées, métriques live.
+    ml = PortfolioExportFile.model_validate(_json(out / "portfolios" / "lgbm_dir5.json"))
+    assert (ml.kind, ml.model_id) == ("model", m3.CHAMPION_ID)
+    switches = [e for e in ml.events if e.type == "model_switch"]
+    assert [(e.date, e.from_model_id, e.to_model_id) for e in switches] == [
+        (m3.SWITCH_DATE, m3.DELETED_ID, m3.CHAMPION_ID)
+    ]
+    assert len(ml.equity.date) == len(ml.equity.drawdown) == 38
+    assert ml.equity.drawdown[0] == 0.0
+    assert min(ml.equity.drawdown) == ml.metrics.max_drawdown
+    assert ml.trades_total == len(ml.trades)
+    assert ml.metrics.excess_vs_buy_hold is not None  # référence `buy_hold` exportée
+    empty = PortfolioExportFile.model_validate(_json(out / "portfolios" / "buy_hold_spy.json"))
+    assert (empty.as_of, empty.equity.date, empty.trades) == (None, [], [])
+
+    # R18 : cards des modèles non supprimés, distribution random, calibration.
+    models = ModelsFile.model_validate(_json(out / "models.json"))
+    (family,) = models.families
+    assert (family.family, family.champion) == ("lgbm_dir5", m3.CHAMPION_ID)
+    assert [(m.card.model_id, m.status) for m in family.models] == [
+        (m3.CANDIDATE_ID, "candidate"),
+        (m3.CHAMPION_ID, "champion"),
+    ]  # fmt: skip  (modèle supprimé absent)
+    champion = family.models[1]
+    assert champion.promotion is not None
+    assert champion.promotion.random_percentile == 0.93
+    assert champion.card.metrics_oos.financial.sharpe == 0.8123
+    assert champion.card.metrics_oos.calibration
+    assert models.reference is not None
+    assert [b.strategy_id for b in models.reference.baselines] == [
+        "buy_hold", "buy_hold_spy", "random_s42", "sma_cross",
+    ]  # fmt: skip
+    assert models.reference.random.n_seeds == 20
+    assert set(models.reference.random.percentiles["sharpe"].model_dump()) >= {"p5", "p50", "p95"}
+
+
 def test_generated_at_is_utc_without_microseconds(tmp_path: Path) -> None:
     paths = _repo(tmp_path)
 
@@ -776,15 +888,18 @@ def test_dangerous_out_refused_before_reading(tmp_path: Path) -> None:
         _export(paths)
 
 
-def test_two_exports_identical_bytes(tmp_path: Path) -> None:
-    """R15 : mêmes sources, horloge et git_sha → mêmes octets."""
-    paths = _repo(tmp_path, signals=True)
-    _export(paths)
+@pytest.mark.parametrize("scenario", ["m1", "m3"])
+def test_two_exports_identical_bytes(tmp_path: Path, scenario: str) -> None:
+    """R15 : mêmes sources, horloge et git_sha → mêmes octets (M3 : portefeuilles, registre)."""
+    paths = _repo(tmp_path, signals=True) if scenario == "m1" else _m3_repo(tmp_path)
+    strategies = STRATEGIES if scenario == "m1" else m3.STRATEGIES
+    _export(paths, strategies=strategies)
     first = _tree(paths["out"])
 
-    _export(paths)
+    _export(paths, strategies=strategies)
 
     assert _tree(paths["out"]) == first
+    assert scenario == "m1" or "portfolios/lgbm_dir5.json" in first
 
 
 def test_manifest_hashes_match_written_files(tmp_path: Path) -> None:

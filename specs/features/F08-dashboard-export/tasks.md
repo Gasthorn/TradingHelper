@@ -417,7 +417,7 @@
 
 ## Fixtures et scénarios
 
-- [ ] **T37** Fixture M3 et scénario complet — R1, R14, R15, R16, R17, R18
+- [x] **T37** Fixture M3 et scénario complet — R1, R14, R15, R16, R17, R18
   - Préalable : `tests/fixtures/export/m3/` : 5 portefeuilles (dont `lgbm_dir5` avec un `model_switch`, un portefeuille
     sans séance, un orphelin), `baselines.json`, registre (champion, candidat, modèle supprimé) et cards, `latest.json`
     cohérent ; chaque fichier validé par son modèle.
@@ -428,6 +428,11 @@
     `test_build.py::test_rounding_grid` étendu aux fichiers M3.
   - Fichiers : `tests/fixtures/export/m3/**`, `tests/export/test_dashboard.py`, `tests/test_schemas.py`, `tests/export/test_build.py`.
   - Fini quand : tests verts ; qualité verte.
+  - Note : fixture produite par `tests/export_m3_fixture.py` (`--check`, vérifié par
+    `test_dashboard.py::test_m3_fixture_up_to_date`) : portefeuilles simulés par le moteur F04 sur les prix synthétiques
+    des tests d'export (seed 1) ; 5 stratégies configurées (`buy_hold_spy` inactif et sans séance) + orphelin
+    `old_strategy` ; registre avec modèle supprimé, champion (`model_switch` le 2026-10-30) et candidat non promu.
+    `sample_m3_export_files()` (même module) alimente les tests de schémas et d'arrondi. Commande ajoutée à `CLAUDE.md`.
 
 - [ ] **T38** Taille et durée avec portefeuilles et modèles — R19
   - Tests : `tests/test_synthetic.py::test_synthetic_portfolio_valid` (`PortfolioFile` valide, seedé, reproductible),

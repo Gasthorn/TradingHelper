@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "model_id": "lgbm_dir5_20261120_0f0f0f",
+  "family": "lgbm_dir5",
+  "created_at": "2026-12-05T03:10:00Z",
+  "session": "2026-11-20",
+  "git_sha": "430115d4c1f0e2b3a49587c6d1e0f2a3b4c5d6e7",
+  "data_hash": "sha256:abababababababababababababababababababababababababababababababab",
+  "recipe_hash": "sha256:9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c",
+  "feature_set_version": 1,
+  "features": [
+    "ret_1",
+    "ret_5",
+    "ret_20",
+    "logret_1",
+    "logret_5",
+    "logret_20",
+    "close_sma_10",
+    "close_sma_20",
+    "close_sma_50",
+    "close_sma_200",
+    "close_ema_10",
+    "close_ema_20",
+    "close_ema_50",
+    "close_ema_200",
+    "rsi_14",
+    "macd",
+    "macd_signal",
+    "macd_hist",
+    "bb_pctb_20",
+    "bb_width_20",
+    "atr_14",
+    "vol_20",
+    "volume_rel_20",
+    "drawdown_252",
+    "spy_ret_1",
+    "spy_ret_5",
+    "spy_ret_20",
+    "spy_vol_20"
+  ],
+  "seed": 42,
+  "params": {
+    "h": 5,
+    "threshold": 0.0,
+    "buy_threshold": 0.55,
+    "sell_threshold": 0.45,
+    "max_weight": 0.15,
+    "test_months": 3,
+    "val_months": 6,
+    "hyperparams": {}
+  },
+  "backtest_config": {
+    "initial_capital": 10000.0,
+    "commission_fixed": 1.0,
+    "commission_pct": 0.0,
+    "slippage_bps": 5.0,
+    "min_rebalance": 0.02,
+    "risk_free_rate": 0.0,
+    "train_years": 5
+  },
+  "train_period": [
+    "2021-12-06",
+    "2026-11-20"
+  ],
+  "n_iter": 212,
+  "oos_period": [
+    "2026-07-01",
+    "2026-11-20"
+  ],
+  "segments": [
+    {
+      "train_start": "2021-07-01",
+      "train_end": "2026-06-30",
+      "test_start": "2026-07-01",
+      "test_end": "2026-11-20",
+      "n_iter": 187
+    }
+  ],
+  "metrics_oos": {
+    "financial": {
+      "total_return": 0.1,
+      "cagr": 0.1,
+      "volatility": 0.1,
+      "sharpe": 0.42,
+      "sortino": 0.1,
+      "max_drawdown": 0.1,
+      "max_drawdown_duration": 12,
+      "calmar": 0.1,
+      "hit_rate": null,
+      "turnover": 0.1,
+      "exposure": 0.1,
+      "beta": 0.1,
+      "alpha": 0.1,
+      "excess_vs_buy_hold": 0.1
+    },
+    "ml": {
+      "auc": 0.531,
+      "log_loss": 0.6912,
+      "accuracy": 0.521,
+      "n_predictions": 20,
+      "positive_rate": 0.55
+    },
+    "calibration": [
+      {
+        "p_mean": 0.44,
+        "observed": 0.4,
+        "n": 10
+      },
+      {
+        "p_mean": 0.58,
+        "observed": 0.7,
+        "n": 10
+      }
+    ]
+  }
+}

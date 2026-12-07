@@ -46,6 +46,7 @@ cd dashboard && npm test                  # tests unitaires du dashboard (Vitest
 cd dashboard && npm run test:e2e          # tests e2e (Playwright, Chromium : `npx playwright install chromium`)
 cd dashboard && npm run lighthouse        # mesure Lighthouse de l'Overview (vérification F09 R26, hors CI)
 uv run python tests/dashboard_fixtures.py # régénérer dashboard/tests/fixtures/ (--check : vérifier)
+uv run python tests/export_m3_fixture.py # régénérer tests/fixtures/export/m3/ (sources M3 de l'export ; --check : vérifier)
 uv run python tests/features/make_reference.py # régénérer tests/fixtures/features/ sans numpy (--check : vérifier)
 ```
 

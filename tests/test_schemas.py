@@ -16,6 +16,7 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
+from export_m3_fixture import sample_m3_export_files
 from synthetic import sample_export_files
 from tradinghelper.cli import app
 from tradinghelper.config import BacktestConfig
@@ -1600,15 +1601,20 @@ def _schema_for(path: str) -> str:
     return f"export_{path.removesuffix('.json')}.schema.json"
 
 
-def test_export_outputs_match_json_schemas() -> None:
+@pytest.mark.parametrize("scenario", ["m1", "m3"])
+def test_export_outputs_match_json_schemas(scenario: str) -> None:
     """R1, R4 : chaque fichier produit est valide pour son JSON Schema (Draft 2020-12) de
-    `schemas/`, en plus de son modèle pydantic (validé à la construction)."""
-    files = sample_export_files()
+    `schemas/`, en plus de son modèle pydantic (validé à la construction) ; M3 : portefeuilles
+    et `models.json` du scénario `tests/fixtures/export/m3/`."""
+    files = sample_export_files() if scenario == "m1" else sample_m3_export_files()
 
-    assert sorted({_schema_for(path) for path in files}) == [
+    expected = [
         "export_health.schema.json", "export_manifest.schema.json", "export_models.schema.json",
         "export_overview.schema.json", "export_ticker.schema.json",
     ]  # fmt: skip
+    if scenario == "m3":
+        expected.insert(4, "export_portfolio.schema.json")
+    assert sorted({_schema_for(path) for path in files}) == expected
     for path, content in files.items():
         schema = json.loads((REPO_ROOT / "schemas" / _schema_for(path)).read_text(encoding="utf-8"))
         Draft202012Validator.check_schema(schema)

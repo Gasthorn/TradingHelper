@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 from pydantic import BaseModel
 
+from export_m3_fixture import sample_m3_export_files
 from model_fixtures import baselines_data, card_data
 from paper_fixtures import entry as strategy_entry
 from synthetic import sample_export_files
@@ -773,11 +774,20 @@ def _floats(node: Any, key: str = "") -> Iterator[tuple[str, float]]:
         yield key, node
 
 
-def test_rounding_grid() -> None:
-    """R14 : chaque flottant respecte les décimales de sa catégorie."""
-    for path, content in sample_export_files().items():
+#: Montants (M3) : equity, cash, valeur de position, capital, frais et P&L réalisé à 2 décimales.
+MONEY_KEYS = frozenset({"equity", "cash", "value", "initial_capital", "fees", "realized_pnl"})
+
+
+@pytest.mark.parametrize("scenario", ["m1", "m3"])
+def test_rounding_grid(scenario: str) -> None:
+    """R14 : chaque flottant respecte les décimales de sa catégorie (M3 : portefeuilles,
+    `models.json`, leaderboard et signaux enrichis compris)."""
+    files = sample_export_files() if scenario == "m1" else sample_m3_export_files()
+    for path, content in files.items():
+        money = path.startswith("portfolios/") or path == "overview.json"
         for key, value in _floats(json.loads(content)):
-            decimals = 2 if key in TWO_DECIMAL_KEYS else 4
+            two = key in TWO_DECIMAL_KEYS or (money and key in MONEY_KEYS)
+            decimals = 2 if two else 4
             assert round(value, decimals) == value, f"{path} : {key} = {value}"
 
 
