@@ -309,7 +309,7 @@
   - Fini quand : tests verts ; `uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies
     --cov=tradinghelper.portfolio --cov-fail-under=90` vert ; CI verte ; qualité verte.
 
-- [ ] **T25** Documentation — R1, R2, R5
+- [x] **T25** Documentation — R1, R2, R5
   - Tests : `tests/test_repo_hygiene.py::test_claude_md_documents_f07[th paper|portfolio/signals.py|portfolio/paper.py|--cov=tradinghelper.portfolio]`,
     `::test_architecture_documents_f07_files[signals.py|paper.py|SignalAnnotator|on_decision]`.
   - Fichiers :

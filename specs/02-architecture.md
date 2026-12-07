@@ -72,7 +72,7 @@ TradingHelper/
 │   ├── features/    indicators.py, adjusted.py, builder.py, labels.py
 │   ├── strategies/  base.py, registry.py, _common.py, buy_hold.py, random_trader.py, sma_cross.py, ml_classifier.py
 │   ├── backtest/    engine.py, state.py, costs.py (pur), metrics.py (pur), ranking.py (pur), reference.py, walk_forward.py
-│   ├── portfolio/   paper.py (sans E/S : avance les portefeuilles, dérive les signaux de la décision du moteur, F07)
+│   ├── portfolio/   paper.py (sans E/S : avance les portefeuilles, capture la décision du moteur), signals.py (pur : signaux, fusion, latest), F07
 │   ├── models/      dataset.py (pur), evaluate.py (pur), promote.py (pur), train.py, family.py, lgbm.py, errors.py, registry.py
 │   ├── export/      build.py (pur), dashboard.py
 │   └── orchestration/ commit_message.py (pur, message de commit des workflows)
