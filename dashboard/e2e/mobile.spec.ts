@@ -80,3 +80,48 @@ test("page introuvable : lien de retour d'au moins 44 px de haut", async ({ page
 
   await expectTouchTarget(page.getByRole("link", { name: "Retour à l'accueil" }));
 });
+
+const M3_ROUTES = ["#/portfolios", "#/portfolio/lgbm_dir5", "#/models", "#/health"] as const;
+
+for (const hash of M3_ROUTES) {
+  test(`${hash} (m3) : aucun défilement horizontal de la page à 375 px`, async ({ page }) => {
+    await useFixture(page, "m3");
+    await gotoRoute(page, hash);
+    await ready(page);
+    if (hash.startsWith("#/portfolio")) {
+      const chart = hash === "#/portfolios" ? "equity-chart" : "portfolio-chart";
+      await expect(page.getByTestId(chart)).toHaveAttribute("data-series", /\w/);
+    }
+
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
+  test(`${hash} (m3) : cibles tactiles d'au moins 44 × 44 px`, async ({ page }) => {
+    await useFixture(page, "m3");
+    await gotoRoute(page, hash);
+    await ready(page);
+
+    const nav = page.getByRole("navigation", { name: "Navigation principale" }).getByRole("link");
+    for (let i = 0; i < (await nav.count()); i++) await expectTouchTarget(nav.nth(i));
+    const controls = page.locator("main").locator("button, select, input, summary");
+    for (let i = 0; i < (await controls.count()); i++) {
+      const control = controls.nth(i);
+      if (await control.isVisible()) await expectTouchTarget(control);
+    }
+  });
+}
+
+test("la navigation principale tient dans 375 px", async ({ page }) => {
+  await useFixture(page, "m3");
+  await gotoRoute(page, "#/health");
+  await ready(page);
+
+  const links = page.getByRole("navigation", { name: "Navigation principale" }).getByRole("link");
+  await expect(links).toHaveCount(4);
+  for (let i = 0; i < 4; i++) {
+    const box = await links.nth(i).boundingBox();
+    expect(box, "lien visible").not.toBeNull();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(375);
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+  }
+});

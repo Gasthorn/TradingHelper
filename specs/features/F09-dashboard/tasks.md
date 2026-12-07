@@ -664,7 +664,7 @@
 
 ## Exigences transverses, documentation, vérification
 
-- [ ] **T41** Routes M3 : mobile, accessibilité, base, chargement — R9, R8, R5, R10, R2, R25
+- [x] **T41** Routes M3 : mobile, accessibilité, base, chargement — R9, R8, R5, R10, R2, R25
   - Tests (d'abord) : `e2e/mobile.spec.ts` : `scrollWidth <= 375` et cibles ≥ 44 px sur `#/portfolios`,
     `#/portfolio/lgbm_dir5`, `#/models`, `#/health` (fixture `m3`), navigation tenant dans 375 px ;
     `e2e/a11y.spec.ts` : axe (contraste) sur les 4 routes dans les deux thèmes ; `e2e/base.spec.ts` : les 4 routes
@@ -673,6 +673,14 @@
     sur `empty` sans `pageerror`.
   - Fichiers : specs e2e ci-dessus ; corrections CSS éventuelles.
   - Fini quand : e2e vert sur les trois projets (desktop, mobile, base).
+  - Fait (2026-12-07) : mobile (fixture `m3`) : pas de défilement horizontal et cibles ≥ 44 px (liens de navigation,
+    `button`, `select`, `input`, `summary` visibles) sur les 4 routes ; nouveau test « la navigation principale tient
+    dans 375 px », qui a révélé un vrai défaut : la navigation défilait dans sa ligne et « Santé » sortait de l'écran
+    (bord droit à 393 px) → correction CSS : retour à la ligne des liens sous 600 px. a11y : axe contraste sur les 4
+    routes dans les deux thèmes ; base : les 4 routes sous `/TradingHelper/` sans requête hors base ; loading :
+    `portfolios/*` avec `?v=` = empreinte du manifest `m3`, chaque fichier demandé une fois malgré les allers-retours ;
+    empty : les 4 routes rendues sans exception ni alerte. `disclaimer.spec.ts` couvrait déjà les 4 routes (T33). e2e
+    179 (desktop, mobile, base ; deux passes).
 
 - [ ] **T42** [P] Documentation — R23, R24, R25
   - Tests : aucun nouveau ; `tests/test_repo_hygiene.py` vert.

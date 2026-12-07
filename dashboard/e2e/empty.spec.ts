@@ -35,3 +35,21 @@ test("fixture m1 : indicateurs, classement et derniers signaux en état vide (R4
     await expect(section).toContainText(text);
   }
 });
+
+for (const [hash, title] of [
+  ["#/portfolios", "Portefeuilles"],
+  ["#/portfolio/lgbm_dir5", null],
+  ["#/models", "Modèles"],
+  ["#/health", "Santé"],
+] as const) {
+  test(`fixture empty : ${hash} s'affiche sans erreur (R4)`, async ({ page }) => {
+    // Une exception non interceptée fait échouer le test (fixture `consoleErrors`).
+    await useFixture(page, "empty");
+    await gotoRoute(page, hash);
+
+    const heading = page.getByRole("heading", { level: 1 });
+    await expect(heading).toBeVisible();
+    if (title !== null) await expect(heading).toHaveText(title);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+}
