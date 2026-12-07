@@ -623,6 +623,14 @@ def test_imports_of_detects_violation(tmp_path: Path) -> None:
     assert _imports_of(tmp_path, "yfinance") == ["b.py:1"]
 
 
+def test_model_txt_forced_lf() -> None:
+    """F10 T20 : `model.txt` (LightGBM, texte) reste en LF au checkout sous Windows, sinon un
+    `th train` local identique verrait « même identifiant, autre contenu » (F06, `write_model`)."""
+    result = _git("check-attr", "eol", "--", "models/registry/lgbm_dir5_x/model.txt")
+
+    assert result.stdout.strip().endswith("eol: lf")
+
+
 def test_nvmrc_forced_lf() -> None:
     result = _git("check-attr", "eol", "--", "dashboard/.nvmrc")
 

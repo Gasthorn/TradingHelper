@@ -283,7 +283,7 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
     (`git add -A -- <chemins>` devrait déjà suffire).
   - Fini quand : test vert (ou skip sans bash) ; qualité verte.
 
-- [ ] **T20** [P] `model.txt` en fins de ligne LF — R3 (fichiers commités par le weekly ; P4)
+- [x] **T20** [P] `model.txt` en fins de ligne LF — R3 (fichiers commités par le weekly ; P4)
   - Tests (d'abord) : `tests/test_repo_hygiene.py::test_model_txt_forced_lf`
     (`git check-attr eol -- models/registry/x/model.txt` → `eol: lf`).
   - Fichiers : `.gitattributes` (`models/**/*.txt text eol=lf`, avec un commentaire : comparaison octet pour octet par

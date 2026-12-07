@@ -25,3 +25,6 @@ LICENSE text eol=lf
 .python-version text eol=lf
 .gitignore      text eol=lf
 .gitattributes  text eol=lf
+# Modèles LightGBM (F06, texte) : `write_model` compare le contenu octet pour octet ; un
+# `model.txt` passé en CRLF au checkout sous Windows ferait échouer un `th train` local identique.
+models/**/*.txt text eol=lf
