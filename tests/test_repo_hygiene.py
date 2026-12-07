@@ -1008,9 +1008,26 @@ def test_readme_documents_export() -> None:
         "manifest.json",
         "npm run gen:types",
         "aucun fichier n'est écrit",
+        # M3 (T40) : sources lues, registre sous TH_MODELS_DIR, models.json toujours produit.
+        "data/portfolios/",
+        "data/backtests/baselines.json",
+        "data/signals/latest.json",
+        "TH_MODELS_DIR",
+        "portfolios/{strategy_id}.json",
+        "`models.json` est toujours produit",
     ):
         assert expected in readme, expected
     assert "arrivent avec les features F08" not in readme
+    assert "exportées vides" not in readme  # sections M3 désormais remplies
+
+
+def test_claude_md_documents_export_sources() -> None:
+    """F08 (T40) : la commande `th export` de CLAUDE.md cite les sources M3 et `TH_MODELS_DIR`."""
+    claude_md = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    line = next(line for line in claude_md.splitlines() if line.startswith("uv run th export"))
+
+    assert "TH_MODELS_DIR" in line
+    assert "portefeuilles" in line
 
 
 def test_docs_list_export_modules() -> None:

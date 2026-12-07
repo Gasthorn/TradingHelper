@@ -459,11 +459,13 @@
 
 ## Documentation et contrôle réel
 
-- [ ] **T40** Documentation — R1, R13
+- [x] **T40** Documentation — R1, R13
   - Tests : `tests/test_repo_hygiene.py::test_readme_documents_export` étendu (sources M3 lues, `TH_MODELS_DIR`, `models.json`
     toujours produit).
   - Fichiers : `README.md` (section `th export`), `CLAUDE.md` (commande `th export` : sources lues, `TH_MODELS_DIR`).
   - Fini quand : tests verts ; qualité verte.
+  - Note : ajout de `test_repo_hygiene.py::test_claude_md_documents_export_sources` ; README : phrase d'introduction
+    des commandes corrigée (`th paper` est déjà dans le daily depuis F10 ; seules les pages F09 M3 restent à venir).
 
 - [ ] **T41** Contrôle réel sur les données du dépôt (local, sans réseau) — R1, R16–R19
   - Tests : aucun test automatisé. Procédure : `uv run th export --out <tmp>/export` sur le dépôt (5 portefeuilles, registre,

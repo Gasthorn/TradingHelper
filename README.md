@@ -49,8 +49,8 @@ La CLI `th` expose une commande par étape du pipeline. Les commandes disponible
 | `uv run th paper` | Avance les portefeuilles fictifs jusqu'à la dernière séance et publie les signaux du jour (`data/portfolios/`, `data/signals/`). |
 | `uv run th commit-message --kind daily --since T0` | Affiche le message de commit des données d'un run démarré à `T0` (utilisé par les workflows, voir [Mise en service](#mise-en-service)). |
 
-Le dashboard des portefeuilles et l'appel de `th paper` par le workflow quotidien arrivent avec le jalon M3
-(F08 à F10, voir la [roadmap](specs/roadmap.md)).
+`th export` produit déjà les portefeuilles et les modèles ; leurs pages du dashboard arrivent avec le jalon M3
+de F09 (voir la [roadmap](specs/roadmap.md)).
 
 ### `th ingest`
 
@@ -130,16 +130,33 @@ violation : `uv run th ingest --symbols X --full`.
 ### `th export`
 
 Transforme les données du dépôt en fichiers JSON compacts pour le dashboard
-([contrat §7](specs/03-data-contracts.md)), **sans modifier** `data/` et sans appel réseau :
+([contrat §7](specs/03-data-contracts.md)), **sans modifier** `data/` ni le registre de modèles, et sans
+appel réseau.
+
+Sources lues : les prix (`data/raw/prices/`), les 10 derniers rapports de run (`data/runs/`), les signaux
+(`data/signals/`, dont `data/signals/latest.json`), les portefeuilles fictifs (`data/portfolios/`), le backtest
+de référence (`data/backtests/baselines.json`) et le registre de modèles (`models/registry/`, ou le dossier de
+`TH_MODELS_DIR`). Une source absente donne une section vide ; une source illisible ou hors contrat fait
+échouer l'export (code 1). Seuls les portefeuilles des stratégies de `config/strategies.yaml` (actives ou non)
+sont exportés, et seules les model cards des modèles non supprimés.
+
+Fichiers produits :
 
 - `manifest.json` : date des données (`data_as_of`, celle du symbole le plus en retard), SHA git, symboles,
-  et empreinte de chaque fichier (le dashboard s'en sert pour invalider son cache) ;
-- `overview.json` : dernier cours, variation du jour et 60 dernières clôtures par symbole ;
+  stratégies exportées (modèle champion et Sharpe hors échantillon) et empreinte de chaque fichier (le
+  dashboard s'en sert pour invalider son cache) ;
+- `overview.json` : dernier cours, variation du jour et 60 dernières clôtures par symbole ; classement des
+  stratégies (baselines comprises), meilleure stratégie sur 30 jours et derniers signaux avec leur modèle ;
 - `tickers/{SYMBOLE}.json` : OHLCV, SMA 20/50/200, bandes de Bollinger, RSI 14 et signaux BUY/SELL ;
-- `health.json` : fraîcheur de chaque symbole, résumé des 10 derniers rapports de run, avertissements qualité.
+- `portfolios/{strategy_id}.json` : courbes d'equity et de drawdown, positions, 250 derniers trades,
+  événements (dont les changements de modèle) et métriques live calculées par le moteur de backtest ;
+- `models.json` : model cards (métriques hors échantillon, calibration), statut et promotion de chaque modèle,
+  distribution des random traders ;
+- `health.json` : fraîcheur de chaque symbole, résumé des 10 derniers rapports de run (dont `th paper`),
+  avertissements qualité.
 
-Les sections qui dépendent de features pas encore livrées (classement, portefeuilles, modèles) sont
-exportées vides. Le JSON est minifié et les nombres arrondis (prix à 4 décimales, RSI à 2).
+`models.json` est toujours produit, vide sans registre ni backtest de référence. Le JSON est minifié et les
+nombres arrondis (prix à 4 décimales, montants à 2, ratios et métriques à 4, RSI à 2).
 
 ```bash
 uv run th export                       # vers dashboard/public/data/ (dossier par défaut)
