@@ -652,7 +652,7 @@ class LeaderboardRow(_Contract):
 
     strategy_id: str
     kind: StrategyKind
-    equity: Num
+    equity: Num | None  # None avant la première séance du portefeuille
     return_30d: Num | None
     sharpe_oos: Num | None
     random_percentile: Num | None

@@ -1107,6 +1107,19 @@ def test_overview_m3_rows_typed() -> None:
     assert overview.latest_signals[0].model_id == "lgbm_dir5_20261122_ab12cd"
 
 
+def test_leaderboard_equity_nullable() -> None:
+    """R16 : `equity` nul avant la première séance du portefeuille, mais toujours présent."""
+    data = _overview_example()
+    row = {"strategy_id": "lgbm_dir5", "kind": "model", "equity": None, "return_30d": None,
+           "sharpe_oos": None, "random_percentile": None}  # fmt: skip
+    data["leaderboard"] = [row]
+
+    assert OverviewFile.model_validate(data).leaderboard[0].equity is None
+    del row["equity"]
+    with pytest.raises(ValidationError, match="equity"):
+        OverviewFile.model_validate(data)
+
+
 def test_export_signal_extends_signal() -> None:
     """P8 : un signal exporté est un signal du §4 plus le modèle et sa performance."""
     assert issubclass(ExportSignal, Signal)

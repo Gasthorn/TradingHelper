@@ -29,7 +29,7 @@ export interface OverviewTicker {
 export interface LeaderboardRow {
   strategy_id: string;
   kind: "baseline" | "model";
-  equity: number;
+  equity: number | null;
   return_30d: number | null;
   sharpe_oos: number | null;
   random_percentile: number | null;

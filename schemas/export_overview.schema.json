@@ -165,8 +165,15 @@
           "type": "string"
         },
         "equity": {
-          "title": "Equity",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Equity"
         },
         "return_30d": {
           "anyOf": [
