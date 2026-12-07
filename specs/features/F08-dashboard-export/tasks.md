@@ -381,7 +381,7 @@
     (tests M1 adaptés aux nouvelles signatures, assertions M1 inchangées).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T34** `health.json` : résumé `paper` — R12
+- [x] **T34** `health.json` : résumé `paper` — R12
   - Tests : `test_build.py::test_health_summarises_last_paper_execution` (deux exécutions : seule la dernière est résumée,
     comptes par statut, `failed` trié), `::test_health_paper_null_when_absent`, `::test_health_paper_without_signal_date`.
   - Fichiers : `export/build.py` (`_paper_summary`, `build_health`), `tests/export/test_build.py`.

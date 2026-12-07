@@ -49,6 +49,7 @@ from tradinghelper.schemas import (
     ExportSignal,
     HealthFile,
     HealthIngest,
+    HealthPaper,
     HealthRun,
     HealthTicker,
     HealthValidate,
@@ -64,6 +65,7 @@ from tradinghelper.schemas import (
     ModelsFile,
     OverviewFile,
     OverviewTicker,
+    PaperRun,
     PercentileSummary,
     PortfolioEvent,
     PortfolioExportFile,
@@ -250,6 +252,21 @@ def _validate_summary(run: ValidateRun) -> HealthValidate:
     )
 
 
+def _paper_summary(run: PaperRun) -> HealthPaper:
+    """Résumé d'une exécution `paper` (R12 `[M3]`) : stratégies comptées par statut, échecs."""
+    statuses = Counter(result.status for result in run.strategies)
+    return HealthPaper(
+        exit_code=run.exit_code,
+        signal_date=run.signal_date,
+        signals_written=run.signals_written,
+        created=statuses["created"],
+        advanced=statuses["advanced"],
+        unchanged=statuses["unchanged"],
+        pending_inception=statuses["pending_inception"],
+        failed=sorted(r.strategy_id for r in run.strategies if r.status == "failed"),
+    )
+
+
 def build_health(
     targets: Sequence[str],
     last_dates: Mapping[str, date],
@@ -259,7 +276,8 @@ def build_health(
     calendar: NyseCalendar,
 ) -> HealthFile:
     """`health.json` (R12) : fraîcheur de chaque cible (univers + benchmark, dans l'ordre reçu),
-    résumé des `HEALTH_RUNS` rapports les plus récents (dernière exécution de chaque section) et
+    résumé des `HEALTH_RUNS` rapports les plus récents (dernière exécution de chaque section,
+    `paper` compris) et
     avertissements de la dernière exécution `validate` du rapport le plus récent qui en a une."""
     recent = sorted(reports, key=lambda report: report.session_date, reverse=True)[:HEALTH_RUNS]
     runs = [
@@ -267,7 +285,7 @@ def build_health(
             session_date=report.session_date,
             ingest=_ingest_summary(report.ingest[-1]) if report.ingest else None,
             validate_=_validate_summary(report.validate_[-1]) if report.validate_ else None,
-            paper=None,  # résumé `paper` : F08 T34
+            paper=_paper_summary(report.paper[-1]) if report.paper else None,
         )
         for report in recent
     ]

@@ -1525,3 +1525,68 @@ def test_manifest_strategies_match_leaderboard() -> None:
     model = next(s for s in manifest.strategies if s.id == "lgbm_dir5")
     assert model.model_id == CHAMPION_ID
     assert {s.model_id for s in manifest.strategies if s.kind == "baseline"} == {None}
+
+
+# --- `health.json` : résumé `paper` (M3, R12, T34) ----------------------------------------------
+
+
+def _paper_run(
+    started: str, strategies: list[tuple[str, str]], *, signal_date: str | None = "2026-12-04"
+) -> dict[str, Any]:
+    """Exécution `paper` (§6) ; `strategies` = `(strategy_id, statut)`."""
+
+    def result(sid: str, status: str) -> dict[str, Any]:
+        moved = status in ("created", "advanced")
+        return {"strategy_id": sid, "status": status, "sessions": 1 if moved else 0,
+                "as_of": None if status == "pending_inception" else "2026-12-04",
+                "model_id": None, "error": "Boom: x" if status == "failed" else None}  # fmt: skip
+
+    failed = signal_date is None or any(status == "failed" for _sid, status in strategies)
+    return {
+        "started_at": started, "finished_at": started, "duration_s": 0.0,
+        "exit_code": 1 if failed else 0, "signal_date": signal_date,
+        "signals_written": signal_date is not None,
+        "strategies": [result(sid, status) for sid, status in sorted(strategies)],
+    }  # fmt: skip
+
+
+def test_health_summarises_last_paper_execution() -> None:
+    """Seule la dernière exécution `paper` est résumée : comptes par statut, échecs triés."""
+    first = _paper_run("2026-12-04T22:30:00Z", [("buy_hold", "failed")])
+    last = _paper_run(
+        "2026-12-04T23:10:00Z",
+        [("buy_hold", "advanced"), ("buy_hold_spy", "created"), ("lgbm_dir5", "failed"),
+         ("random_s42", "unchanged"), ("sma_cross", "pending_inception"),
+         ("alpha", "failed")],
+    )  # fmt: skip
+
+    health = _health({"AAPL": S}, [_report(S, paper=[first, last])])
+
+    paper = health.runs[0].paper
+    assert paper is not None
+    assert (paper.exit_code, paper.signal_date, paper.signals_written) == (
+        1,
+        date(2026, 12, 4),
+        True,
+    )
+    assert (paper.created, paper.advanced, paper.unchanged, paper.pending_inception) == (1, 1, 1, 1)
+    assert paper.failed == ["alpha", "lgbm_dir5"]
+
+
+def test_health_paper_null_when_absent() -> None:
+    health = _health({"AAPL": S}, [_report(S, paper=[_paper_run("2026-12-04T22:30:00Z", [])]),
+                                   _report(CAL.shift(S, -1))])  # fmt: skip
+
+    assert [run.paper is not None for run in health.runs] == [True, False]
+
+
+def test_health_paper_without_signal_date() -> None:
+    """Données inutilisables (`MarketDataError`) : code 1, aucun signal, aucune stratégie."""
+    run = _paper_run("2026-12-04T22:30:00Z", [], signal_date=None)
+
+    paper = _health({"AAPL": S}, [_report(S, paper=[run])]).runs[0].paper
+
+    assert paper is not None
+    assert (paper.exit_code, paper.signal_date, paper.signals_written, paper.failed) == (
+        1, None, False, [],
+    )  # fmt: skip
