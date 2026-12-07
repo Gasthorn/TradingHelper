@@ -332,7 +332,9 @@ sont indentés pour la lecture.
 `git_sha` = `TH_GIT_SHA`, sinon `git rev-parse HEAD`, sinon `GITHUB_SHA`, sinon `null` (F08 R11, F10 R8). `files` : tous les fichiers produits sauf le manifest,
 triés par `path` ; `sha256` = 16 premiers caractères hexadécimaux. M3 : `strategies` =
 `[{ "id": "lgbm_dir5", "kind": "model", "model_id": "lgbm_dir5_20261122_ab12cd", "sharpe_oos": 1.1 }]`
-(`kind ∈ {baseline, model}`, `model_id` à `null` pour une baseline).
+(`kind ∈ {baseline, model}`, `model_id` à `null` pour une baseline). Une entrée par stratégie exportée
+(`config/strategies.yaml` et portefeuille présent, F08 Définitions), triées par `id`, mêmes valeurs que le
+`leaderboard`.
 
 ### `tickers/{SYMBOL}.json`
 Format colonnes : chaque tableau de `series` a la même longueur ; valeurs de warm-up à `null`.
@@ -380,7 +382,12 @@ recopiée du signal, `null` pour une baseline (§4, F07 R17).
 `spark` : 60 dernières clôtures au plus ; `change_1d` à `null` s'il n'y a qu'une barre. M3 : ligne de `leaderboard` =
 `{ "strategy_id", "kind", "equity", "return_30d", "sharpe_oos", "random_percentile" }` (baselines toujours présentes, P3) ;
 `latest_signals` = signaux de `latest.json` (§4), qui portent leur `model_id`, enrichis du `sharpe_oos` de ce
-modèle (P8).
+modèle (P8). Lignes du `leaderboard` triées par `strategy_id` ; `equity` = dernière equity (`null` avant la première
+séance) ; `return_30d` = `equity(as_of) / equity(t₀) − 1`, `t₀` = dernière ligne datée au plus tard `as_of − 30 jours`
+(`null` si le portefeuille a moins de 30 jours) ; `sharpe_oos` et `random_percentile` : champion (model card,
+`promotion`) pour un modèle, `models.json.reference` pour une baseline, `null` sinon. `sharpe_oos` d'un signal :
+model card de son `model_id` (`null` si supprimée), Sharpe de référence pour une baseline.
+`kpis.best_strategy_30d` : plus grand `return_30d` (égalité : plus petit `strategy_id`), `null` si aucun.
 
 ### `health.json`
 ```json
@@ -395,7 +402,9 @@ modèle (P8).
     {
       "session_date": "2026-11-23",
       "ingest": { "exit_code": 0, "ok": 20, "unchanged": 0, "failed": 1, "history_rewritten": ["AAPL"] },
-      "validate": { "exit_code": 0, "violations": 0, "warnings": 2 }
+      "validate": { "exit_code": 0, "violations": 0, "warnings": 2 },
+      "paper": { "exit_code": 0, "signal_date": "2026-11-23", "signals_written": true, "created": 0,
+                 "advanced": 5, "unchanged": 0, "pending_inception": 0, "failed": [] }
     }
   ],
   "quality_warnings": [
@@ -407,12 +416,92 @@ modèle (P8).
 `last_session` = `S` au moment de l'export. `tickers` : univers + benchmark ; `stale` comme F02 (`last_date < S − 3
 séances`, `true` sans fichier). `runs` : 10 rapports les plus récents, par `session_date` décroissante, résumés depuis la
 dernière exécution de chaque section (`null` si absente). `quality_warnings` : avertissements (format §6) de la dernière
-exécution `validate` du rapport le plus récent qui en contient une, 100 au plus.
+exécution `validate` du rapport le plus récent qui en contient une, 100 au plus. `paper` (M3) : dernière exécution
+`paper` du rapport (§6), stratégies comptées par statut, `failed` = identifiants en échec triés ; `null` si absente.
 
-### `portfolios/{strategy_id}.json` et `models.json` (M3)
-Format détaillé à fixer avant l'implémentation M3 de F08, une fois réglés les pré-requis listés dans la spec F08
-(`model_switch` et `pending_orders` en §3, réglés par F04/F07 ; calibration en §5 ; la distribution des random
-traders est fixée en §8).
+### `portfolios/{strategy_id}.json` (M3)
+Modèle `PortfolioExportFile`. Un fichier par stratégie exportée.
+```json
+{
+  "schema_version": 1,
+  "strategy_id": "lgbm_dir5",
+  "kind": "model",
+  "model_id": "lgbm_dir5_20261204_ab12cd",
+  "inception": "2026-12-04",
+  "initial_capital": 10000.0,
+  "as_of": "2026-12-08",
+  "cash": 7798.0,
+  "equity": {
+    "date":     ["2026-12-04", "2026-12-07", "2026-12-08"],
+    "equity":   [10000.0, 10031.4, 9987.12],
+    "drawdown": [0.0, 0.0, -0.0044]
+  },
+  "positions": [
+    { "symbol": "AAPL", "qty": 10, "avg_cost": 220.1, "last_close": 223.34, "value": 2233.4, "weight": 0.2236 }
+  ],
+  "trades": [
+    { "date": "2026-12-07", "symbol": "AAPL", "side": "BUY", "qty": 10, "price": 220.1, "fees": 1.0,
+      "reason": "signal p=0.67", "realized_pnl": null }
+  ],
+  "trades_total": 1,
+  "pending_orders": [
+    { "decided_on": "2026-12-08", "symbol": "MSFT", "side": "BUY", "qty": 4, "reason": "signal p=0.61" }
+  ],
+  "events": [
+    { "date": "2026-12-07", "type": "model_switch", "symbol": null, "value": null,
+      "from_model_id": null, "to_model_id": "lgbm_dir5_20261204_ab12cd" }
+  ],
+  "events_total": 1,
+  "metrics": { "total_return": -0.0013, "cagr": null, "sharpe": null, "max_drawdown": -0.0044, "…": "…" }
+}
+```
+`model_id` : champion courant de la famille (§5) pour un modèle, `null` sans champion ou pour une baseline. `as_of` à
+`null` et colonnes vides avant la première séance. `equity` en colonnes de même longueur : `drawdown` = `equity /
+max(equity jusqu'à t) − 1` (`backtest.metrics.drawdown_series`) ; le cash du §3 n'est pas exporté. `positions` : §3
+plus `value = qty × last_close` et `weight = value / equity`, triées par symbole (part du cash = `cash / equity`).
+`trades` : 250 plus récents, dans l'ordre du §3, `trades_total` = nombre total ; `events` : tous les `model_switch` et
+les 100 autres événements les plus récents, dans l'ordre du §3, `events_total` = nombre total. `metrics` : toutes les
+métriques de F04 R18, calculées par `backtest.metrics.compute` sur le portefeuille complet (`benchmark` = `adj_close`
+du benchmark, `reference` = courbe du portefeuille `buy_hold` s'il existe, `rf` = `risk_free_rate`).
+
+### `models.json` (M3)
+Modèle `ModelsFile`. Toujours produit, `reference: null` et `families: []` sans source.
+```json
+{
+  "schema_version": 1,
+  "ranking_metric": "sharpe",
+  "reference": {
+    "period": ["2015-01-05", "2026-12-04"],
+    "generated_at": "2026-12-05T03:20:41Z",
+    "baselines": [
+      { "strategy_id": "buy_hold", "type": "buy_hold", "seed": null, "random_percentile": 0.97,
+        "metrics": { "sharpe": 1.21, "cagr": 0.2895, "max_drawdown": -0.3312, "…": "…" } }
+    ],
+    "random": {
+      "p_trade": 0.1,
+      "n_seeds": 100,
+      "percentiles": { "sharpe": { "p5": 0.41, "p25": 0.58, "p50": 0.66, "p75": 0.74, "p95": 0.88 }, "…": {} }
+    }
+  },
+  "families": [
+    {
+      "family": "lgbm_dir5",
+      "champion": null,
+      "models": [
+        { "status": "candidate",
+          "promotion": { "evaluated_on": "2026-12-04", "promoted": false, "random_percentile": 0.99, "…": "…" },
+          "card": { "schema_version": 1, "model_id": "lgbm_dir5_20261204_55c0e9", "…": "model card du §5" } }
+      ]
+    }
+  ]
+}
+```
+`reference` : `baselines.json` (§8), `null` s'il est absent ; toutes ses baselines (P3), avec `random_percentile` =
+`backtest.ranking.random_percentile` de leur `sharpe` dans `random.metrics.sharpe` ; `random` réduit aux percentiles
+(boîtes à moustaches F09). `families` : familles de `registry.json` triées par nom ; `models` : modèles non supprimés
+(`deleted: false`), par séance décroissante puis `model_id`, avec statut, `promotion` (§5) et model card complète.
+`oos_equity.json` n'est pas exporté. Arrondis de la grille commune (métriques et calibration à 4 décimales,
+`max_drawdown_duration` entier, montants de `backtest_config` à 2).
 
 ## 8. Backtests de référence — `data/backtests/baselines.json`
 Produit par `th backtest random` (F05 R13–R16), commité par `weekly-train` (F10). Modèle pydantic `BaselinesFile` dans

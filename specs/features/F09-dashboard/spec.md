@@ -229,8 +229,9 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 ## Pré-requis de contrat pour M3 (à régler dans F08 / §7 avant l'implémentation `[M3]`)
 - Formats `portfolios/{strategy_id}.json` et `models.json` (déjà listés par F08) : ils DOIVENT fournir date de création,
   equity, drawdown, positions, trades, `model_switch` (date, ancien et nouveau `model_id`), métriques live, percentiles
-  5/25/50/75/95 par métrique et calibration par décile, conformément à R19–R21.
-- `health.json` : `runs` à étendre à la section `paper` (statut par étape, R22) — section définie par F07 R14 (contrat §6) ; il n'y a pas de section `signal` (une seule commande `th paper`).
+  5/25/50/75/95 par métrique et calibration par décile, conformément à R19–R21 — réglé : contrat §7 (plan M3 de F08,
+  2026-12-07).
+- `health.json` : `runs` à étendre à la section `paper` (statut par étape, R22) — section définie par F07 R14 (contrat §6) ; il n'y a pas de section `signal` (une seule commande `th paper`). Réglé : `runs[].paper` (F08 R12, contrat §7).
 - Confiance `null` des signaux et marqueurs des baselines (§4, §7) : « — » (`formatConfidence`) ; adaptation M1 portée par F07 R17.
 
 ## Décisions (validées le 2026-11-25)

@@ -3,7 +3,7 @@
 > Généré par `/spec-plan`. À relire et valider avant `/spec-tasks`.
 > **Portée** : ce plan détaille les exigences `[M1]`. Les exigences `[M3]` (R16–R18 et la partie M3 de R19) ne sont
 > qu'esquissées : leur conception dépend des pré-requis de contrat listés dans la spec. Le plan sera complété avant le
-> découpage des tâches M3.
+> découpage des tâches M3. **Complété le 2026-12-07 : voir « Plan M3 » en fin de fichier.**
 
 ## Résumé de l'approche
 F08 ajoute la commande `th export`, qui lit les données du dépôt **sans les modifier** et produit les fichiers du
@@ -394,3 +394,329 @@ même schéma que `schemas/` (fichiers générés + contrôle de synchronisation
 
 ## Questions pour l'humain
 Aucune pour M1.
+
+---
+
+# Plan M3 — export complet (R16–R19, 2026-12-07)
+
+> Généré par `/spec-plan F08 (partie M3)`. Complète le plan M1 ci-dessus sans le modifier : les modules, la lecture
+> des sources, le rendu minifié et le remplacement du dossier restent tels quels. Validé le 2026-12-07.
+
+## Résumé de l'approche M3
+Les pré-requis de contrat §3, §4, §5 et §8 sont réglés (F04–F07). Il reste à **fixer les formats §7** de
+`portfolios/{strategy_id}.json` et `models.json` (dernier pré-requis de la spec), puis à remplir les sections M3 :
+
+1. **Nouvelles sources** (`export/dashboard.py`) : `data/portfolios/*.json` (`PortfolioFile`),
+   `data/backtests/baselines.json` (`BaselinesFile`), `models/registry/registry.json` (`Registry`) et le
+   `model_card.json` de chaque modèle non supprimé (`ModelCard`). Même règle que M1 (R13) : source absente → section
+   vide, source invalide → code 1 avec la liste de tous les fichiers fautifs. Le registre est lu sous
+   `models_dir()` (`TH_MODELS_DIR`), le reste sous `TH_DATA_DIR`.
+2. **Stratégies exportées** : celles de `config/strategies.yaml` (actives ou non) qui ont un portefeuille. Un
+   portefeuille orphelin (stratégie retirée de la config) n'est pas exporté, comme un fichier de prix orphelin.
+   `kind = "model"` pour le type `ml_classifier`, `"baseline"` sinon.
+3. **Construction pure** (`export/build.py`) : `build_portfolio`, `build_models`, `build_strategy_summaries`
+   (leaderboard, stratégies du manifest, KPI) et `enrich_signals`. Les métriques live viennent de
+   `backtest.metrics.compute`, les percentiles random de `backtest.ranking` : aucun calcul de métrique dans `export/`.
+4. **Une seule fonction ajoutée au moteur** : `metrics.drawdown_series(equity)`, la courbe de drawdown, dont
+   `_drawdown` dérive déjà le minimum. Ainsi la courbe exportée et `max_drawdown` ont une seule définition (R17).
+5. **`health.json`** : résumé de la section `paper` du rapport de run (pré-requis F09 R22, voir point 2 à valider).
+
+## Formats proposés (contrat §7, à reporter dans `03-data-contracts.md`)
+
+### `portfolios/{strategy_id}.json` (`PortfolioExportFile`, < 200 Ko)
+```json
+{
+  "schema_version": 1,
+  "strategy_id": "lgbm_dir5",
+  "kind": "model",
+  "model_id": "lgbm_dir5_20261204_ab12cd",
+  "inception": "2026-12-04",
+  "initial_capital": 10000.0,
+  "as_of": "2026-12-08",
+  "cash": 7798.0,
+  "equity": {
+    "date":     ["2026-12-04", "2026-12-07", "2026-12-08"],
+    "equity":   [10000.0, 10031.4, 9987.12],
+    "drawdown": [0.0, 0.0, -0.0044]
+  },
+  "positions": [
+    { "symbol": "AAPL", "qty": 10, "avg_cost": 220.1, "last_close": 223.34, "value": 2233.4, "weight": 0.2236 }
+  ],
+  "trades": [
+    { "date": "2026-12-07", "symbol": "AAPL", "side": "BUY", "qty": 10, "price": 220.1, "fees": 1.0,
+      "reason": "signal p=0.67", "realized_pnl": null }
+  ],
+  "trades_total": 1,
+  "pending_orders": [
+    { "decided_on": "2026-12-08", "symbol": "MSFT", "side": "BUY", "qty": 4, "reason": "signal p=0.61" }
+  ],
+  "events": [
+    { "date": "2026-12-07", "type": "model_switch", "symbol": null, "value": null,
+      "from_model_id": null, "to_model_id": "lgbm_dir5_20261204_ab12cd" }
+  ],
+  "events_total": 1,
+  "metrics": { "total_return": -0.0013, "cagr": null, "sharpe": null, "max_drawdown": -0.0044, "…": "…" }
+}
+```
+- `model_id` : champion courant de la famille (`registry.json`) pour une stratégie ML, `null` sans champion ou pour une
+  baseline. `as_of` à `null` et colonnes vides tant qu'aucune séance n'a été simulée.
+- `equity` en colonnes, comme `tickers/*` : `equity` est un montant (2 décimales), `drawdown = equity / max(equity
+  jusqu'à t) − 1` (4 décimales, `metrics.drawdown_series`). La colonne `cash` du §3 n'est pas exportée : elle ne sert
+  qu'à `exposure`, déjà dans `metrics`.
+- `positions` : contrat §3, plus `value = qty × last_close` (montant) et `weight = value / equity` (ratio), triées par
+  symbole. La part du cash vaut `cash / equity`, et l'affichage de F09 R20 se fait sans calcul de métrique.
+- `trades` : les **250 plus récents** dans l'ordre du fichier, `trades_total` = nombre total. `events` : tous les
+  `model_switch` et les **100 autres événements les plus récents**, dans l'ordre du fichier, avec `events_total`
+  (point 3 à valider).
+- `metrics` : `metrics.compute(equity_curve, trades, benchmark, reference, rf)` sur le portefeuille complet.
+  `benchmark` = `adj_close` du benchmark, `reference` = courbe du portefeuille `buy_hold` s'il existe (sinon
+  `excess_vs_buy_hold` vaut `null`), `rf` = `backtest.risk_free_rate`. Arrondies à 4 décimales, `max_drawdown_duration`
+  reste entier.
+- Arrondis : prix (`avg_cost`, `last_close`, `price`) 4 décimales ; montants (`initial_capital`, `cash`, `equity`,
+  `value`, `fees`, `realized_pnl`) 2 ; ratios 4 ; quantités entières.
+
+### `models.json` (`ModelsFile`, < 200 Ko)
+```json
+{
+  "schema_version": 1,
+  "ranking_metric": "sharpe",
+  "reference": {
+    "period": ["2015-01-05", "2026-12-04"],
+    "generated_at": "2026-12-05T03:20:41Z",
+    "baselines": [
+      { "strategy_id": "buy_hold", "type": "buy_hold", "seed": null, "random_percentile": 0.97,
+        "metrics": { "sharpe": 1.21, "cagr": 0.2895, "max_drawdown": -0.3312, "…": "…" } }
+    ],
+    "random": {
+      "p_trade": 0.1, "n_seeds": 100,
+      "percentiles": { "sharpe": { "p5": 0.41, "p25": 0.58, "p50": 0.66, "p75": 0.74, "p95": 0.88 }, "…": {} }
+    }
+  },
+  "families": [
+    {
+      "family": "lgbm_dir5",
+      "champion": null,
+      "models": [
+        { "status": "candidate", "promotion": { "evaluated_on": "2026-12-04", "promoted": false,
+            "random_percentile": 0.99, "failed": ["excess_vs_buy_hold"], "…": "…" },
+          "card": { "model_id": "lgbm_dir5_20261204_55c0e9", "…": "model card du §5, métriques arrondies" } }
+      ]
+    }
+  ]
+}
+```
+- `reference` : contenu de `baselines.json` (§8), `null` s'il est absent. Les baselines y sont **toutes**, triées
+  (P3). `random_percentile` d'une baseline = `ranking.random_percentile(metrics.sharpe, random.metrics.sharpe)`.
+  `random` garde les percentiles seulement (boîtes à moustaches F09 Q3), pas les valeurs par seed.
+- `families` : une entrée par famille de `registry.json`, triées par nom. `models` = modèles **non supprimés**
+  (`deleted: false`, au plus 5 plus le champion, F06 R10), par séance décroissante. Chaque modèle porte son statut,
+  sa `promotion` (§5, `null` si non évalué) et sa model card complète (champs du §5, F09 R21), métriques et calibration
+  arrondies à 4 décimales. `oos_equity.json` n'est pas exporté (≈ 60 Ko par modèle, non requis par R18 ni F09).
+- Le fichier est **toujours produit**, avec `reference: null` et `families: []` sans source (point 4 à valider).
+
+### Compléments des fichiers M1
+- `overview.json` :
+  - `leaderboard` : une ligne par stratégie exportée, triée par `strategy_id`. `equity` = dernière equity (`null`
+    avant la première séance) ; `return_30d` (Définitions ci-dessous) ;
+  - `sharpe_oos` et `random_percentile` : ceux du champion (model card, `promotion.random_percentile`) pour un modèle,
+    ceux de `models.json.reference` pour une baseline, `null` sinon ;
+  - `kpis.best_strategy_30d` : stratégie de plus grand `return_30d`, baselines comprises (égalité : plus petit
+    `strategy_id`), `null` si aucune n'a de `return_30d` ;
+  - `latest_signals` : signaux de `data/signals/latest.json` (absent → liste vide), dans leur ordre. `sharpe_oos` =
+    Sharpe OOS de la model card de `model_id` pour un signal de modèle (`null` si la card a été supprimée), celui de la
+    baseline dans `baselines.json` pour un signal de baseline (point 5 à valider).
+- `manifest.json` : `strategies` = mêmes stratégies, mêmes `kind`, `model_id` et `sharpe_oos` que le leaderboard.
+- `health.json` : `runs[].paper` = résumé de la dernière exécution `paper` du rapport (`exit_code`, `signal_date`,
+  `signals_written`, nombre de stratégies par statut, identifiants en échec), `null` si absente.
+
+### Définitions à ajouter à la spec
+- **`return_30d`** = `equity(as_of) / equity(t₀) − 1`, où `t₀` est la dernière ligne de la courbe datée au plus tard
+  `as_of − 30 jours calendaires`. Vaut `null` si le portefeuille a moins de 30 jours (point 1 à valider).
+- **Stratégie exportée** : présente dans `config/strategies.yaml` et ayant un fichier `data/portfolios/{id}.json`.
+- **`sharpe_oos`** : Sharpe hors échantillon de la stratégie : walk-forward pour un modèle (§5), période de référence
+  de `baselines.json` pour une baseline (§8). Les deux périodes coïncident à données et `train_years` égaux (§5).
+
+## Vérification constitution (M3)
+| Principe | Impact | Comment il est respecté |
+|---|---|---|
+| P1 | Faible | L'export ne fait que relire des états déjà simulés ; aucune donnée future n'est utilisée. `return_30d` et le drawdown à `t` ne dépendent que des points `≤ t`. |
+| P2 | **Fort** | Métriques live via `backtest.metrics.compute`, drawdown via `metrics.drawdown_series`, percentiles via `backtest.ranking`. Test : métriques exportées égales à `compute` sur la même courbe, et aucun calcul statistique dans `export/` (test de structure : `export/build.py` n'importe ni `numpy.percentile` ni de fonction de métrique hors `backtest`). |
+| P3 | **Fort** | Toute baseline ayant un portefeuille figure dans `leaderboard` et `manifest.strategies` ; toutes celles de `baselines.json` dans `models.json` ; test dédié avec les 4 baselines. Le leaderboard n'est pas filtré par performance. |
+| P4 | Moyen | Sortie déterministe (R15) : tris explicites (stratégies, familles, modèles), troncatures sur l'ordre du fichier. Le générateur de portefeuille synthétique utilise un `Generator` seedé. |
+| P5 | **Fort** | Toutes les nouvelles sources sont validées par leur modèle (`PortfolioFile`, `BaselinesFile`, `Registry`, `ModelCard`). Une source invalide → code 1 (R13). Nouveaux schémas `export_portfolio` et `export_models` générés par `th schemas`, types TS régénérés (R4, R5). |
+| P6 | Moyen | Coût ajouté : une passe `compute` par portefeuille (5) et la lecture de ≤ 6 model cards par famille. Négligeable devant les 21 fiches ticker (mesure R19). |
+| P7 | Moyen | Une model card absente pour un modèle non supprimé du registre est une erreur de source (code 1, P5) : le déploiement est bloqué plutôt que d'afficher un registre incohérent. Le portefeuille d'une stratégie ML sans champion s'exporte normalement (`model_id: null`, en cash). |
+| P8 | **Fort** | Chaque signal exporté porte `model_id` et `sharpe_oos` ; chaque stratégie du manifest son modèle et sa performance (R16). Test : signal ML → Sharpe de la card ; baseline → Sharpe de référence. |
+| P9 | Moyen | `mypy --strict`, fonctions pures testées unitairement. `metrics.drawdown_series` testée et couverte par la couverture ≥ 90 % de `backtest`. |
+
+## Fichiers (M3)
+| Fichier | Action | Rôle |
+|---|---|---|
+| `specs/03-data-contracts.md` | modifier | §7 : formats `portfolios/*`, `models.json`, compléments de `overview`, `manifest` et `health` (`paper`). |
+| `specs/features/F08-dashboard-export/spec.md` | modifier | Définitions (`return_30d`, stratégie exportée, `sharpe_oos`), R12 complétée (`paper`, `[M3]`), troncatures de R17, pré-requis §7 réglé, décisions Q10–Q14. |
+| `src/tradinghelper/backtest/metrics.py` | modifier | `drawdown_series(equity) -> FloatArray`, réutilisée par `_drawdown`. |
+| `src/tradinghelper/schemas.py` | modifier | `PortfolioExportFile` (+ `EquityColumns`, `ExportPosition`), `ModelsFile` (+ `ReferenceSummary`, `ExportBaseline`, `RandomSummary`, `ExportFamily`, `ExportModel`), `HealthPaper` ; `LeaderboardRow.equity` facultatif ; `SCHEMA_MODELS` étendu. |
+| `schemas/export_portfolio.schema.json`, `schemas/export_models.schema.json`, `schemas/export_health.schema.json`, `schemas/export_overview.schema.json` | générer | `uv run th schemas`. |
+| `src/tradinghelper/export/build.py` | modifier | `build_portfolio`, `build_models`, `strategy_summaries`, `return_30d`, `enrich_signals`, `build_overview` / `build_manifest` / `build_health` étendus. |
+| `src/tradinghelper/export/dashboard.py` | modifier | `Sources` étendu (portefeuilles, baselines, registre, cards, `latest.json`) ; lecture et validation ; `render_files` produit `portfolios/*` et `models.json` ; `export()` reçoit `strategies`, `backtest` et `models_root`. |
+| `src/tradinghelper/cli.py` | modifier | `th export` passe `config.strategies`, `config.backtest`, `models_dir()` ; docstring (sources lues). |
+| `dashboard/src/types/*.ts` | générer | `npm run gen:types`. |
+| `tests/backtest/test_metrics.py` | modifier | `drawdown_series` : valeurs, cohérence avec `max_drawdown`. |
+| `tests/export/test_build.py` | modifier | Tests unitaires des nouvelles fonctions (traçabilité ci-dessous). |
+| `tests/export/test_dashboard.py` | modifier | Scénario M3 complet, sources invalides, orphelins, R19 étendu ; le test M1 attend désormais `models.json` (vide). |
+| `tests/test_cli_export.py` | modifier | `TH_MODELS_DIR` respecté ; registre invalide → code 1. |
+| `tests/test_schemas.py` | modifier | Nouveaux modèles et validation `jsonschema` des sorties M3. |
+| `tests/fixtures/export/m3/` | créer | Sources figées : 5 portefeuilles (dont un `model_switch`, un sans séance), `baselines.json`, registre (champion, candidat, modèle supprimé) et cards. |
+| `tests/synthetic.py` | modifier | `synthetic_portfolio` : random trader de 15 ans simulé par le moteur F04 sur les prix synthétiques (portefeuille réaliste et valide) ; `synthetic_model_card` (48 segments, 28 features). |
+| `tests/dashboard_fixtures.py`, `dashboard/tests/fixtures/*` | régénérer | Ajout de `models.json` vide aux jeux existants. Le jeu `m3` reste à F09. |
+| `CLAUDE.md`, `README.md` | modifier | Sources lues par `th export` ; `TH_MODELS_DIR`. |
+
+## Interfaces / signatures (M3)
+```python
+# backtest/metrics.py (pur)
+def drawdown_series(equity: FloatArray) -> FloatArray: ...   # equity / maximum cumulé − 1
+
+# schemas.py (extraits)
+class EquityColumns(_Contract):
+    date: list[date]; equity: list[Num]; drawdown: list[Num]          # validateur : même longueur
+
+class ExportPosition(PortfolioPosition):
+    value: Num
+    weight: Num
+
+class PortfolioExportFile(_Contract):
+    schema_version: Literal[1]
+    strategy_id: str; kind: StrategyKind; model_id: ModelId | None
+    inception: date; initial_capital: Num; as_of: date | None; cash: Num
+    equity: EquityColumns
+    positions: list[ExportPosition]
+    trades: Annotated[list[PortfolioTrade], Field(max_length=MAX_EXPORT_TRADES)]   # 250
+    trades_total: NonNegativeInt
+    pending_orders: list[PendingOrderModel]
+    events: list[PortfolioEvent]                                      # model_switch + 100 autres au plus
+    events_total: NonNegativeInt
+    metrics: Metrics
+
+class ExportBaseline(BaselineRun):
+    random_percentile: UnitFloat | None
+
+class RandomSummary(_Contract):
+    p_trade: float; n_seeds: PositiveInt; percentiles: dict[MetricName, PercentileSummary]
+
+class ReferenceSummary(_Contract):
+    period: tuple[date, date]; generated_at: UtcDatetime
+    baselines: list[ExportBaseline]; random: RandomSummary
+
+class ExportModel(_Contract):
+    status: ModelStatus; promotion: PromotionResult | None; card: ModelCard
+
+class ExportFamily(_Contract):
+    family: FamilyName; champion: ModelId | None; models: list[ExportModel]
+
+class ModelsFile(_Contract):
+    schema_version: Literal[1]
+    ranking_metric: MetricName
+    reference: ReferenceSummary | None
+    families: list[ExportFamily]
+
+class HealthPaper(_Contract):
+    exit_code: Literal[0, 1]; signal_date: date | None; signals_written: bool
+    created: NonNegativeInt; advanced: NonNegativeInt; unchanged: NonNegativeInt
+    pending_inception: NonNegativeInt; failed: list[str]
+
+# HealthRun : + paper: HealthPaper | None ; LeaderboardRow.equity : Num | None
+```
+
+```python
+# export/build.py (pur)
+MAX_EXPORT_TRADES: Final = 250
+MAX_EXPORT_EVENTS: Final = 100          # hors model_switch, tous exportés
+RETURN_WINDOW_DAYS: Final = 30
+
+@dataclass(frozen=True)
+class StrategyInfo:                     # une stratégie exportée
+    strategy_id: str; kind: StrategyKind; model_id: str | None
+    sharpe_oos: float | None; random_percentile: float | None
+
+def return_30d(curve: Sequence[EquityPoint]) -> float | None: ...
+def strategy_infos(entries: Sequence[StrategyEntry], portfolios: Mapping[str, PortfolioFile],
+                   registry: Registry | None, cards: Mapping[str, ModelCard],
+                   baselines: BaselinesFile | None) -> list[StrategyInfo]: ...
+def build_portfolio(file: PortfolioFile, info: StrategyInfo, *, benchmark: Mapping[date, float],
+                    reference: Sequence[EquityPoint] | None, rf: float) -> PortfolioExportFile: ...
+def build_models(registry: Registry | None, cards: Mapping[str, ModelCard],
+                 baselines: BaselinesFile | None) -> ModelsFile: ...
+def enrich_signals(latest: SignalsFile | None, cards: Mapping[str, ModelCard],
+                   baselines: BaselinesFile | None) -> list[ExportSignal]: ...
+def build_overview(prices, data_as_of, *, infos, portfolios, signals) -> OverviewFile: ...      # étendue
+def build_manifest(..., strategies: Sequence[StrategyInfo]) -> ManifestFile: ...                # étendue
+```
+
+```python
+# export/dashboard.py
+@dataclass(frozen=True)
+class Sources:                           # champs M1 inchangés, plus :
+    portfolios: dict[str, PortfolioFile]     # stratégies de la config ayant un fichier, ordre de la config
+    latest_signals: SignalsFile | None
+    baselines: BaselinesFile | None
+    registry: Registry | None
+    cards: dict[str, ModelCard]              # modèles non supprimés du registre
+
+def read_sources(universe, strategies: StrategiesConfig, data_root: Path, models_root: Path) -> Sources: ...
+def export(universe, strategies, backtest, *, data_root, models_root, out, repo_root, calendar, now, git_sha): ...
+```
+
+## Traçabilité exigences M3 → design → tests
+| Exigence | Élément de design | Test(s) prévu(s) |
+|---|---|---|
+| R1, R4, R5 (M3) | Nouveaux modèles validés à la construction ; schémas et types générés | `test_schemas.py::test_export_outputs_match_json_schemas` étendu au scénario M3 (portfolios, models) ; `::test_generated_schemas_match_committed` ; `::test_portfolio_export_columns_same_length`, `::test_models_file_rejects_unsorted_families` ; CI `gen:types` sans diff |
+| R13 (M3) | `read_sources` : absent → vide, invalide → `ExportSourceError` | `test_dashboard.py::test_m3_sources_absent_give_empty_sections`, `::test_invalid_portfolio_fails`, `::test_invalid_registry_fails`, `::test_missing_card_of_live_model_fails`, `::test_deleted_model_card_not_read`, `::test_orphan_portfolio_not_exported` ; `test_cli_export.py::test_models_dir_env_respected` |
+| R16 | `strategy_infos`, `return_30d`, `enrich_signals`, `build_overview` / `build_manifest` étendus | `test_build.py::test_leaderboard_contains_all_baselines`, `::test_leaderboard_model_uses_champion`, `::test_ml_without_champion_has_null_model`, `::test_return_30d[moins de 30 jours→null\|30 jours exacts\|jour non coté]`, `::test_best_strategy_30d_tie_and_null`, `::test_latest_signals_carry_model_and_perf`, `::test_baseline_signal_sharpe_from_reference`, `::test_manifest_strategies_match_leaderboard` ; `test_dashboard.py::test_m3_fixture_export` (critère R16) |
+| R17 | `build_portfolio`, `metrics.drawdown_series` | `test_metrics.py::test_drawdown_series_values`, `::test_drawdown_series_min_is_max_drawdown` ; `test_build.py::test_portfolio_metrics_equal_backtest_metrics` (même courbe, même `rf`, même référence), `::test_portfolio_drawdown_equals_metrics_series`, `::test_model_switch_events_exported`, `::test_trades_truncated_to_250_most_recent`, `::test_events_keep_all_model_switch`, `::test_position_weights_and_cash_sum_to_one`, `::test_empty_portfolio_exports_empty_columns`, `::test_portfolio_rounding_grid` ; test de structure `::test_export_computes_no_metric` (P2) |
+| R18 | `build_models` | `test_build.py::test_models_contains_cards_distribution_and_calibration`, `::test_models_reference_has_all_baselines`, `::test_baseline_random_percentile_uses_ranking`, `::test_models_skips_deleted`, `::test_models_sorted`, `::test_models_empty_without_sources` ; `test_schemas.py` (validation `jsonschema`) |
+| R12 (complément `[M3]`) | `HealthPaper`, `_paper_summary` | `test_build.py::test_health_summarises_last_paper_execution`, `::test_health_paper_null_when_absent` |
+| R14, R15 (M3) | Grille d'arrondi appliquée aux nouveaux fichiers, tris explicites | `test_build.py::test_rounding_grid` étendu aux fichiers M3 ; `test_dashboard.py::test_two_exports_identical_bytes` sur le scénario M3 |
+| R19 (M3) | `synthetic_portfolio` (random trader 15 ans par le moteur), `synthetic_model_card` | `test_dashboard.py::test_20_tickers_15_years_sizes_and_duration` étendu : 5 portefeuilles de 15 ans (dont un random trader ≈ 7 500 trades) et 6 model cards ; `portfolios/*` < 200 Ko, `models.json` < 200 Ko, export < 30 s |
+
+## Dépendances ajoutées (M3)
+Aucune.
+
+## Risques & mitigations (M3)
+- **Taille de `portfolios/*.json` sur 15 ans** : estimation ≈ 115 Ko pour les colonnes d'equity (3 780 lignes) et
+  ≈ 30 Ko pour 250 trades. Sans troncature, un random trader de 15 ans (≈ 7 500 trades) dépasserait 800 Ko, d'où les
+  limites du point 3. Si la cible est encore dépassée au test R19 : s'arrêter et proposer une modification de spec.
+- **Incohérence entre registre et dossiers** (modèle non supprimé sans card, après un commit partiel) : erreur de
+  source explicite (code 1). Le weekly ne commite que si tout a réussi (F10 Q19), le cas reste donc exceptionnel.
+- **`baselines.json` et model cards de dates différentes** : leurs périodes peuvent différer d'une semaine. Chaque
+  bloc garde sa période (`reference.period`, `card.oos_period`), affichée par F09 ; aucun recalcul n'est tenté.
+- **Fixtures du dashboard** : l'ajout de `models.json` et de `runs[].paper` modifie les jeux `empty`, `m1` et
+  `m1-signals`. Ils sont régénérés par `tests/dashboard_fixtures.py`, et les tests F09 M1 doivent rester verts (le
+  loader ignore les fichiers qu'il ne lit pas).
+- **Calcul des métriques sur un portefeuille d'une seule séance** : `compute` renvoie déjà des `None` (R19 de F04).
+  Test dédié pour un portefeuille sans séance (`as_of: null`).
+- **Modification de `backtest/metrics.py`** : ajout d'une fonction pure, `_drawdown` refactorisée. Les tests F04
+  existants et `test_f04_module_is_pure` garantissent l'absence de régression.
+
+## ADR (M3)
+Aucun : les formats complètent le contrat §7 comme prévu par la spec, et aucune décision d'architecture nouvelle n'est
+prise (mêmes modules, même découpage pur / effets de bord).
+
+## Décisions M3 (validées le 2026-12-07, spec Q10–Q16)
+1. **`return_30d`** : 30 jours calendaires, `null` tant que le portefeuille a moins de 30 jours. Aujourd'hui, tous les
+   portefeuilles datent du 2026-12-04 : `return_30d` et `best_strategy_30d` resteront `null` jusqu'au 2027-01-05.
+   L'alternative est un repli sur le rendement depuis la création, moins comparable entre stratégies.
+2. **`health.json` étendu à la section `paper`** (pré-requis F09 R22 adressé à F08) : complément `[M3]` de R12, avec
+   un critère d'acceptation.
+3. **Troncatures de `portfolios/*`** : 250 trades les plus récents (`trades_total`) ; tous les `model_switch` et les
+   100 autres événements les plus récents (`events_total`). La colonne `cash` n'est pas exportée. Ces troncatures
+   précisent R17, qui demande « les trades ».
+4. **`models.json` toujours produit**, vide sans source. Le critère M1 « aucun `models.json` requis » reste vrai, mais
+   le test M1 attendra 7 fichiers.
+5. **`sharpe_oos` d'un signal de baseline** : Sharpe de référence de `baselines.json`, plutôt que `null`. Ainsi
+   chaque signal affiche une performance (P8).
+6. **Stratégies exportées** : présentes dans la config **et** ayant un portefeuille ; un portefeuille orphelin n'est
+   pas exporté. Une stratégie inactive mais configurée reste exportée (son historique reste visible).
+7. **Model cards exportées** : modèles non supprimés uniquement (≤ 6 par famille), card complète du §5 ;
+   `oos_equity.json` non exporté.
+8. **Spec et contrat mis à jour** : points 1 à 7 reportés dans la spec (Définitions, R12, R16–R18, critères M3,
+   décisions Q10–Q16, pré-requis §7 réglé) et dans le contrat §7 ; partie M3 en 🧭 Planned.
