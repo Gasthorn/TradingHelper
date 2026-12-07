@@ -371,7 +371,7 @@
   - Fichiers : `export/build.py` (`build_models`), `tests/export/test_build.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T33** Accueil et manifest M3 : leaderboard, KPI, signaux enrichis — R16 (P3, P8)
+- [x] **T33** Accueil et manifest M3 : leaderboard, KPI, signaux enrichis — R16 (P3, P8)
   - Tests : `test_build.py::test_leaderboard_contains_all_baselines`, `::test_leaderboard_sorted_by_strategy_id`,
     `::test_leaderboard_equity_null_before_first_session`, `::test_best_strategy_30d_tie_and_null`,
     `::test_latest_signals_carry_model_and_perf` (signal ML → Sharpe de la card de son `model_id`),

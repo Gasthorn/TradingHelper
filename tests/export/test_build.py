@@ -39,6 +39,7 @@ from tradinghelper.export.build import (
     collect_markers,
     compute_data_as_of,
     digest,
+    enrich_signals,
     render,
     return_30d,
     rounded,
@@ -1373,3 +1374,154 @@ def test_models_empty_without_sources() -> None:
     assert json.loads(render(models)) == {
         "schema_version": 1, "ranking_metric": "sharpe", "reference": None, "families": [],
     }  # fmt: skip
+
+
+# --- Accueil et manifest M3 : leaderboard, KPI, signaux enrichis (T33) --------------------------
+
+
+def _latest() -> SignalsFile:
+    """Signal ML du champion, signal ML d'un modèle supprimé, HOLD de baseline."""
+    return SignalsFile.model_validate(
+        {
+            "schema_version": 1, "date": "2026-12-04", "generated_at": "2026-12-04T22:45:00Z",
+            "signals": [
+                {"strategy_id": "lgbm_dir5", "symbol": "AAPL", "action": "BUY",
+                 "confidence": 0.671234, "target_weight": 0.08, "horizon_days": 5,
+                 "model_id": CHAMPION_ID,
+                 "explanation": [{"feature": "rsi_14", "contribution": 0.123456}]},
+                {"strategy_id": "lgbm_dir5", "symbol": "MSFT", "action": "HOLD",
+                 "confidence": 0.5, "target_weight": 0.0, "horizon_days": 5,
+                 "model_id": OLD_ID, "explanation": None},
+                {"strategy_id": "sma_cross", "symbol": "AAPL", "action": "HOLD",
+                 "confidence": None, "target_weight": 0.25, "horizon_days": None,
+                 "model_id": None, "explanation": None},
+            ],
+        }
+    )  # fmt: skip
+
+
+def _m3_infos_and_portfolios() -> tuple[list[StrategyInfo], dict[str, PortfolioFile]]:
+    """Les 4 baselines et `lgbm_dir5` ; `buy_hold_spy` sans séance, `sma_cross` en tête sur
+    30 jours, `buy_hold` à égalité avec `random_s42`."""
+    start, as_of = date(2026, 12, 4), date(2027, 1, 5)
+    portfolios = {
+        "buy_hold": _portfolio("buy_hold", [(start, 10000.0), (as_of, 10500.0)]),
+        "buy_hold_spy": _portfolio("buy_hold_spy", []),
+        "lgbm_dir5": _portfolio("lgbm_dir5", [(start, 10000.0), (as_of, 10000.0)]),
+        "random_s42": _portfolio("random_s42", [(start, 10000.0), (as_of, 10500.0)]),
+        "sma_cross": _portfolio("sma_cross", [(start, 10000.0), (as_of, 10812.346)]),
+    }
+    entries = [
+        strategy_entry(t) for t in ("buy_hold", "buy_hold_spy", "random_trader", "sma_cross")
+    ]
+    entries.append(ML_ENTRY)
+    registry, cards = _models_registry()
+    return strategy_infos(entries, portfolios, registry, cards, _full_baselines()), portfolios
+
+
+def _m3_overview(latest: SignalsFile | None = None) -> Any:
+    infos, portfolios = _m3_infos_and_portfolios()
+    _registry_unused, cards = _models_registry()
+    signals = enrich_signals(latest, cards, _full_baselines())
+    prices = {"AAPL": _prices(_closes(30))}
+    return build_overview(prices, None, infos=infos, portfolios=portfolios, signals=signals)
+
+
+def test_leaderboard_contains_all_baselines() -> None:
+    """P3 : toute baseline ayant un portefeuille figure au leaderboard, même sans séance."""
+    overview = _m3_overview()
+
+    rows = {row.strategy_id: row for row in overview.leaderboard}
+    assert set(rows) == {*BASELINE_IDS, "lgbm_dir5"}
+    assert {row.kind for sid, row in rows.items() if sid != "lgbm_dir5"} == {"baseline"}
+    assert rows["lgbm_dir5"].kind == "model"
+    assert rows["sma_cross"].sharpe_oos == 0.5
+    assert rows["sma_cross"].random_percentile == 0.5
+    assert (rows["lgbm_dir5"].sharpe_oos, rows["lgbm_dir5"].random_percentile) == (1.25, 0.91)
+
+
+def test_leaderboard_sorted_by_strategy_id() -> None:
+    overview = _m3_overview()
+
+    assert [row.strategy_id for row in overview.leaderboard] == sorted([*BASELINE_IDS, "lgbm_dir5"])
+
+
+def test_leaderboard_equity_null_before_first_session() -> None:
+    rows = {row.strategy_id: row for row in _m3_overview().leaderboard}
+
+    assert (rows["buy_hold_spy"].equity, rows["buy_hold_spy"].return_30d) == (None, None)
+    assert rows["sma_cross"].equity == 10812.35  # montant, 2 décimales
+    assert rows["sma_cross"].return_30d == 0.0812  # ratio, 4 décimales
+
+
+def test_best_strategy_30d_tie_and_null() -> None:
+    """Plus grand `return_30d`, baselines comprises ; égalité → plus petit `strategy_id` ;
+    `null` si aucune stratégie n'a 30 jours."""
+    assert _m3_overview().kpis.best_strategy_30d == "sma_cross"
+
+    infos, portfolios = _m3_infos_and_portfolios()
+    del portfolios["sma_cross"]
+    infos = [i for i in infos if i.strategy_id != "sma_cross"]
+    tie = build_overview({}, None, infos=infos, portfolios=portfolios, signals=[])
+    assert tie.kpis.best_strategy_30d == "buy_hold"
+
+    young = {sid: _one_day(sid) for sid in portfolios}
+    none = build_overview({}, None, infos=infos, portfolios=young, signals=[])
+    assert none.kpis.best_strategy_30d is None
+
+
+def test_latest_signals_carry_model_and_perf() -> None:
+    """P8 : signal ML → `model_id` du signal et Sharpe OOS de sa card ; ordre de `latest.json`."""
+    _registry_unused, cards = _models_registry()
+
+    signals = enrich_signals(_latest(), cards, _full_baselines())
+
+    assert [(s.strategy_id, s.symbol) for s in signals] == [
+        ("lgbm_dir5", "AAPL"), ("lgbm_dir5", "MSFT"), ("sma_cross", "AAPL"),
+    ]  # fmt: skip
+    first = signals[0]
+    assert (first.model_id, first.sharpe_oos) == (CHAMPION_ID, 1.25)
+    assert first.confidence == 0.6712
+    assert first.explanation is not None
+    assert first.explanation[0].contribution == 0.1235
+    assert _m3_overview(_latest()).latest_signals == signals
+
+
+def test_baseline_signal_sharpe_from_reference() -> None:
+    """Q14 : signal de baseline → Sharpe de référence de `baselines.json`."""
+    signals = enrich_signals(_latest(), {}, _full_baselines())
+
+    baseline = signals[2]
+    assert (baseline.model_id, baseline.sharpe_oos, baseline.confidence) == (None, 0.5, None)
+    assert enrich_signals(_latest(), {}, None)[2].sharpe_oos is None
+
+
+def test_signal_of_deleted_model_has_null_sharpe() -> None:
+    _registry_unused, cards = _models_registry()
+
+    signals = enrich_signals(_latest(), cards, _full_baselines())
+
+    assert (signals[1].model_id, signals[1].sharpe_oos) == (OLD_ID, None)
+
+
+def test_latest_signals_empty_without_latest() -> None:
+    assert enrich_signals(None, {}, None) == []
+    assert _m3_overview(None).latest_signals == []
+
+
+def test_manifest_strategies_match_leaderboard() -> None:
+    """Le manifest liste les mêmes stratégies, `kind`, `model_id` et `sharpe_oos` (R16)."""
+    infos, _portfolios = _m3_infos_and_portfolios()
+    leaderboard = _m3_overview().leaderboard
+
+    manifest = build_manifest(
+        _universe(), _all_prices(), FILES, generated_at=GENERATED_AT, git_sha=SHA,
+        data_as_of=date(2026, 1, 5), strategies=infos,
+    )  # fmt: skip
+
+    assert [(s.id, s.kind, s.sharpe_oos) for s in manifest.strategies] == [
+        (row.strategy_id, row.kind, row.sharpe_oos) for row in leaderboard
+    ]
+    model = next(s for s in manifest.strategies if s.id == "lgbm_dir5")
+    assert model.model_id == CHAMPION_ID
+    assert {s.model_id for s in manifest.strategies if s.kind == "baseline"} == {None}

@@ -46,6 +46,7 @@ from tradinghelper.schemas import (
     ExportMarker,
     ExportModel,
     ExportPosition,
+    ExportSignal,
     HealthFile,
     HealthIngest,
     HealthRun,
@@ -53,8 +54,10 @@ from tradinghelper.schemas import (
     HealthValidate,
     IngestRun,
     Kpis,
+    LeaderboardRow,
     ManifestEntry,
     ManifestFile,
+    ManifestStrategy,
     ManifestTicker,
     Metrics,
     ModelCard,
@@ -191,16 +194,26 @@ def _overview_ticker(prices: PricesFile) -> OverviewTicker:
     )
 
 
-def build_overview(prices: Mapping[str, PricesFile], data_as_of: date | None) -> OverviewFile:
-    """`overview.json` (R10) : dernier cours, variation du jour et sparkline par symbole, dans
-    l'ordre reçu, pour que l'accueil ne charge aucun `tickers/*`. Sections M3 vides (R13)."""
+def build_overview(
+    prices: Mapping[str, PricesFile],
+    data_as_of: date | None,
+    *,
+    infos: Sequence[StrategyInfo] = (),
+    portfolios: Mapping[str, PortfolioFile] | None = None,
+    signals: Sequence[ExportSignal] = (),
+) -> OverviewFile:
+    """`overview.json` (R10, R16) : dernier cours, variation du jour et sparkline par symbole,
+    dans l'ordre reçu, pour que l'accueil ne charge aucun `tickers/*` ; leaderboard des
+    stratégies exportées (`infos`, baselines comprises, P3), KPI `best_strategy_30d` et signaux
+    de `latest.json` enrichis (`enrich_signals`, P8). Sections M3 vides sans source (R13)."""
+    rows = _leaderboard(infos, portfolios or {})
     return OverviewFile(
         schema_version=1,
         data_as_of=data_as_of,
         tickers=[_overview_ticker(file) for file in prices.values()],
-        leaderboard=[],
-        latest_signals=[],
-        kpis=Kpis(best_strategy_30d=None),
+        leaderboard=[row for row, _raw in rows],
+        latest_signals=list(signals),
+        kpis=Kpis(best_strategy_30d=_best_strategy_30d(rows)),
     )
 
 
@@ -313,9 +326,11 @@ def build_manifest(
     generated_at: datetime,
     git_sha: str | None,
     data_as_of: date | None,
+    strategies: Sequence[StrategyInfo] = (),
 ) -> ManifestFile:
-    """`manifest.json` (R11) : symboles exportés (ordre des cibles, dates des barres) et
-    empreinte de chaque autre fichier produit, triés par chemin. Stratégies vides en M1."""
+    """`manifest.json` (R11, R16) : symboles exportés (ordre des cibles, dates des barres),
+    stratégies exportées (modèle et Sharpe OOS, comme le leaderboard) et empreinte de chaque
+    autre fichier produit, triés par chemin. Stratégies vides sans portefeuille."""
     if MANIFEST_NAME in files:
         raise ValueError(f"`{MANIFEST_NAME}` ne peut pas figurer dans sa propre liste")
     tickers = []
@@ -343,7 +358,15 @@ def build_manifest(
         currency=universe.currency,
         benchmark=universe.benchmark,
         tickers=tickers,
-        strategies=[],
+        strategies=[
+            ManifestStrategy(
+                id=info.strategy_id,
+                kind=info.kind,
+                model_id=info.model_id,
+                sharpe_oos=_round_optional(info.sharpe_oos),
+            )
+            for info in strategies
+        ],
         files=[
             ManifestEntry(path=path, sha256=digest(content), bytes=len(content))
             for path, content in sorted(files.items())
@@ -666,3 +689,83 @@ def build_models(
         reference=_reference(baselines) if baselines is not None else None,
         families=families,
     )
+
+
+# --- Leaderboard, KPI et signaux enrichis (M3 : R16) -------------------------------------------
+
+
+def _leaderboard(
+    infos: Sequence[StrategyInfo], portfolios: Mapping[str, PortfolioFile]
+) -> list[tuple[LeaderboardRow, float | None]]:
+    """Une ligne par stratégie exportée, dans l'ordre de `infos` (par `strategy_id`), avec son
+    `return_30d` non arrondi (départage du KPI)."""
+    rows = []
+    for info in infos:
+        curve = portfolios[info.strategy_id].equity_curve
+        raw = return_30d(curve)
+        rows.append(
+            (
+                LeaderboardRow(
+                    strategy_id=info.strategy_id,
+                    kind=info.kind,
+                    equity=_round(curve[-1][1], MONEY_DECIMALS) if curve else None,
+                    return_30d=_round_optional(raw),
+                    sharpe_oos=_round_optional(info.sharpe_oos),
+                    random_percentile=_round_optional(info.random_percentile),
+                ),
+                raw,
+            )
+        )
+    return rows
+
+
+def _best_strategy_30d(rows: Sequence[tuple[LeaderboardRow, float | None]]) -> str | None:
+    """Plus grand `return_30d`, baselines comprises ; égalité : plus petit `strategy_id`."""
+    known = [(raw, row.strategy_id) for row, raw in rows if raw is not None]
+    if not known:
+        return None
+    return min(known, key=lambda item: (-item[0], item[1]))[1]
+
+
+def enrich_signals(
+    latest: SignalsFile | None,
+    cards: Mapping[str, ModelCard],
+    baselines: BaselinesFile | None,
+) -> list[ExportSignal]:
+    """Signaux de `latest.json` dans leur ordre, enrichis du Sharpe OOS de leur auteur (P8) :
+    card de `model_id` pour un signal de modèle (`None` si la card a été supprimée), Sharpe de
+    référence de `baselines.json` pour une baseline (Q14). Ratios arrondis à 4 décimales."""
+    if latest is None:
+        return []
+    reference = (
+        {run.strategy_id: run.metrics.sharpe for run in baselines.baselines} if baselines else {}
+    )
+    enriched = []
+    for signal in latest.signals:
+        if signal.model_id is not None:
+            card = cards.get(signal.model_id)
+            sharpe = card.metrics_oos.financial.sharpe if card is not None else None
+        else:
+            sharpe = reference.get(signal.strategy_id)
+        explanation = (
+            None
+            if signal.explanation is None
+            else [
+                item.model_copy(update={"contribution": _round(item.contribution, RATIO_DECIMALS)})
+                for item in signal.explanation
+            ]
+        )
+        enriched.append(
+            ExportSignal(
+                strategy_id=signal.strategy_id,
+                symbol=signal.symbol,
+                action=signal.action,
+                confidence=_round_optional(signal.confidence),
+                target_weight=_round(signal.target_weight, RATIO_DECIMALS),
+                horizon_days=signal.horizon_days,
+                model_id=signal.model_id,
+                explanation=explanation,
+                sharpe_oos=_round_optional(sharpe),
+            )
+        )
+    return enriched
