@@ -275,7 +275,7 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
     changement attendu : la commande délègue à `build_commit_message`).
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T19** [P] `commit-and-push.sh` : les suppressions sont commitées — R3
+- [x] **T19** [P] `commit-and-push.sh` : les suppressions sont commitées — R3
   - Tests (d'abord) : `tests/test_commit_and_push.py::test_deleted_files_are_committed` (un dossier
     `models/registry/old/` suivi puis supprimé, chemin `models/registry/` passé au script → commit qui supprime les
     fichiers, distant à jour ; cas de la rétention F06 R10).
