@@ -362,7 +362,7 @@
   - Fichiers : `export/build.py`, `tests/export/test_build.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T32** `build_models` — R18 (P3)
+- [x] **T32** `build_models` — R18 (P3)
   - Tests : `test_build.py::test_models_contains_cards_distribution_and_calibration`, `::test_models_reference_has_all_baselines`
     (4 baselines de la fixture), `::test_baseline_random_percentile_uses_ranking`, `::test_models_random_percentiles_only`
     (pas de valeurs par seed, `n_seeds`), `::test_models_skips_deleted`, `::test_models_sorted` (familles par nom, modèles par

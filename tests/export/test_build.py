@@ -32,6 +32,7 @@ from tradinghelper.export.build import (
     SymbolMeta,
     build_health,
     build_manifest,
+    build_models,
     build_overview,
     build_portfolio,
     build_ticker,
@@ -60,6 +61,7 @@ from tradinghelper.schemas import (
     ManifestFile,
     Metrics,
     ModelCard,
+    ModelsFile,
     PortfolioExportFile,
     PortfolioFile,
     PricesFile,
@@ -1211,3 +1213,163 @@ def test_no_truncation_below_limits() -> None:
 
     assert (len(exported.trades), exported.trades_total) == (250, 250)
     assert (len(exported.events), exported.events_total) == (102, 102)
+
+
+# --- `models.json` (M3, T32) ----------------------------------------------------------------------
+
+OLD_ID = "lgbm_dir5_20261120_000001"
+ALPHA_ID = "alpha_cls_20261204_aaaaaa"
+BASELINE_IDS = ["buy_hold", "buy_hold_spy", "random_s42", "sma_cross"]
+BASELINE_TYPES = {"buy_hold": "buy_hold", "buy_hold_spy": "buy_hold_spy",
+                  "random_s42": "random_trader", "sma_cross": "sma_cross"}  # fmt: skip
+
+
+def _full_baselines() -> BaselinesFile:
+    """Les 4 baselines de la config ; distribution des Sharpe random 0,2 / 0,4 / 0,6 / 0,8."""
+    data = baselines_data([0.2, 0.4, 0.6, 0.8])
+    template = data["baselines"][0]
+    data["baselines"] = [
+        dict(template, strategy_id=sid, type=BASELINE_TYPES[sid],
+             seed=42 if sid == "random_s42" else None,
+             metrics=dict(template["metrics"], sharpe=sharpe, cagr=0.123456789))
+        for sid, sharpe in zip(BASELINE_IDS, [0.7, 0.9, 0.4, 0.5], strict=True)
+    ]  # fmt: skip
+    return BaselinesFile.model_validate(data)
+
+
+def _models_registry() -> tuple[Registry, dict[str, ModelCard]]:
+    """`lgbm_dir5` : ancien modèle supprimé (rétention), champion du 4/12, candidat du 11/12 ;
+    `alpha_cls` : un candidat sans évaluation. Cards des modèles non supprimés seulement."""
+    promotion = _registry(CHAMPION_ID).model_dump(mode="json")["families"]["lgbm_dir5"]["models"][
+        0
+    ]["promotion"]
+    registry = Registry.model_validate(
+        {
+            "schema_version": 1,
+            "families": {
+                "lgbm_dir5": {"champion": CHAMPION_ID, "models": [
+                    {"model_id": OLD_ID, "session": "2026-11-20", "status": "retired",
+                     "deleted": True, "promotion": None},
+                    {"model_id": CHAMPION_ID, "session": "2026-12-04", "status": "champion",
+                     "deleted": False, "promotion": promotion},
+                    {"model_id": CANDIDATE_ID, "session": "2026-12-11", "status": "candidate",
+                     "deleted": False, "promotion": None},
+                ]},
+                "alpha_cls": {"champion": None, "models": [
+                    {"model_id": ALPHA_ID, "session": "2026-12-04", "status": "candidate",
+                     "deleted": False, "promotion": None},
+                ]},
+            },
+            "history": [{"session": "2026-12-04", "family": "lgbm_dir5", "from_model_id": None,
+                         "to_model_id": CHAMPION_ID}],
+        }
+    )  # fmt: skip
+    cards = {
+        **_cards(),
+        ALPHA_ID: ModelCard.model_validate(card_data(family="alpha_cls", h6="aaaaaa")),
+    }
+    return registry, cards
+
+
+def test_models_contains_cards_distribution_and_calibration() -> None:
+    """R18 : model cards (§5), statut et promotion du registre, percentiles random, calibration."""
+    registry, cards = _models_registry()
+
+    models = build_models(registry, cards, _full_baselines())
+
+    family = next(f for f in models.families if f.family == "lgbm_dir5")
+    assert family.champion == CHAMPION_ID
+    champion = next(m for m in family.models if m.card.model_id == CHAMPION_ID)
+    assert champion.status == "champion"
+    assert champion.promotion is not None
+    assert champion.promotion.random_percentile == 0.91
+    assert champion.card.metrics_oos.calibration == cards[CHAMPION_ID].metrics_oos.calibration
+    assert champion.card.features == cards[CHAMPION_ID].features
+    assert models.ranking_metric == "sharpe"
+    assert models.reference is not None
+    assert models.reference.random.percentiles["sharpe"].p50 == 0.5
+
+
+def test_models_reference_has_all_baselines() -> None:
+    """P3 : toutes les baselines de `baselines.json`, quelle que soit leur performance."""
+    models = build_models(None, {}, _full_baselines())
+
+    assert models.reference is not None
+    assert [b.strategy_id for b in models.reference.baselines] == BASELINE_IDS
+    assert models.reference.period == (date(2026, 7, 1), date(2026, 12, 4))
+    assert models.families == []
+
+
+def test_baseline_random_percentile_uses_ranking() -> None:
+    models = build_models(None, {}, _full_baselines())
+
+    assert models.reference is not None
+    distribution = [0.2, 0.4, 0.6, 0.8]
+    assert [b.random_percentile for b in models.reference.baselines] == [
+        random_percentile(sharpe, distribution) for sharpe in (0.7, 0.9, 0.4, 0.5)
+    ]
+
+
+def test_models_random_percentiles_only() -> None:
+    """Distribution réduite aux percentiles (boîtes à moustaches F09) : pas de valeurs par seed."""
+    baselines = _full_baselines()
+
+    models = build_models(None, {}, baselines)
+
+    assert models.reference is not None
+    random = models.reference.random
+    assert (random.p_trade, random.n_seeds) == (0.1, 4)
+    assert set(random.percentiles) == set(baselines.random.percentiles)
+    assert "seeds" not in random.model_dump()
+
+
+def test_models_skips_deleted() -> None:
+    """Un modèle supprimé par la rétention (F06 R10) n'a plus de card : il n'est pas exporté."""
+    registry, cards = _models_registry()
+
+    models = build_models(registry, cards, None)
+
+    exported = [m.card.model_id for f in models.families for m in f.models]
+    assert OLD_ID not in exported
+    assert sorted(exported) == sorted([ALPHA_ID, CHAMPION_ID, CANDIDATE_ID])
+
+
+def test_models_sorted() -> None:
+    """Familles par nom ; modèles par séance décroissante puis `model_id`."""
+    registry, cards = _models_registry()
+
+    models = build_models(registry, cards, None)
+
+    assert [f.family for f in models.families] == ["alpha_cls", "lgbm_dir5"]
+    assert [m.card.model_id for m in models.families[1].models] == [CANDIDATE_ID, CHAMPION_ID]
+
+
+def test_models_rounding() -> None:
+    """Métriques, ML et calibration à 4 décimales, `max_drawdown_duration` entier (R14)."""
+    registry, cards = _models_registry()
+    raw = card_data(sharpe=1.234567891)
+    raw["metrics_oos"]["ml"]["auc"] = 0.531234567
+    raw["metrics_oos"]["calibration"][0]["p_mean"] = 0.441234567
+    cards[CHAMPION_ID] = ModelCard.model_validate(raw)
+
+    models = build_models(registry, cards, _full_baselines())
+
+    card = next(m.card for m in models.families[1].models if m.card.model_id == CHAMPION_ID)
+    assert card.metrics_oos.financial.sharpe == 1.2346
+    assert card.metrics_oos.financial.max_drawdown_duration == 12
+    assert card.metrics_oos.ml.auc == 0.5312
+    assert card.metrics_oos.ml.n_predictions == 20
+    assert card.metrics_oos.calibration[0].p_mean == 0.4412
+    assert models.reference is not None
+    assert models.reference.baselines[0].metrics.cagr == 0.1235
+    ModelsFile.model_validate_json(render(models))
+
+
+def test_models_empty_without_sources() -> None:
+    """Q13 : toujours produit ; sans registre ni `baselines.json`, sections vides."""
+    models = build_models(None, {}, None)
+
+    assert (models.reference, models.families) == (None, [])
+    assert json.loads(render(models)) == {
+        "schema_version": 1, "ranking_metric": "sharpe", "reference": None, "families": [],
+    }  # fmt: skip

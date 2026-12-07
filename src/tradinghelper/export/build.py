@@ -41,7 +41,10 @@ from tradinghelper.schemas import (
     BaselinesFile,
     EquityColumns,
     EquityPoint,
+    ExportBaseline,
+    ExportFamily,
     ExportMarker,
+    ExportModel,
     ExportPosition,
     HealthFile,
     HealthIngest,
@@ -55,13 +58,18 @@ from tradinghelper.schemas import (
     ManifestTicker,
     Metrics,
     ModelCard,
+    ModelsFile,
     OverviewFile,
     OverviewTicker,
+    PercentileSummary,
     PortfolioEvent,
     PortfolioExportFile,
     PortfolioFile,
     PortfolioTrade,
     PricesFile,
+    PromotionResult,
+    RandomSummary,
+    ReferenceSummary,
     Registry,
     RunReport,
     SignalsFile,
@@ -530,4 +538,131 @@ def build_portfolio(
         events=_recent_events(file.events),
         events_total=len(file.events),
         metrics=_rounded_metrics(metrics),
+    )
+
+
+# --- `models.json` (M3 : R18) ------------------------------------------------------------------
+
+
+def _round_optional(value: float | None) -> float | None:
+    return None if value is None else _round(value, RATIO_DECIMALS)
+
+
+def _rounded_summary(summary: PercentileSummary) -> PercentileSummary:
+    return PercentileSummary.model_validate(
+        {name: _round_optional(value) for name, value in summary.model_dump().items()}
+    )
+
+
+def _reference(baselines: BaselinesFile) -> ReferenceSummary:
+    metric = DEFAULT_RANKING_METRIC
+    distribution = baselines.random.metrics.get(metric, [])
+    return ReferenceSummary(
+        period=baselines.period,
+        generated_at=baselines.generated_at,
+        baselines=[
+            ExportBaseline(
+                strategy_id=run.strategy_id,
+                type=run.type,
+                seed=run.seed,
+                metrics=_rounded_metrics(run.metrics),
+                random_percentile=_round_optional(
+                    random_percentile(
+                        getattr(run.metrics, metric),
+                        distribution,
+                        higher_is_better=HIGHER_IS_BETTER[metric],
+                    )
+                ),
+            )
+            for run in baselines.baselines
+        ],
+        random=RandomSummary(
+            p_trade=baselines.random.p_trade,
+            n_seeds=len(baselines.random.seeds),
+            percentiles={
+                name: _rounded_summary(summary)
+                for name, summary in baselines.random.percentiles.items()
+            },
+        ),
+    )
+
+
+def _rounded_card(card: ModelCard) -> ModelCard:
+    """Card du §5 avec métriques financières, ML et calibration à 4 décimales (R14)."""
+    oos = card.metrics_oos
+    ml = oos.ml.model_copy(
+        update={
+            "auc": _round_optional(oos.ml.auc),
+            "log_loss": _round(oos.ml.log_loss, RATIO_DECIMALS),
+            "accuracy": _round(oos.ml.accuracy, RATIO_DECIMALS),
+            "positive_rate": _round(oos.ml.positive_rate, RATIO_DECIMALS),
+        }
+    )
+    calibration = [
+        bin_.model_copy(
+            update={
+                "p_mean": _round(bin_.p_mean, RATIO_DECIMALS),
+                "observed": _round(bin_.observed, RATIO_DECIMALS),
+            }
+        )
+        for bin_ in oos.calibration
+    ]
+    metrics = oos.model_copy(
+        update={"financial": _rounded_metrics(oos.financial), "ml": ml, "calibration": calibration}
+    )
+    return card.model_copy(update={"metrics_oos": metrics})
+
+
+def _rounded_promotion(promotion: PromotionResult | None) -> PromotionResult | None:
+    if promotion is None:
+        return None
+    return promotion.model_copy(
+        update={
+            "random_percentile": _round_optional(promotion.random_percentile),
+            "sharpe_common": _round_optional(promotion.sharpe_common),
+            "champion_sharpe_common": _round_optional(promotion.champion_sharpe_common),
+        }
+    )
+
+
+def build_models(
+    registry: Registry | None,
+    cards: Mapping[str, ModelCard],
+    baselines: BaselinesFile | None,
+) -> ModelsFile:
+    """`models.json` (R18) : backtests de référence (toutes les baselines avec leur percentile
+    random, percentiles de chaque métrique) et, par famille triée, les modèles non supprimés par
+    séance décroissante avec statut, promotion et card complète. Toujours produit (Q13).
+
+    `cards` doit contenir la card de chaque modèle non supprimé (`ValueError` sinon : la
+    lecture des sources le garantit, R13)."""
+    families = []
+    for name, family in sorted(registry.families.items()) if registry is not None else []:
+        live = sorted(
+            (m for m in family.models if not m.deleted),
+            key=lambda m: (m.session, m.model_id),
+            reverse=True,
+        )
+        missing = [m.model_id for m in live if m.model_id not in cards]
+        if missing:
+            raise ValueError(f"model card absente pour {missing}")
+        families.append(
+            ExportFamily(
+                family=name,
+                champion=family.champion,
+                models=[
+                    ExportModel(
+                        status=m.status,
+                        promotion=_rounded_promotion(m.promotion),
+                        card=_rounded_card(cards[m.model_id]),
+                    )
+                    for m in live
+                ],
+            )
+        )
+    return ModelsFile(
+        schema_version=1,
+        ranking_metric=DEFAULT_RANKING_METRIC,
+        reference=_reference(baselines) if baselines is not None else None,
+        families=families,
     )
