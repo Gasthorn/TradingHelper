@@ -397,18 +397,30 @@ uv run python tests/dashboard_fixtures.py           # --check : vérifier sans �
 
 ## Mise en service
 
-Les données sont mises à jour et le dashboard publié par trois workflows GitHub Actions :
+Les données sont mises à jour, les modèles entraînés et le dashboard publié par quatre workflows
+GitHub Actions :
 
 | Workflow | Déclenchement | Effet |
 |---|---|---|
-| `daily` | chaque soir de bourse à 22 h 30 UTC, ou à la main | `th ingest` → `th validate` → commit des données → publication |
+| `daily` | chaque soir de bourse à 22 h 30 UTC, ou à la main | `th ingest` → `th validate` → `th paper` (portefeuilles fictifs et signaux) → commit des données → publication |
 | `backfill` | à la main (symboles, `full`, `start`) | `th ingest` avec ces options → `th validate` → commit → publication |
-| `deploy-pages` | appelé par les deux précédents, ou push sur `main` touchant le site, le code ou les données | `th export` → build du dashboard → GitHub Pages |
+| `weekly-train` | chaque samedi à 12 h UTC, ou à la main (`family`) | `th train` → `th backtest random --n 100` → `th promote` → commit du registre (`models/registry/`, `data/backtests/`) → publication |
+| `deploy-pages` | appelé par les trois précédents, ou push sur `main` touchant le site, le code ou les données | `th export` → build du dashboard → GitHub Pages |
 
 Les commits de données sont faits par `github-actions[bot]` (`data: daily update AAAA-MM-JJ`, avec la
 liste des historiques réécrits le cas échéant). Une violation détectée par `th validate` arrête tout :
 rien n'est commité ni publié, et le rapport de run reste téléchargeable dans l'artefact `run-report-…`
 du run.
+
+Si `th paper` échoue pour une stratégie (modèle inchargeable, par exemple), les autres stratégies et le
+rapport de run sont commités et publiés, puis le run finit en échec. Le weekly, lui, ne commite rien si
+l'entraînement, les baselines ou la promotion échouent : le candidat et les baselines restent dans
+l'artefact `weekly-train-…` du run.
+
+**Premier champion.** Un modèle n'est utilisé en paper trading qu'une fois promu : il doit battre le
+champion en place, 75 % des random traders et Buy & Hold sur la période hors échantillon. Tant qu'aucun
+modèle n'a été promu, le portefeuille `lgbm_dir5` reste en cash ; c'est voulu, pas une panne. Le
+registre (`models/registry/registry.json`) garde l'évaluation de chaque candidat, promu ou non.
 
 Un run qui n'ingère rien de nouveau, un jour férié ou lors d'une relance de la même séance, ne crée
 aucun commit et (s'il est planifié) ne republie pas le site : l'entrée que `th validate` ajoute alors au
@@ -427,17 +439,20 @@ rapport de run reste dans l'artefact du run.
 
 Onglet **Actions** → choisir le workflow → **Run workflow** (sur `main`) :
 - `daily` : rattrape les séances manquantes et republie le site, même sans nouvelle donnée ;
+- `weekly-train` : `family` vide pour toutes les familles ML actives, ou le nom d'une famille
+  (ex. `lgbm_dir5`) pour n'entraîner et n'évaluer qu'elle ;
 - `backfill` : `symbols` vide pour tout l'univers, `full` pour re-télécharger l'historique (et
   réparer un fichier corrompu), `start` avec `full` seulement ;
 - `deploy-pages` : republie le site sans toucher aux données.
 
-Lancé sur une autre branche, `daily` ou `backfill` s'arrête avant le commit et ne publie rien.
+Lancé sur une autre branche, `daily`, `backfill` ou `weekly-train` s'arrête avant le commit et ne
+publie rien.
 
 ### Limites de GitHub Actions
 
 - Les workflows qui écrivent des données s'exécutent l'un après l'autre, mais GitHub ne garde qu'un
   seul run en attente par groupe : un troisième lancement annule celui qui attend. Un `daily` annulé
-  est rattrapé par le suivant ; un `backfill` annulé est à relancer.
+  est rattrapé par le suivant ; un `backfill` ou un `weekly-train` annulé est à relancer.
 - Les runs planifiés peuvent être retardés ou sautés par GitHub (retards de plusieurs heures observés :
   le site est souvent mis à jour le lendemain matin) : le run suivant rattrape les séances manquantes, et
   la séance traitée ne dépend pas de l'heure (passage de minuit compris).

@@ -347,7 +347,7 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
 
 ## Documentation
 
-- [ ] **T25** README, `CLAUDE.md`, architecture — R13, R15
+- [x] **T25** README, `CLAUDE.md`, architecture — R13, R15
   - Tests (d'abord) : `tests/test_repo_hygiene.py::test_readme_documents_weekly_train` (tableau des workflows :
     `weekly-train`, « samedi » et « 12 h UTC », enchaînement `th train` → `th backtest random` → `th promote` ;
     `th paper` dans la ligne du daily ; relance manuelle du weekly avec `family` ; paragraphe « premier champion » :
