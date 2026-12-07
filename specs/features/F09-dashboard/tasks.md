@@ -726,6 +726,16 @@
       alors que c'est une stratégie de type modèle ; les marqueurs du graphique Ticker affichent « modèle — » pour la
       même valeur. Amendement de R13 proposé avant `/spec-verify`.
 
+- [ ] **T44** Libellé du modèle : « aucun champion » pour une stratégie modèle sans `model_id` — R13, R17, R18, R20, Q17
+  - Tests (d'abord) : `src/lib/signals.test.ts` : `modelLabel` (id renseigné, `baseline`, `model` → « aucun champion »,
+    stratégie inconnue → « — »), `strategyKind` ; e2e (fixture `m3`, surcharge de `manifest.json`/`overview.json` si la
+    fixture n'a pas le cas) : Derniers signaux, signal du jour, détail d'un marqueur et page Portfolio d'une stratégie
+    `model` sans champion affichent « aucun champion », jamais « baseline ».
+  - Fichiers : `src/lib/signals.ts`, `src/components/SignalsTable.tsx`, `src/pages/{Overview,Ticker,Portfolio}.tsx`,
+    specs e2e concernées.
+  - Fini quand : Vitest et e2e verts ; qualité dashboard verte ; smoke test sur les données réelles : `lgbm_dir5`
+    affiche « aucun champion » sur `#/`, `#/ticker/AAPL` et `#/portfolio/lgbm_dir5`.
+
 - [ ] **T_final M3** Vérification : tous les critères d'acceptation M3 de la spec (→ `/spec-verify F09`)
 
 ## Couverture exigences M3 → tâches
@@ -743,14 +753,14 @@
 | R10 Base `/TradingHelper/` | T28, T41 |
 | R11 Formats (ratios, comptes, libellés de métriques) | T29 |
 | R12 Overview : tickers | — (M1, inchangée) |
-| R13 KPIs, leaderboard, signaux filtrables | T29, T33 |
+| R13 KPIs, leaderboard, signaux filtrables | T29, T33, T44 |
 | R14 Résolution du symbole | — (M1, inchangée) |
 | R15 Graphique de prix | — (M1, inchangée) |
 | R16 Période | — (M1, inchangée) |
-| R17 Détail du marqueur (`model_id`, `sharpe_oos`) | T34 |
-| R18 Signal du jour, explication | T29, T34 |
+| R17 Détail du marqueur (`model_id`, `sharpe_oos`) | T34, T44 |
+| R18 Signal du jour, explication | T29, T34, T44 |
 | R19 Portfolios | T27, T30, T35, T36, T43 |
-| R20 Portfolio | T27, T30, T35, T37, T43 |
+| R20 Portfolio | T27, T30, T35, T37, T43, T44 |
 | R21 Models | T27, T31, T38, T39, T43 |
 | R22 Health | T27, T32, T40, T43 |
 | R23 Tests Vitest de `lib/` | T28–T32, T42 |

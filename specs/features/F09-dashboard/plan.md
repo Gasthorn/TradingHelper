@@ -506,3 +506,29 @@ Aucune (`lightweight-charts` déjà présent, SVG inline). `uplot`, prévu par l
 5. **Navigation** : liens Vue d'ensemble / Portefeuilles / Modèles / Santé dans l'en-tête de chaque page.
 6. **Répartition** : poids du cash affiché `cash / equity` (seule division faite côté client hors base 100), positions
    dans l'ordre du fichier puis cash.
+
+## Amendement M3 : libellé du modèle (Q17, 2026-12-07)
+Constat du smoke test T43 : `modelLabel(null)` rendait « baseline » pour `lgbm_dir5` sans champion, et les marqueurs
+Ticker affichaient « — » pour la même valeur. Correction :
+
+```ts
+// src/lib/signals.ts — remplace modelLabel(modelId)
+export function modelLabel(modelId: string | null, kind: "baseline" | "model" | undefined): string;
+// modelId renseigné → modelId ; sinon kind "baseline" → « baseline », "model" → « aucun champion », undefined → « — »
+// src/lib/signals.ts — kind d'une stratégie du manifest (undefined si absente)
+export function strategyKind(manifest: ManifestFile, strategyId: string): "baseline" | "model" | undefined;
+```
+
+| Fichier | Action | Usage |
+|---|---|---|
+| `dashboard/src/lib/signals.ts` (+ test) | modifier | `modelLabel(modelId, kind)`, `strategyKind` (R13, R17, R18, Q17). |
+| `dashboard/src/components/SignalsTable.tsx`, `src/pages/Overview.tsx` | modifier | La table reçoit le manifest (ou une fonction `kindOf`) pour le libellé (R13). |
+| `dashboard/src/pages/Ticker.tsx` | modifier | Signal du jour (R18) et détail des marqueurs (R17) : même libellé. |
+| `dashboard/src/pages/Portfolio.tsx` | modifier | « Modèle » du portefeuille : même libellé (R20, Q17). |
+| `tests/dashboard_fixtures.py`, `dashboard/tests/fixtures/m3/` | modifier si besoin | Une stratégie `model` sans `model_id` dans `m3` pour l'e2e (sinon surcharge de route dans le test). |
+
+Tests : `signals.test.ts` (4 cas : id, baseline, aucun champion, inconnue) ; e2e `overview-m3.spec.ts`,
+`ticker-m3.spec.ts` (carte et marqueur), `portfolio.spec.ts` : stratégie `model` sans champion → « aucun champion »,
+jamais « baseline ». Constitution : P8 renforcé (le modèle affiché ne trompe plus sur la nature de la recommandation),
+P2 inchangé (aucun calcul, simple choix de libellé). Aucune dépendance.
+

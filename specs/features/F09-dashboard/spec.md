@@ -1,6 +1,6 @@
 # F09 — Dashboard GitHub Pages
 
-- **Statut** : ✔️ Done (M1, 2026-11-26) — M3 : 🧭 Planned (2026-12-07)
+- **Statut** : ✔️ Done (M1, 2026-11-26) — M3 : 🧭 Planned (2026-12-07), amendé le 2026-12-07 (Q17 : libellé du modèle)
 - **Milestone** : M1 (exigences et critères `[M1]` : socle, Overview, Ticker) puis M3/M4 (`[M3]` : Portfolios,
   Portfolio, Models, Health, contenus dépendant des signaux et portefeuilles)
 - **Dépend de** : F08 (M1 pour `[M1]`, M3 pour `[M3]`) ; F00 R14 (`base` Vite configurable)
@@ -47,6 +47,10 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
   2026-11-19, BUY le 2026-11-20, SELL le 2026-11-23, comme la fixture F08 R9), puis `m3` (portefeuilles, signaux,
   registre).
 - **Base 100** : courbe divisée par sa première valeur et multipliée par 100.
+- **Libellé du modèle** (Q17) : partout où le dashboard affiche le modèle d'un signal ou d'une stratégie, le `model_id`
+  s'il est renseigné ; sinon, selon le `kind` de la stratégie dans `manifest.strategies` : « baseline » (`baseline`),
+  « aucun champion » (`model` : famille ML sans modèle promu, portefeuille en cash) ; « — » si la stratégie n'y figure
+  pas.
 
 ## Exigences
 
@@ -101,7 +105,7 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
   - les KPIs : `best_strategy_30d` et l'equity de chaque stratégie (lignes du `leaderboard`) ;
   - le `leaderboard`, baselines comprises et distinguées des modèles (P3) ;
   - les derniers signaux (`latest_signals`), filtrables par stratégie, action et symbole ; chaque signal affiche action,
-    confiance, `strategy_id`, `model_id` (« baseline » si `null`) et `sharpe_oos` (P8).
+    confiance, `strategy_id`, le libellé du modèle (Définitions, Q17) et `sharpe_oos` (P8).
 
   En M1, ces sections existent et sont en état vide (R4).
 
@@ -120,11 +124,11 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 - **R17** `[M1]` Les `markers` du fichier DOIVENT être placés sur la bougie de même date, filtrés par un sélecteur de
   stratégie (options : les `strategy_id` présents dans `markers`, triés ; masqué s'il n'y en a aucun). Un marqueur dont la
   date est absente de la série n'est pas tracé et ne provoque aucune erreur. Le détail d'un marqueur (info-bulle ou
-  légende) DOIT afficher date, action, confiance, stratégie, ainsi que `model_id` et `sharpe_oos` lus dans
-  `manifest.strategies` (« — » si la stratégie n'y figure pas) (P8).
+  légende) DOIT afficher date, action, confiance, stratégie, ainsi que le libellé du modèle (Définitions, Q17) et
+  `sharpe_oos` lus dans `manifest.strategies` (« — » si la stratégie n'y figure pas) (P8).
 - **R18** `[M3]` La fiche « signal du jour » DOIT lister les signaux du symbole dans `overview.latest_signals`
-  (`overview.json` chargé en plus du fichier ticker, Q4) : action, confiance, horizon, poids cible, stratégie, `model_id`,
-  `sharpe_oos` (P8) et, si `explanation` est présente, ses contributions (feature et contribution signée, en barres
+  (`overview.json` chargé en plus du fichier ticker, Q4) : action, confiance, horizon, poids cible, stratégie, libellé du
+  modèle (Définitions, Q17), `sharpe_oos` (P8) et, si `explanation` est présente, ses contributions (feature et contribution signée, en barres
   horizontales) ; sinon « Pas d'explication disponible ». En M1, la fiche est en état vide (R4).
 
 ### Portfolios, Models, Health
@@ -199,7 +203,8 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 
 ### M3
 - [ ] Fixture `m3` : KPIs renseignés, leaderboard contenant toutes les baselines présentes, signaux filtrables par
-  stratégie, action et symbole, chacun avec confiance, modèle et `sharpe_oos`. (R13)
+  stratégie, action et symbole, chacun avec confiance, modèle et `sharpe_oos` ; une stratégie `model` sans champion
+  affiche « aucun champion », jamais « baseline ». (R13, Q17)
 - [ ] Fixture `m3` : fiche signal du jour avec contributions de l'explication ; sans `explanation` → « Pas d'explication
   disponible ». Le détail d'un marqueur affiche `model_id` et `sharpe_oos`. (R17, R18)
 - [ ] `#/portfolios` : une courbe par stratégie, première valeur à 100 chacune, baselines distinguées ; métriques
@@ -261,6 +266,14 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 - **Q14** Fixture `m3` du dashboard construite sur les prix de `m1-signals`, portefeuilles simulés par le moteur.
 - **Q15** Navigation Vue d'ensemble / Portefeuilles / Modèles / Santé dans l'en-tête.
 - **Q16** Répartition : poids du cash = `cash / equity`, positions dans l'ordre du fichier puis cash.
+
+## Amendement M3 (validé le 2026-12-07, smoke test T43)
+- **Q17** Libellé du modèle (Définitions) : `model_id` nul n'est plus toujours « baseline » (R13 initial). Constat T43
+  sur les données réelles : `lgbm_dir5` sans champion affichait « Modèle : baseline » (Overview, signal du jour) alors
+  que c'est une stratégie de type modèle, et « modèle — » dans les marqueurs Ticker (R17) pour la même valeur. Une seule
+  règle, fondée sur `manifest.strategies[].kind`, s'applique à R13, R17, R18 et au modèle courant de `#/portfolio/:id`
+  (R20). Effet sur M1 (R17) : une stratégie connue sans `model_id` affiche « baseline » ou « aucun champion » au lieu
+  de « — ».
 
 ## Questions ouvertes
 Aucune.
