@@ -320,7 +320,7 @@
     - `tests/test_repo_hygiene.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F07`)
+- [x] **T_final** Vérification : tous les critères d'acceptation de la spec (→ `/spec-verify F07`)
   - Fini quand :
     - chaque case de la spec est cochée avec sa preuve (test ou commande) ;
     - `uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov=tradinghelper.portfolio
