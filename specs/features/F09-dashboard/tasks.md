@@ -495,7 +495,7 @@
     parts, « N séances » pour la durée du drawdown, 2 décimales sinon) ; `NO_FILTERS` (signals) et `kindLabel`
     (leaderboard, libellé des badges). Vitest 338.
 
-- [ ] **T30** [P] Base 100 et portefeuille — R19, R20, R23
+- [x] **T30** [P] Base 100 et portefeuille — R19, R20, R23
   - Tests (d'abord) : `src/lib/base100.test.ts` : première valeur 100, proportions conservées, vide ou première
     valeur ≤ 0 → `null` ; `src/lib/portfolio.test.ts` : `allocation` (positions dans l'ordre du fichier puis cash,
     poids du cash = `cash / equity` finale, somme des poids à 1e-3 près, portefeuille sans séance → cash seul ou vide),
@@ -504,6 +504,9 @@
     7 257 »).
   - Fichiers : `src/lib/base100.ts`, `src/lib/portfolio.ts`.
   - Fini quand : `npm test` vert ; qualité dashboard verte.
+  - Fait (2026-12-07) : `base100` calcule `equity * 100 / equity[0]` (110 exact là où `/ equity[0] * 100` donne
+    110,00000000000001). `allocation` ne renvoie aucune ligne sans séance ou si la dernière equity n'est pas positive
+    (la page affichera un état vide). `modelSwitches` ignore un `model_switch` sans modèle d'arrivée. Vitest 366.
 
 - [ ] **T31** [P] Modèles : leaderboard OOS et géométrie — R21, R23
   - Tests (d'abord) : `src/lib/models.test.ts` : `oosRows` (baselines de `reference` + modèles non supprimés avec
