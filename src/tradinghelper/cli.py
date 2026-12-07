@@ -405,8 +405,10 @@ def export(
 ) -> None:
     """Exporte les données pour le dashboard (JSON minifiés, contrat §7).
 
-    Lecture seule sur data/. Code 1 si un fichier source est illisible ou hors contrat (rien
-    n'est écrit), 2 en cas d'erreur de configuration ou d'un dossier de sortie refusé.
+    Lecture seule sur data/ (prix, rapports de run, signaux, portefeuilles, baselines) et sur
+    le registre de modèles (TH_MODELS_DIR). Code 1 si un fichier source est illisible ou hors
+    contrat (rien n'est écrit), 2 en cas d'erreur de configuration ou d'un dossier de sortie
+    refusé.
     """
     config: AppConfig = ctx.obj
     repo_root = find_repo_root()
@@ -414,7 +416,10 @@ def export(
     try:
         outcome = run_export(
             config.universe,
+            config.strategies,
+            config.backtest,
             data_root=data_dir(),
+            models_root=models_dir(),
             out=target,
             repo_root=repo_root,
             calendar=NyseCalendar(),

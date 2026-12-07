@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "families": {
+    "lgbm_dir5": {
+      "champion": "lgbm_dir5_20261030_ab12cd",
+      "models": [
+        {
+          "model_id": "lgbm_dir5_20261002_000001",
+          "session": "2026-10-02",
+          "status": "retired",
+          "deleted": true,
+          "promotion": {
+            "evaluated_on": "2026-10-02",
+            "promoted": true,
+            "random_percentile": 0.8,
+            "common_period": null,
+            "sharpe_common": null,
+            "champion_sharpe_common": null,
+            "refresh": false,
+            "failed": []
+          }
+        },
+        {
+          "model_id": "lgbm_dir5_20261030_ab12cd",
+          "session": "2026-10-30",
+          "status": "champion",
+          "deleted": false,
+          "promotion": {
+            "evaluated_on": "2026-10-30",
+            "promoted": true,
+            "random_percentile": 0.93,
+            "common_period": null,
+            "sharpe_common": null,
+            "champion_sharpe_common": null,
+            "refresh": false,
+            "failed": []
+          }
+        },
+        {
+          "model_id": "lgbm_dir5_20261120_0f0f0f",
+          "session": "2026-11-20",
+          "status": "candidate",
+          "deleted": false,
+          "promotion": {
+            "evaluated_on": "2026-11-20",
+            "promoted": false,
+            "random_percentile": 0.61,
+            "common_period": null,
+            "sharpe_common": null,
+            "champion_sharpe_common": null,
+            "refresh": false,
+            "failed": [
+              "beats_champion"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "history": [
+    {
+      "session": "2026-10-02",
+      "family": "lgbm_dir5",
+      "from_model_id": null,
+      "to_model_id": "lgbm_dir5_20261002_000001"
+    },
+    {
+      "session": "2026-10-30",
+      "family": "lgbm_dir5",
+      "from_model_id": "lgbm_dir5_20261002_000001",
+      "to_model_id": "lgbm_dir5_20261030_ab12cd"
+    }
+  ]
+}

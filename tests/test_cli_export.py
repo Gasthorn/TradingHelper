@@ -19,6 +19,7 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from fakes import FakeClock
+from model_fixtures import StoredModel, card_data, write_registry
 from synthetic import write_synthetic_prices
 from tradinghelper import cli
 from tradinghelper.data.calendar import NyseCalendar
@@ -104,7 +105,7 @@ def test_exports_to_default_out(th: _Cli) -> None:
 
     assert result.exit_code == 0, result.output
     assert sorted(_tree(th.default_out)) == [
-        "health.json", "manifest.json", "overview.json",
+        "health.json", "manifest.json", "models.json", "overview.json",
         "tickers/AAPL.json", "tickers/MSFT.json", "tickers/SPY.json",
     ]  # fmt: skip
 
@@ -122,6 +123,7 @@ def test_custom_out_and_data_dir(th: _Cli, tmp_path: Path, monkeypatch: pytest.M
     assert sorted(_tree(out)) == [
         "health.json",
         "manifest.json",
+        "models.json",
         "overview.json",
         "tickers/AAPL.json",
     ]
@@ -134,7 +136,7 @@ def test_summary_on_stdout(th: _Cli) -> None:
     sizes = {name: len(content) for name, content in _tree(th.default_out).items()}
     biggest = max(sizes, key=lambda name: sizes[name])
     assert result.exit_code == 0
-    assert "6 fichier(s)" in result.stdout
+    assert "7 fichier(s)" in result.stdout
     assert biggest in result.stdout
     assert "2026-11-23" in result.stdout  # data_as_of
     assert result.stderr == ""
@@ -147,7 +149,9 @@ def test_summary_without_prices(th: _Cli) -> None:
 
     assert result.exit_code == 0, result.output
     assert "aucune donnée de prix" in result.stdout
-    assert sorted(_tree(th.default_out)) == ["health.json", "manifest.json", "overview.json"]
+    assert sorted(_tree(th.default_out)) == [
+        "health.json", "manifest.json", "models.json", "overview.json",
+    ]  # fmt: skip
 
 
 def test_corrupted_price_file_exits_1_and_names_file(th: _Cli) -> None:
@@ -221,3 +225,56 @@ def test_git_sha_null_is_accepted(th: _Cli, monkeypatch: pytest.MonkeyPatch) -> 
 
     assert result.exit_code == 0, result.output
     assert _json(th.default_out / "manifest.json")["git_sha"] is None
+
+
+# --- Sources M3 (T36) --------------------------------------------------------------------------
+
+
+def _write_registry(root: Path) -> str:
+    card = card_data()
+    write_registry(root, [StoredModel(card)], champion=card["model_id"])
+    return str(card["model_id"])
+
+
+def test_models_dir_env_respected(
+    th: _Cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Registre lu sous `TH_MODELS_DIR`, pas sous `<repo>/models/registry` (R13)."""
+    models = tmp_path / "models-elsewhere"
+    champion = _write_registry(models)
+    default = th.repo / "models" / "registry"
+    default.mkdir(parents=True)
+    (default / "registry.json").write_text("{corrompu", encoding="utf-8")
+    monkeypatch.setenv("TH_MODELS_DIR", str(models))
+
+    result = th()
+
+    assert result.exit_code == 0, result.output
+    families = _json(th.default_out / "models.json")["families"]
+    assert [family["champion"] for family in families] == [champion]
+
+
+def test_invalid_registry_exits_1(th: _Cli) -> None:
+    registry = th.repo / "models" / "registry" / "registry.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text('{"schema_version": 1}', encoding="utf-8")
+
+    result = th()
+
+    assert result.exit_code == 1
+    assert "registry.json" in result.stderr
+    assert "1 source(s) invalide(s)" in result.stderr
+    assert not th.default_out.exists()
+
+
+def test_strategies_config_error_exits_2(
+    th: _Cli, write_config: WriteConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    duplicated = {"strategies": [{"id": "x", "type": "buy_hold"}, {"id": "x", "type": "buy_hold"}]}
+    monkeypatch.setenv("TH_CONFIG_DIR", str(write_config(universe=UNIVERSE, strategies=duplicated)))
+
+    result = th()
+
+    assert result.exit_code == 2
+    assert "configuration" in result.stderr
+    assert not th.default_out.exists()

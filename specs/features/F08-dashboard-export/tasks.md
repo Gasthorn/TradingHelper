@@ -2,7 +2,7 @@
 
 > Généré par `/spec-tasks`. Chaque tâche est petite (≤ ~1 h), testable, et référence ses exigences.
 > Ordre = ordre d'exécution. `[P]` = parallélisable avec la précédente.
-> **Portée M1** (décision 7 du plan) : R16, R17, R18 et la partie M3 de R19 seront découpées après complément du plan.
+> **Portée M1** (décision 7 du plan) : T1–T24. **M3** (plan M3 validé le 2026-12-07) : T25–T41, en fin de fichier.
 > Toutes les tâches tournent sous `--disable-socket`. Seule T24 fait un appel réseau, manuel et hors `pytest`.
 > « Qualité verte » = `uv run ruff check . && uv run ruff format --check . && uv run mypy --strict src/ && uv run pytest` sortent en 0.
 > « Qualité dashboard verte » = `npm run lint && npm run typecheck && npm run build && npm run check:dist` sortent en 0 (dans `dashboard/`).
@@ -285,3 +285,241 @@
 | Sources non modifiées, aucun réseau | T17 |
 
 17/17 critères M1 couverts.
+
+---
+
+# Tâches M3 — export complet (R12 `[M3]`, R13, R16–R19)
+
+> Découpage du « Plan M3 » de `plan.md` (décisions Q10–Q16 de la spec). Mêmes conventions que M1 : tests d'abord,
+> « qualité verte », « qualité dashboard verte », aucun réseau dans `pytest`. Chaque modification de `schemas.py` est
+> suivie de `uv run th schemas` (fichiers `schemas/` commités dans la même tâche).
+
+## Moteur et contrats
+
+- [x] **T25** `metrics.drawdown_series` — R17
+  - Tests : `tests/backtest/test_metrics.py::test_drawdown_series_values` (courbe à la main : 0 aux nouveaux plus hauts,
+    valeurs négatives ensuite), `::test_drawdown_series_min_is_max_drawdown` (min de la série == `compute(...).max_drawdown`
+    sur plusieurs courbes), `::test_drawdown_series_empty_and_single_point`.
+  - Fichiers : `src/tradinghelper/backtest/metrics.py` (`drawdown_series`, `_drawdown` la réutilise), `tests/backtest/test_metrics.py`.
+  - Fini quand : tests F04 existants inchangés et verts ; `test_f04_module_is_pure` vert ; couverture `backtest` ≥ 90 % ; qualité verte.
+
+- [x] **T26** Modèle `PortfolioExportFile` — R4, R14, R17
+  - Tests : `tests/test_schemas.py::test_portfolio_export_columns_same_length`, `::test_portfolio_export_trades_max_250`,
+    `::test_portfolio_export_totals_not_below_lengths` (`trades_total >= len(trades)`, idem `events`),
+    `::test_portfolio_export_rejects_nan`, `::test_portfolio_export_example_valid` (exemple du contrat §7).
+  - Fichiers : `src/tradinghelper/schemas.py` (`EquityColumns`, `ExportPosition`, `PortfolioExportFile`, `MAX_EXPORT_TRADES`,
+    `MAX_EXPORT_EVENTS`, `SCHEMA_MODELS["export_portfolio"]`), `schemas/export_portfolio.schema.json`, `tests/test_schemas.py`.
+  - Fini quand : `test_generated_schemas_match_committed` vert ; qualité verte.
+
+- [x] **T27** Modèle `ModelsFile` — R4, R18
+  - Fait (2026-12-07) : exemple §7 complété (card valide, abrégée) ; `::test_models_file_rejects_deleted_model` remplacé par
+    `::test_models_file_rejects_champion_mismatch` (un modèle supprimé n'a pas de card, il n'est pas représentable dans
+    `ModelsFile` : son exclusion est testée en T32, `::test_models_skips_deleted`).
+  - Tests : `test_schemas.py::test_models_file_example_valid` (exemple §7), `::test_models_file_empty_valid`
+    (`reference: null`, `families: []`), `::test_models_file_rejects_unsorted_families`,
+    `::test_models_file_rejects_deleted_model`, `::test_export_baseline_percentile_in_unit_interval`.
+  - Fichiers : `schemas.py` (`ExportBaseline`, `RandomSummary`, `ReferenceSummary`, `ExportModel`, `ExportFamily`,
+    `ModelsFile`, `SCHEMA_MODELS["export_models"]`), `schemas/export_models.schema.json`, `tests/test_schemas.py`.
+  - Fini quand : schémas synchronisés ; qualité verte.
+
+- [x] **T28** `HealthPaper`, `LeaderboardRow.equity` facultatif, types TS — R4, R5, R12
+  - Avancé avant T25 (2026-12-07) : `HealthPaper`, `HealthRun.paper` (rempli à `null` jusqu'à T34), schéma, types TS et
+    fixtures du dashboard régénérés, tests `test_health_run_paper_optional_null`, `::test_health_paper_failed_sorted_unique`,
+    `::test_health_paper_consistent_like_paper_run` — l'exemple `paper` du contrat §7 (plan M3) cassait les tests d'exemple.
+    Reste fait le 2026-12-07 : `LeaderboardRow.equity` facultatif (`::test_leaderboard_equity_nullable`).
+  - Tests : `test_schemas.py::test_health_run_paper_optional_null`, `::test_health_paper_failed_sorted_unique`,
+    `::test_leaderboard_equity_nullable` ; contrôle `npm run gen:types` sans diff après commit.
+  - Fichiers : `schemas.py` (`HealthPaper`, `HealthRun.paper`, `LeaderboardRow.equity`), `schemas/export_health.schema.json`,
+    `schemas/export_overview.schema.json`, `dashboard/src/types/*.ts` (régénérés, dont `export_portfolio.ts`, `export_models.ts`).
+  - Fini quand : `npm run gen:types` puis `git status --porcelain -- dashboard/src/types` vide ; qualité verte ;
+    qualité dashboard verte (le code F09 M1 compile avec `paper` et `equity: number | null`).
+
+## Construction pure (`export/build.py`)
+
+- [x] **T29** `return_30d` et `strategy_infos` — R16
+  - Tests : `tests/export/test_build.py::test_return_30d[moins de 30 jours→null|30 jours exacts|t0 sur jour non coté|portefeuille vide→null]`,
+    `::test_strategy_infos_kind_from_type`, `::test_strategy_infos_model_uses_champion` (`model_id`, `sharpe_oos` de la card,
+    `random_percentile` de `promotion`), `::test_ml_without_champion_has_null_model`,
+    `::test_baseline_info_from_reference` (`sharpe_oos` de `baselines.json`, percentile par `backtest.ranking`),
+    `::test_baseline_info_null_without_reference`, `::test_orphan_portfolio_ignored`, `::test_inactive_configured_strategy_kept`.
+  - Fichiers : `src/tradinghelper/export/build.py` (`RETURN_WINDOW_DAYS`, `StrategyInfo`, `return_30d`, `strategy_infos`), `tests/export/test_build.py`.
+  - Fini quand : tests verts ; qualité verte.
+
+- [x] **T30** `build_portfolio` : colonnes, positions, métriques — R14, R17
+  - Tests : `test_build.py::test_portfolio_metrics_equal_backtest_metrics` (même courbe, trades, benchmark, référence `buy_hold`
+    et `rf` → métriques identiques à `compute` arrondies à 4 décimales), `::test_portfolio_without_buy_hold_reference`
+    (`excess_vs_buy_hold` null), `::test_portfolio_drawdown_equals_metrics_series`, `::test_position_weights_and_cash_sum_to_one`,
+    `::test_empty_portfolio_exports_empty_columns` (`as_of: null`), `::test_portfolio_rounding_grid` (prix 4, montants 2,
+    ratios 4, quantités entières), `::test_export_computes_no_metric` (structure : `export/build.py` n'appelle ni
+    `np.std`, ni `np.percentile`, ni `np.maximum.accumulate` ; P2).
+  - Fichiers : `export/build.py` (`build_portfolio`), `tests/export/test_build.py`.
+  - Fini quand : tests verts ; qualité verte.
+
+- [x] **T31** Troncatures des trades et des événements — R17, R19
+  - Tests : `test_build.py::test_trades_truncated_to_250_most_recent` (300 trades → les 250 derniers dans l'ordre du fichier,
+    `trades_total: 300`), `::test_events_keep_all_model_switch` (3 `model_switch` anciens + 150 dividendes → 3 + 100 plus récents,
+    ordre du fichier, `events_total: 153`), `::test_no_truncation_below_limits`.
+  - Fichiers : `export/build.py`, `tests/export/test_build.py`.
+  - Fini quand : tests verts ; qualité verte.
+
+- [x] **T32** `build_models` — R18 (P3)
+  - Tests : `test_build.py::test_models_contains_cards_distribution_and_calibration`, `::test_models_reference_has_all_baselines`
+    (4 baselines de la fixture), `::test_baseline_random_percentile_uses_ranking`, `::test_models_random_percentiles_only`
+    (pas de valeurs par seed, `n_seeds`), `::test_models_skips_deleted`, `::test_models_sorted` (familles par nom, modèles par
+    séance décroissante puis `model_id`), `::test_models_rounding` (métriques et calibration à 4 décimales,
+    `max_drawdown_duration` entier), `::test_models_empty_without_sources`.
+  - Fichiers : `export/build.py` (`build_models`), `tests/export/test_build.py`.
+  - Fini quand : tests verts ; qualité verte.
+
+- [x] **T33** Accueil et manifest M3 : leaderboard, KPI, signaux enrichis — R16 (P3, P8)
+  - Tests : `test_build.py::test_leaderboard_contains_all_baselines`, `::test_leaderboard_sorted_by_strategy_id`,
+    `::test_leaderboard_equity_null_before_first_session`, `::test_best_strategy_30d_tie_and_null`,
+    `::test_latest_signals_carry_model_and_perf` (signal ML → Sharpe de la card de son `model_id`),
+    `::test_baseline_signal_sharpe_from_reference`, `::test_signal_of_deleted_model_has_null_sharpe`,
+    `::test_latest_signals_empty_without_latest`, `::test_manifest_strategies_match_leaderboard`.
+  - Fichiers : `export/build.py` (`enrich_signals`, `build_overview` et `build_manifest` étendus), `tests/export/test_build.py`
+    (tests M1 adaptés aux nouvelles signatures, assertions M1 inchangées).
+  - Fini quand : tests verts ; qualité verte.
+
+- [x] **T34** `health.json` : résumé `paper` — R12
+  - Tests : `test_build.py::test_health_summarises_last_paper_execution` (deux exécutions : seule la dernière est résumée,
+    comptes par statut, `failed` trié), `::test_health_paper_null_when_absent`, `::test_health_paper_without_signal_date`.
+  - Fichiers : `export/build.py` (`_paper_summary`, `build_health`), `tests/export/test_build.py`.
+  - Fini quand : tests verts ; qualité verte.
+
+## Orchestration et CLI
+
+- [x] **T35** Lecture des sources M3 — R13
+  - Tests : `tests/export/test_dashboard.py::test_m3_sources_absent_give_empty_sections`, `::test_invalid_portfolio_fails`,
+    `::test_invalid_baselines_fails`, `::test_invalid_registry_fails`, `::test_missing_card_of_live_model_fails`,
+    `::test_deleted_model_card_not_read`, `::test_orphan_portfolio_not_read` (orphelin corrompu ignoré),
+    `::test_invalid_latest_signals_fails`, `::test_all_m3_problems_listed_once`.
+  - Fichiers : `src/tradinghelper/export/dashboard.py` (`Sources` étendu, `read_sources(universe, strategies, data_root, models_root)`),
+    `tests/export/test_dashboard.py`.
+  - Fini quand : tests verts ; tests M1 existants verts ; qualité verte.
+  - Note : tests ajoutés `::test_m3_sources_read`, `::test_configured_strategy_without_portfolio_skipped`,
+    `::test_portfolio_strategy_id_must_match_filename`, `::test_card_model_id_must_match_folder`,
+    `::test_invalid_registry_skips_cards` ; `export()` reçoit déjà `strategies` et `models_root` (passés par
+    `th export` : `config.strategies`, `models_dir()`) pour appeler `read_sources` ; le rendu M3 reste à T36.
+
+- [x] **T36** `render_files`, `export()` et `th export` en M3 — R1, R3, R13, R16–R18
+  - Tests : `test_dashboard.py::test_m3_files_rendered` (`portfolios/{id}.json` par stratégie exportée, `models.json`, tous
+    dans le manifest), `::test_prices_only_repo_exports_m1_files` adapté (7 fichiers : `models.json` vide, pas de `portfolios/`) ;
+    `tests/test_cli_export.py::test_models_dir_env_respected`, `::test_invalid_registry_exits_1`, `::test_strategies_config_error_exits_2`.
+  - Fichiers : `export/dashboard.py` (`render_files`, `export`), `src/tradinghelper/cli.py` (`config.strategies`, `config.backtest`,
+    `models_dir()`, docstring), tests.
+  - Fini quand : tests verts ; `uv run th export --out <tmp>` sur le dépôt réel sort en 0 ; qualité verte.
+  - Note : `render_files(universe, strategies, backtest, sources, …)` ; `reference` = portefeuille `buy_hold`
+    (`REFERENCE_ID`) s'il est exporté. Ajout de `models.json` : jeux `dashboard/tests/fixtures/{empty,m1,m1-signals}`
+    régénérés dès cette tâche (`models.json` + manifest, sinon `test_dashboard_fixtures` rouge) ; T39 garde la
+    vérification F09. `test_export_outputs_match_json_schemas` couvre `models.json`. Contrôle réel : code 0, 30 fichiers
+    (5 `portfolios/`, `models.json` 10,5 Ko), 7 s.
+
+## Fixtures et scénarios
+
+- [x] **T37** Fixture M3 et scénario complet — R1, R14, R15, R16, R17, R18
+  - Préalable : `tests/fixtures/export/m3/` : 5 portefeuilles (dont `lgbm_dir5` avec un `model_switch`, un portefeuille
+    sans séance, un orphelin), `baselines.json`, registre (champion, candidat, modèle supprimé) et cards, `latest.json`
+    cohérent ; chaque fichier validé par son modèle.
+  - Tests : `test_dashboard.py::test_m3_fixture_export` (critère R16 : baselines dans le leaderboard, `model_id` et
+    `sharpe_oos` des signaux, stratégies du manifest ; critère R17 : `model_switch` exporté ; critère R18 : cards,
+    distribution, calibration), `::test_two_exports_identical_bytes` étendu au scénario M3 ;
+    `tests/test_schemas.py::test_export_outputs_match_json_schemas` étendu (portfolios, models) ;
+    `test_build.py::test_rounding_grid` étendu aux fichiers M3.
+  - Fichiers : `tests/fixtures/export/m3/**`, `tests/export/test_dashboard.py`, `tests/test_schemas.py`, `tests/export/test_build.py`.
+  - Fini quand : tests verts ; qualité verte.
+  - Note : fixture produite par `tests/export_m3_fixture.py` (`--check`, vérifié par
+    `test_dashboard.py::test_m3_fixture_up_to_date`) : portefeuilles simulés par le moteur F04 sur les prix synthétiques
+    des tests d'export (seed 1) ; 5 stratégies configurées (`buy_hold_spy` inactif et sans séance) + orphelin
+    `old_strategy` ; registre avec modèle supprimé, champion (`model_switch` le 2026-10-30) et candidat non promu.
+    `sample_m3_export_files()` (même module) alimente les tests de schémas et d'arrondi. Commande ajoutée à `CLAUDE.md`.
+
+- [x] **T38** Taille et durée avec portefeuilles et modèles — R19
+  - Tests : `tests/test_synthetic.py::test_synthetic_portfolio_valid` (`PortfolioFile` valide, seedé, reproductible),
+    `::test_synthetic_model_card_valid` (48 segments, 28 features) ; `test_dashboard.py::test_20_tickers_15_years_sizes_and_duration`
+    étendu : 5 portefeuilles de 15 ans (random trader simulé par `engine.run`, ≈ 7 500 trades), registre de 6 modèles ;
+    `portfolios/*` < 200 Ko, `models.json` < 200 Ko, export < 30 s.
+  - Fichiers : `tests/synthetic.py` (`synthetic_portfolio`, `synthetic_model_card`), `tests/test_synthetic.py`, `tests/export/test_dashboard.py`.
+  - Fini quand : tests verts, tailles et durée relevées dans cette tâche ; si une cible est dépassée, **s'arrêter** et proposer
+    une modification de spec ; qualité verte.
+  - Relevé (2026-12-07, poste local) : export 15 ans en **1,3 s** (cible 30 s) ; `portfolios/` : `buy_hold` 112 Ko,
+    `buy_hold_spy` 109 Ko, `sma_cross` 140 Ko, `random_s42` 140 Ko (≈ 7 250 trades, 250 exportés), `lgbm_dir5` 141 Ko
+    (cible 200 Ko) ; `models.json` 46 Ko pour 6 cards de 48 segments (cible 200 Ko) ; `overview.json` 14 Ko,
+    `manifest.json` 5 Ko, `health.json` 2 Ko. Aucune cible dépassée. Mise en place hors chronométrage :
+    `simulate_portfolio` (moteur F04, ≈ 0,3 à 2,2 s par portefeuille).
+
+- [x] **T39** Fixtures du dashboard régénérées — R5, R16
+  - Tests : `tests/test_dashboard_fixtures.py` (existant : `--check` vert après régénération) ; tests Vitest et Playwright F09 M1.
+  - Fichiers : `tests/dashboard_fixtures.py` (sources M3 vides : `models.json`, `runs[].paper`), `dashboard/tests/fixtures/{empty,m1,m1-signals}/**`.
+  - Fini quand : `uv run python tests/dashboard_fixtures.py --check` sort en 0 ; `npm test` et `npm run test:e2e` verts ;
+    qualité dashboard verte.
+  - Note : régénération faite dès T36 (`models.json` + manifest des 3 jeux) ; cette tâche documente les sections M3 vides
+    dans `tests/dashboard_fixtures.py` et ajoute `test_dashboard_fixtures.py::test_m3_sections_empty`. `--check` 0 ;
+    `gen:types` sans diff ; lint, typecheck, Vitest 276, build, `check:dist`, Playwright 94 verts.
+
+## Documentation et contrôle réel
+
+- [x] **T40** Documentation — R1, R13
+  - Tests : `tests/test_repo_hygiene.py::test_readme_documents_export` étendu (sources M3 lues, `TH_MODELS_DIR`, `models.json`
+    toujours produit).
+  - Fichiers : `README.md` (section `th export`), `CLAUDE.md` (commande `th export` : sources lues, `TH_MODELS_DIR`).
+  - Fini quand : tests verts ; qualité verte.
+  - Note : ajout de `test_repo_hygiene.py::test_claude_md_documents_export_sources` ; README : phrase d'introduction
+    des commandes corrigée (`th paper` est déjà dans le daily depuis F10 ; seules les pages F09 M3 restent à venir).
+
+- [x] **T41** Contrôle réel sur les données du dépôt (local, sans réseau) — R1, R16–R19
+  - Tests : aucun test automatisé. Procédure : `uv run th export --out <tmp>/export` sur le dépôt (5 portefeuilles, registre,
+    `baselines.json` réels), deux fois ; `dashboard/` : `npm run dev` avec l'export copié dans `public/data/`.
+  - Fichiers : aucun fichier de production ; résultat consigné ici (tailles, durée, contenu du leaderboard et de `models.json`).
+  - Fini quand : code 0 ; 5 fichiers `portfolios/` ; `leaderboard` avec les 4 baselines et `lgbm_dir5` (`model_id: null`,
+    aucun champion) ; `models.json` avec la card `lgbm_dir5_20261204_55c0e9` non promue ; deux exports identiques hors
+    `generated_at` ; fichiers chargés sans erreur console par le dashboard.
+  - Résultat (2026-12-07, données du dépôt au 2026-12-04, poste local) :
+    - `uv run th export --out <tmp>/export1` puis `export2` : code 0, **30 fichiers**, 8 315 Ko, ≈ 7,3 s ; `git status`
+      vide (aucune source modifiée). Seul `manifest.json` diffère entre les deux exports, et uniquement par `generated_at`.
+    - `portfolios/` : `buy_hold`, `buy_hold_spy`, `lgbm_dir5`, `random_s42`, `sma_cross` (0,6 à 1,9 Ko : une séance,
+      `as_of` 2026-12-04, aucun trade, métriques `null`).
+    - `leaderboard` : 4 baselines (`sharpe_oos` 1,0344 / 0,7887 / 1,0389 / 1,1746, percentiles 0,86 / 0,08 / 0,875 / 0,99)
+      et `lgbm_dir5` (`kind: model`, `model_id: null`, `sharpe_oos: null`, aucun champion) ; `best_strategy_30d: null`
+      (historique < 30 jours) ; 101 signaux dans `latest_signals` ; `strategies` du manifest identiques.
+    - `models.json` (10,5 Ko) : référence `baselines.json` (4 baselines, 100 random traders), famille `lgbm_dir5` sans
+      champion, card `lgbm_dir5_20261204_55c0e9` `candidate` non promue (48 segments).
+    - `health.json` : `runs[0].paper` = `{exit_code: 0, signal_date: 2026-12-04, created: 5, …}`, `null` pour le run antérieur.
+    - Dashboard (`npm run dev`, export dans `public/data/`, non commité) : vue d'ensemble et page AAPL chargées (200 sur
+      `manifest.json`, `overview.json`, `tickers/AAPL.json`), aucune erreur console ; graphique AAPL `data-markers="2"`
+      (BUY `buy_hold` et `sma_cross` du 2026-12-04). Les pages portefeuilles, modèles et santé relèvent de F09 M3.
+
+- [x] **T_final M3** Vérification : tous les critères d'acceptation M3 de la spec (→ `/spec-verify F08`).
+  - Résultat (2026-12-07) : 6/6 critères M3 prouvés (83 tests ciblés verts) ; suite complète : ruff, format, mypy strict,
+    pytest 2472 verts (+ 9 budgets sans couverture), couverture 99,04 % ; fixtures `--check` (dashboard, m3) ; dashboard :
+    `gen:types` sans diff, lint, typecheck, Vitest 276, build, `check:dist`, Playwright 94. Statut M3 : ✔️ Done (validé le 2026-12-07).
+
+## Couverture exigences M3 → tâches
+| Exigence (partie M3) | Tâches |
+|---|---|
+| R1 Conformité aux modèles, lecture seule | T36, T37, T40, T41 |
+| R3 Codes de sortie | T36 |
+| R4 Modèles et schémas | T26, T27, T28 |
+| R5 Types TS générés | T28, T39 |
+| R12 `[M3]` Résumé `paper` | T28, T34 |
+| R13 Source absente → vide, invalide → échec | T35, T36, T40 |
+| R14 Grille d'arrondi | T26, T30, T37 |
+| R15 Déterminisme | T37 |
+| R16 Leaderboard, KPI, signaux enrichis, manifest | T29, T33, T36, T37, T39, T41 |
+| R17 Portefeuilles | T25, T26, T30, T31, T36, T37, T41 |
+| R18 `models.json` | T27, T32, T36, T37, T41 |
+| R19 Tailles et durée (M3) | T31, T38, T41 |
+
+12/12 exigences concernées par M3 couvertes (R2, R6–R11 inchangées en M3, couvertes par M1).
+
+## Couverture critères d'acceptation M3 → tâches
+| Critère (spec, M3) | Tâches |
+|---|---|
+| Fixtures : baselines du leaderboard, `model_id` et `sharpe_oos` des signaux, stratégies du manifest (R16) | T29, T33, T37 |
+| `portfolios/{id}.json` : drawdown et métriques = `metrics.py`, `model_switch`, 300 → 250 trades (R17) | T25, T30, T31, T37 |
+| `models.json` : cards, distribution, calibration, schéma valide (R18) | T27, T32, T37 |
+| `health.json` : `runs[].paper` (R12) | T28, T34 |
+| Orphelin non exporté ; source M3 invalide → code 1 (R13) | T29, T35, T36 |
+| 20 tickers × 15 ans avec portefeuilles et modèles : tailles cibles (R19) | T38 |
+
+6/6 critères M3 couverts.

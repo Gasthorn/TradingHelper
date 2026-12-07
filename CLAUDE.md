@@ -34,7 +34,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy --strict src/
 uv run th schemas                # régénérer schemas/ depuis schemas.py
 uv run th ingest                 # télécharger les cours (réseau) ; TH_DATA_DIR=<dossier> pour écrire ailleurs que data/
 uv run th validate               # valider data/raw/prices/ (lecture seule) ; code 1 si règle bloquante violée
-uv run th export [--out DIR]     # fichiers du dashboard (défaut dashboard/public/data/, reconstruit) ; code 1 si source invalide
+uv run th export [--out DIR]     # fichiers du dashboard (défaut dashboard/public/data/, reconstruit) depuis prix, runs, signaux, portefeuilles, baselines et registre (TH_MODELS_DIR) ; code 1 si source invalide
 uv run th commit-message --kind daily|backfill|model --since T0   # message de commit des workflows (sans config)
 uv run th backtest random [--n 100] [--p-trade 0.1] [--start D] [--end D]  # baselines + N random traders → data/backtests/baselines.json
 uv run th train [--family F]     # walk-forward + modèle final des familles ML → models/registry/ (candidate) ; TH_MODELS_DIR=<dossier> pour écrire ailleurs
@@ -46,6 +46,7 @@ cd dashboard && npm test                  # tests unitaires du dashboard (Vitest
 cd dashboard && npm run test:e2e          # tests e2e (Playwright, Chromium : `npx playwright install chromium`)
 cd dashboard && npm run lighthouse        # mesure Lighthouse de l'Overview (vérification F09 R26, hors CI)
 uv run python tests/dashboard_fixtures.py # régénérer dashboard/tests/fixtures/ (--check : vérifier)
+uv run python tests/export_m3_fixture.py # régénérer tests/fixtures/export/m3/ (sources M3 de l'export ; --check : vérifier)
 uv run python tests/features/make_reference.py # régénérer tests/fixtures/features/ sans numpy (--check : vérifier)
 ```
 

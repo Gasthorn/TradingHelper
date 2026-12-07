@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-23",
+  "generated_at": "2026-11-23T22:45:00Z",
+  "signals": [
+    {"strategy_id": "buy_hold", "symbol": "AAPL", "action": "HOLD", "confidence": null, "target_weight": 0.5, "horizon_days": null, "model_id": null, "explanation": null},
+    {"strategy_id": "buy_hold", "symbol": "MSFT", "action": "HOLD", "confidence": null, "target_weight": 0.5, "horizon_days": null, "model_id": null, "explanation": null},
+    {"strategy_id": "lgbm_dir5", "symbol": "AAPL", "action": "BUY", "confidence": 0.64, "target_weight": 0.15, "horizon_days": 5, "model_id": "lgbm_dir5_20261030_ab12cd", "explanation": null},
+    {"strategy_id": "lgbm_dir5", "symbol": "MSFT", "action": "SELL", "confidence": 0.38, "target_weight": 0.0, "horizon_days": 5, "model_id": "lgbm_dir5_20261030_ab12cd", "explanation": null},
+    {"strategy_id": "random_s42", "symbol": "MSFT", "action": "BUY", "confidence": null, "target_weight": 0.5, "horizon_days": null, "model_id": null, "explanation": null},
+    {"strategy_id": "sma_cross", "symbol": "AAPL", "action": "HOLD", "confidence": null, "target_weight": 0.0, "horizon_days": null, "model_id": null, "explanation": null}
+  ]
+}

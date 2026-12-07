@@ -10,6 +10,10 @@ prix synthétiques seedés, rapports de run et signaux de `tests/fixtures/export
 - `m1-signals` : `m1` + signaux (BUY le 2026-11-20 et SELL le 2026-11-23 sur AAPL ; BUY de la
   baseline `sma_cross` à confiance `null` sur NVDA le 2026-11-23, F07 R17).
 
+Aucun jeu ne contient de source M3 (F08) : `models.json` vide (`reference: null`,
+`families: []`), `leaderboard` et `strategies` vides, `runs[].paper` à `null`, aucun
+`portfolios/`. Le jeu `m3` (portefeuilles, registre) relève de F09.
+
 Régénération : `uv run python tests/dashboard_fixtures.py` (`--check` : code 1 si périmé).
 """
 
@@ -25,7 +29,7 @@ from typing import Final
 
 import numpy as np
 
-from synthetic import synthetic_prices
+from synthetic import NO_BACKTEST, NO_STRATEGIES, synthetic_prices
 from tradinghelper.config import UniverseConfig
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.export.dashboard import Sources, render_files, replace_dir
@@ -105,7 +109,13 @@ def render_fixture(name: str) -> dict[str, bytes]:
     else:
         raise ValueError(f"fixture inconnue : {name}")
     return render_files(
-        fixture_universe(), sources, calendar=calendar, now=FROZEN_NOW, git_sha=FROZEN_SHA
+        fixture_universe(),
+        NO_STRATEGIES,
+        NO_BACKTEST,
+        sources,
+        calendar=calendar,
+        now=FROZEN_NOW,
+        git_sha=FROZEN_SHA,
     )
 
 

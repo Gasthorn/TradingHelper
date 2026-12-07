@@ -16,11 +16,14 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
+from export_m3_fixture import sample_m3_export_files
 from synthetic import sample_export_files
 from tradinghelper.cli import app
 from tradinghelper.config import BacktestConfig
 from tradinghelper.schemas import (
     HEALTH_RUNS,
+    MAX_EXPORT_EVENTS,
+    MAX_EXPORT_TRADES,
     MAX_QUALITY_WARNINGS,
     PRICE_COLUMNS,
     SCHEMA_MODELS,
@@ -28,14 +31,17 @@ from tradinghelper.schemas import (
     BaselinesFile,
     ExportSignal,
     HealthFile,
+    HealthPaper,
     HealthRun,
     IngestTickerResult,
     IngestWarning,
     ManifestFile,
     Metrics,
     ModelCard,
+    ModelsFile,
     OosEquityFile,
     OverviewFile,
+    PortfolioExportFile,
     PortfolioFile,
     PricesFile,
     Registry,
@@ -597,7 +603,9 @@ EXPECTED_SCHEMA_FILES = [
     "baselines.schema.json",
     "export_health.schema.json",
     "export_manifest.schema.json",
+    "export_models.schema.json",
     "export_overview.schema.json",
+    "export_portfolio.schema.json",
     "export_ticker.schema.json",
     "model_card.schema.json",
     "oos_equity.schema.json",
@@ -621,6 +629,8 @@ def test_schema_models_include_export_and_signals() -> None:
         "export_ticker": TickerFile,
         "export_overview": OverviewFile,
         "export_health": HealthFile,
+        "export_portfolio": PortfolioExportFile,
+        "export_models": ModelsFile,
     }.items() <= SCHEMA_MODELS.items()
     assert sorted(f"{name}.schema.json" for name in SCHEMA_MODELS) == EXPECTED_SCHEMA_FILES
 
@@ -958,7 +968,15 @@ def test_portfolio_model_registered() -> None:
 
 # --- Export dashboard : fiche ticker et accueil — contrat §7 (F08 T6) ----------------------------
 
-EXPORT_MANIFEST, EXPORT_TICKER, EXPORT_OVERVIEW, EXPORT_HEALTH = range(4)  # blocs JSON du §7
+# Blocs JSON du §7, dans l'ordre du contrat.
+(
+    EXPORT_MANIFEST,
+    EXPORT_TICKER,
+    EXPORT_OVERVIEW,
+    EXPORT_HEALTH,
+    EXPORT_PORTFOLIO,
+    EXPORT_MODELS,
+) = range(6)
 
 
 def _ticker_example() -> dict[str, Any]:
@@ -1090,6 +1108,19 @@ def test_overview_m3_rows_typed() -> None:
     assert overview.latest_signals[0].model_id == "lgbm_dir5_20261122_ab12cd"
 
 
+def test_leaderboard_equity_nullable() -> None:
+    """R16 : `equity` nul avant la première séance du portefeuille, mais toujours présent."""
+    data = _overview_example()
+    row = {"strategy_id": "lgbm_dir5", "kind": "model", "equity": None, "return_30d": None,
+           "sharpe_oos": None, "random_percentile": None}  # fmt: skip
+    data["leaderboard"] = [row]
+
+    assert OverviewFile.model_validate(data).leaderboard[0].equity is None
+    del row["equity"]
+    with pytest.raises(ValidationError, match="equity"):
+        OverviewFile.model_validate(data)
+
+
 def test_export_signal_extends_signal() -> None:
     """P8 : un signal exporté est un signal du §4 plus le modèle et sa performance."""
     assert issubclass(ExportSignal, Signal)
@@ -1205,6 +1236,57 @@ def test_health_contract_example_valid() -> None:
     assert health.runs[0].ingest is not None
     assert health.runs[0].ingest.history_rewritten == ["AAPL"]
     assert health.quality_warnings[0].rule == "large_move"
+    paper = health.runs[0].paper
+    assert paper is not None
+    assert (paper.exit_code, paper.advanced, paper.failed) == (0, 5, [])
+
+
+def test_health_run_paper_optional_null() -> None:
+    """R12 `[M3]` : `paper` toujours présent, `null` quand le rapport n'a pas de section `paper`."""
+    run = _health_example()["runs"][0]
+    run["paper"] = None
+
+    dumped = HealthRun.model_validate(run).model_dump(mode="json", by_alias=True)
+
+    assert dumped["paper"] is None
+    del run["paper"]
+    with pytest.raises(ValidationError, match="paper"):
+        HealthRun.model_validate(run)
+
+
+@pytest.mark.parametrize(
+    "failed",
+    [["sma_cross", "buy_hold"], ["buy_hold", "buy_hold"]],
+    ids=["unsorted", "duplicate"],
+)
+def test_health_paper_failed_sorted_unique(failed: list[str]) -> None:
+    paper = dict(_health_example()["runs"][0]["paper"], exit_code=1, failed=failed)
+
+    with pytest.raises(ValidationError, match="failed"):
+        HealthPaper.model_validate(paper)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"exit_code": 1},
+        {"exit_code": 0, "failed": ["buy_hold"]},
+        {"exit_code": 0, "signal_date": None, "signals_written": False},
+        {"exit_code": 1, "signal_date": None, "signals_written": True},
+    ],
+    ids=[
+        "code_1_without_failure",
+        "failure_with_code_0",
+        "no_date_with_code_0",
+        "signals_without_date",
+    ],
+)
+def test_health_paper_consistent_like_paper_run(changes: dict[str, Any]) -> None:
+    """Même cohérence que `PaperRun` (§6) : code 1 ⇔ `signal_date` nul ou stratégie en échec."""
+    paper = dict(_health_example()["runs"][0]["paper"], **changes)
+
+    with pytest.raises(ValidationError):
+        HealthPaper.model_validate(paper)
 
 
 @pytest.mark.parametrize(
@@ -1273,24 +1355,266 @@ def test_health_runs_sorted_by_session_desc() -> None:
         HealthFile.model_validate(data)
 
 
+# --- `portfolios/{strategy_id}.json` (F08 R17, T26) ---------------------------------------------
+
+
+def _portfolio_export_example() -> dict[str, Any]:
+    data: dict[str, Any] = _contract_example("7", EXPORT_PORTFOLIO)
+    return data
+
+
+def _trade(day: str) -> dict[str, Any]:
+    return {
+        "date": day, "symbol": "AAPL", "side": "BUY", "qty": 1, "price": 220.1, "fees": 1.0,
+        "reason": "signal p=0.67", "realized_pnl": None,
+    }  # fmt: skip
+
+
+def _dividend(day: str) -> dict[str, Any]:
+    return {
+        "date": day, "type": "dividend", "symbol": "AAPL", "value": 2.5,
+        "from_model_id": None, "to_model_id": None,
+    }  # fmt: skip
+
+
+def test_portfolio_export_example_valid() -> None:
+    """Exemple du contrat §7 accepté, métriques complètes (F04 R18)."""
+    file = PortfolioExportFile.model_validate(_portfolio_export_example())
+
+    assert file.kind == "model"
+    assert file.model_id == "lgbm_dir5_20261204_ab12cd"
+    assert file.equity.drawdown[-1] == -0.0044
+    assert file.positions[0].weight == 0.2236
+    assert file.events[0].type == "model_switch"
+    assert file.metrics.max_drawdown_duration == 1
+
+
+@pytest.mark.parametrize("column", ["date", "equity", "drawdown"])
+def test_portfolio_export_columns_same_length(column: str) -> None:
+    data = _portfolio_export_example()
+    data["equity"][column] = data["equity"][column][:-1]
+
+    with pytest.raises(ValidationError, match="longueur"):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_as_of_is_last_date() -> None:
+    data = _portfolio_export_example()
+    data["as_of"] = "2026-12-07"
+
+    with pytest.raises(ValidationError, match="as_of"):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_without_session() -> None:
+    """Avant la première séance : `as_of` nul, colonnes vides, aucune position."""
+    data = _portfolio_export_example()
+    data.update(as_of=None, cash=10000.0, positions=[], trades=[], trades_total=0,
+                pending_orders=[], events=[], events_total=0, metrics={})  # fmt: skip
+    data["equity"] = {"date": [], "equity": [], "drawdown": []}
+
+    file = PortfolioExportFile.model_validate(data)
+
+    assert file.as_of is None
+    data["as_of"] = "2026-12-04"
+    with pytest.raises(ValidationError, match="as_of"):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_trades_max_250() -> None:
+    data = _portfolio_export_example()
+    data["trades"] = [_trade("2026-12-07")] * MAX_EXPORT_TRADES
+    data["trades_total"] = 400
+    PortfolioExportFile.model_validate(data)
+
+    data["trades"] = [_trade("2026-12-07")] * (MAX_EXPORT_TRADES + 1)
+    with pytest.raises(ValidationError):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_events_limit_excludes_model_switch() -> None:
+    """Tous les `model_switch` plus `MAX_EXPORT_EVENTS` autres événements au plus."""
+    data = _portfolio_export_example()
+    data["events"] = [*data["events"], *[_dividend("2026-12-08")] * MAX_EXPORT_EVENTS]
+    data["events_total"] = 500
+    PortfolioExportFile.model_validate(data)
+
+    data["events"].append(_dividend("2026-12-08"))
+    with pytest.raises(ValidationError, match="événements"):
+        PortfolioExportFile.model_validate(data)
+
+
+@pytest.mark.parametrize("field", ["trades", "events"])
+def test_portfolio_export_totals_not_below_lengths(field: str) -> None:
+    data = _portfolio_export_example()
+    data[f"{field}_total"] = len(data[field]) - 1
+
+    with pytest.raises(ValidationError, match=f"{field}_total"):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_baseline_has_no_model() -> None:
+    data = _portfolio_export_example()
+    data["kind"] = "baseline"
+
+    with pytest.raises(ValidationError, match="model_id"):
+        PortfolioExportFile.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [(("equity", "equity", 0), "nan"), (("equity", "drawdown", 1), "inf"), (("cash",), "nan")],
+    ids=["equity", "drawdown", "cash"],
+)
+def test_portfolio_export_rejects_nan(path: tuple[Any, ...], value: str) -> None:
+    data = _portfolio_export_example()
+    target: Any = data
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = float(value)
+
+    with pytest.raises(ValidationError):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_drawdown_not_positive() -> None:
+    data = _portfolio_export_example()
+    data["equity"]["drawdown"][1] = 0.01
+
+    with pytest.raises(ValidationError):
+        PortfolioExportFile.model_validate(data)
+
+
+# --- `models.json` (F08 R18, T27) ---------------------------------------------------------------
+
+
+def _models_example() -> dict[str, Any]:
+    data: dict[str, Any] = _contract_example("7", EXPORT_MODELS)
+    return data
+
+
+def _second_model(data: dict[str, Any], model_id: str, session: str) -> dict[str, Any]:
+    model = copy.deepcopy(data["families"][0]["models"][0])
+    card = model["card"]
+    card["model_id"], card["session"] = model_id, session
+    card["train_period"][1] = card["oos_period"][1] = card["segments"][-1]["test_end"] = session
+    return model
+
+
+def test_models_file_example_valid() -> None:
+    """Exemple du contrat §7 : card complète du §5, promotion, distribution et calibration."""
+    models = ModelsFile.model_validate(_models_example())
+
+    assert models.reference is not None
+    assert [b.strategy_id for b in models.reference.baselines] == ["buy_hold", "random_s42"]
+    assert models.reference.random.percentiles["sharpe"].p50 == 0.66
+    family = models.families[0]
+    assert (family.family, family.champion) == ("lgbm_dir5", None)
+    assert family.models[0].card.metrics_oos.calibration[0].n == 29920
+
+
+def test_models_file_empty_valid() -> None:
+    """Sans source (R13, Q13) : `reference` nul et aucune famille."""
+    models = ModelsFile.model_validate(
+        {"schema_version": 1, "ranking_metric": "sharpe", "reference": None, "families": []}
+    )
+
+    assert models.families == []
+
+
+def test_models_file_rejects_unsorted_families() -> None:
+    data = _models_example()
+    other = copy.deepcopy(data["families"][0])
+    other["family"] = "aaa_first"
+    other["models"] = []
+    data["families"].append(other)
+
+    with pytest.raises(ValidationError, match="families"):
+        ModelsFile.model_validate(data)
+
+
+def test_models_file_models_sorted_by_session_desc() -> None:
+    data = _models_example()
+    newer = _second_model(data, "lgbm_dir5_20261211_0a1b2c", "2026-12-11")
+    data["families"][0]["models"] = [newer, data["families"][0]["models"][0]]
+    ModelsFile.model_validate(data)
+
+    data["families"][0]["models"].reverse()
+    with pytest.raises(ValidationError, match="décroissante"):
+        ModelsFile.model_validate(data)
+
+
+def test_models_file_rejects_champion_mismatch() -> None:
+    """`champion` désigne le modèle de statut `champion` (modèle supprimé : jamais exporté)."""
+    data = _models_example()
+    data["families"][0]["champion"] = "lgbm_dir5_20261204_55c0e9"
+
+    with pytest.raises(ValidationError, match="champion"):
+        ModelsFile.model_validate(data)
+
+    data["families"][0]["models"][0]["status"] = "champion"
+    ModelsFile.model_validate(data)
+
+
+def test_models_file_rejects_card_of_other_family() -> None:
+    data = _models_example()
+    data["families"][0]["family"] = "other"
+
+    with pytest.raises(ValidationError, match="famille"):
+        ModelsFile.model_validate(data)
+
+
+@pytest.mark.parametrize("value", [-0.01, 1.01])
+def test_export_baseline_percentile_in_unit_interval(value: float) -> None:
+    data = _models_example()
+    data["reference"]["baselines"][0]["random_percentile"] = value
+
+    with pytest.raises(ValidationError):
+        ModelsFile.model_validate(data)
+
+
+def test_models_file_random_percentiles_complete() -> None:
+    """Une boîte à moustaches par métrique de F04 R18 (F09 R21)."""
+    data = _models_example()
+    del data["reference"]["random"]["percentiles"]["beta"]
+
+    with pytest.raises(ValidationError, match="beta"):
+        ModelsFile.model_validate(data)
+
+
+def test_models_file_reference_baselines_sorted() -> None:
+    data = _models_example()
+    data["reference"]["baselines"].reverse()
+
+    with pytest.raises(ValidationError, match="baselines"):
+        ModelsFile.model_validate(data)
+
+
 # --- Sorties de l'export validées par les JSON Schemas (F08 T18) ---------------------------------
 
 
 def _schema_for(path: str) -> str:
     if path.startswith("tickers/"):
         return "export_ticker.schema.json"
+    if path.startswith("portfolios/"):
+        return "export_portfolio.schema.json"
     return f"export_{path.removesuffix('.json')}.schema.json"
 
 
-def test_export_outputs_match_json_schemas() -> None:
+@pytest.mark.parametrize("scenario", ["m1", "m3"])
+def test_export_outputs_match_json_schemas(scenario: str) -> None:
     """R1, R4 : chaque fichier produit est valide pour son JSON Schema (Draft 2020-12) de
-    `schemas/`, en plus de son modèle pydantic (validé à la construction)."""
-    files = sample_export_files()
+    `schemas/`, en plus de son modèle pydantic (validé à la construction) ; M3 : portefeuilles
+    et `models.json` du scénario `tests/fixtures/export/m3/`."""
+    files = sample_export_files() if scenario == "m1" else sample_m3_export_files()
 
-    assert sorted({_schema_for(path) for path in files}) == [
-        "export_health.schema.json", "export_manifest.schema.json",
+    expected = [
+        "export_health.schema.json", "export_manifest.schema.json", "export_models.schema.json",
         "export_overview.schema.json", "export_ticker.schema.json",
     ]  # fmt: skip
+    if scenario == "m3":
+        expected.insert(4, "export_portfolio.schema.json")
+    assert sorted({_schema_for(path) for path in files}) == expected
     for path, content in files.items():
         schema = json.loads((REPO_ROOT / "schemas" / _schema_for(path)).read_text(encoding="utf-8"))
         Draft202012Validator.check_schema(schema)

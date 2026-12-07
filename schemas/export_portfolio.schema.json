@@ -1,0 +1,483 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "EquityColumns": {
+      "additionalProperties": false,
+      "description": "Courbe d'equity exportée en colonnes de même longueur (R17) : `drawdown` = `equity / plus\nhaut cumulé - 1` (`backtest.metrics.drawdown_series`), donc toujours `<= 0`.",
+      "properties": {
+        "date": {
+          "items": {
+            "format": "date",
+            "type": "string"
+          },
+          "title": "Date",
+          "type": "array"
+        },
+        "equity": {
+          "items": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "title": "Equity",
+          "type": "array"
+        },
+        "drawdown": {
+          "items": {
+            "maximum": 0,
+            "minimum": -1,
+            "type": "number"
+          },
+          "title": "Drawdown",
+          "type": "array"
+        }
+      },
+      "required": [
+        "date",
+        "equity",
+        "drawdown"
+      ],
+      "title": "EquityColumns",
+      "type": "object"
+    },
+    "ExportPosition": {
+      "additionalProperties": false,
+      "description": "Position du §3 avec sa valeur (`qty * last_close`) et son poids dans l'equity (R17).",
+      "properties": {
+        "symbol": {
+          "pattern": "^[A-Z][A-Z0-9.\\-]{0,9}$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "qty": {
+          "exclusiveMinimum": 0,
+          "title": "Qty",
+          "type": "integer"
+        },
+        "avg_cost": {
+          "exclusiveMinimum": 0,
+          "title": "Avg Cost",
+          "type": "number"
+        },
+        "last_close": {
+          "exclusiveMinimum": 0,
+          "title": "Last Close",
+          "type": "number"
+        },
+        "value": {
+          "minimum": 0,
+          "title": "Value",
+          "type": "number"
+        },
+        "weight": {
+          "minimum": 0,
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "symbol",
+        "qty",
+        "avg_cost",
+        "last_close",
+        "value",
+        "weight"
+      ],
+      "title": "ExportPosition",
+      "type": "object"
+    },
+    "Metrics": {
+      "additionalProperties": false,
+      "description": "Métriques d'une courbe d'equity (F04 R18) ; `None` si indéfinie (R19), jamais `NaN`.\n\nCalculées par `backtest.metrics.compute` (qui ré-exporte ce modèle) ; partie du contrat §8\n(F05) et de l'export des portefeuilles (F08 R17).",
+      "properties": {
+        "total_return": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "cagr": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "volatility": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "sharpe": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "sortino": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "max_drawdown": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "max_drawdown_duration": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Drawdown Duration"
+        },
+        "calmar": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "hit_rate": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "turnover": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "exposure": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "beta": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "alpha": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        },
+        "excess_vs_buy_hold": {
+          "$ref": "#/$defs/OptionalFinite",
+          "default": null
+        }
+      },
+      "title": "Metrics",
+      "type": "object"
+    },
+    "OptionalFinite": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "PendingOrderModel": {
+      "additionalProperties": false,
+      "description": "Ordre décidé à `as_of`, exécuté à l'ouverture de la séance suivante (P1).",
+      "properties": {
+        "decided_on": {
+          "format": "date",
+          "title": "Decided On",
+          "type": "string"
+        },
+        "symbol": {
+          "pattern": "^[A-Z][A-Z0-9.\\-]{0,9}$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "side": {
+          "enum": [
+            "BUY",
+            "SELL"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "qty": {
+          "exclusiveMinimum": 0,
+          "title": "Qty",
+          "type": "integer"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "decided_on",
+        "symbol",
+        "side",
+        "qty",
+        "reason"
+      ],
+      "title": "PendingOrderModel",
+      "type": "object"
+    },
+    "PortfolioEvent": {
+      "additionalProperties": false,
+      "description": "Événement du portefeuille. `value` : montant (`dividend`) ou ratio (`split`).",
+      "properties": {
+        "date": {
+          "format": "date",
+          "title": "Date",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "dividend",
+            "split",
+            "order_cancelled",
+            "model_switch"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z][A-Z0-9.\\-]{0,9}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Symbol"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        },
+        "from_model_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "From Model Id"
+        },
+        "to_model_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "To Model Id"
+        }
+      },
+      "required": [
+        "date",
+        "type",
+        "symbol",
+        "value",
+        "from_model_id",
+        "to_model_id"
+      ],
+      "title": "PortfolioEvent",
+      "type": "object"
+    },
+    "PortfolioTrade": {
+      "additionalProperties": false,
+      "description": "Exécution à l'ouverture (slippage inclus dans `price`) ; `realized_pnl` pour une vente.",
+      "properties": {
+        "date": {
+          "format": "date",
+          "title": "Date",
+          "type": "string"
+        },
+        "symbol": {
+          "pattern": "^[A-Z][A-Z0-9.\\-]{0,9}$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "side": {
+          "enum": [
+            "BUY",
+            "SELL"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "qty": {
+          "exclusiveMinimum": 0,
+          "title": "Qty",
+          "type": "integer"
+        },
+        "price": {
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        },
+        "fees": {
+          "minimum": 0,
+          "title": "Fees",
+          "type": "number"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "realized_pnl": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Realized Pnl"
+        }
+      },
+      "required": [
+        "date",
+        "symbol",
+        "side",
+        "qty",
+        "price",
+        "fees",
+        "reason",
+        "realized_pnl"
+      ],
+      "title": "PortfolioTrade",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`portfolios/{strategy_id}.json` (R17, contrat §7) : portefeuille fictif prêt à afficher.\n\n`trades` : les `MAX_EXPORT_TRADES` plus récents (`trades_total` = nombre total) ; `events` :\ntous les `model_switch` et les `MAX_EXPORT_EVENTS` autres plus récents (`events_total`) ;\n`metrics` calculées par `backtest.metrics.compute` sur le portefeuille complet.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "strategy_id": {
+      "pattern": "^[A-Za-z0-9_.\\-]+$",
+      "title": "Strategy Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "baseline",
+        "model"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "model_id": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Model Id"
+    },
+    "inception": {
+      "format": "date",
+      "title": "Inception",
+      "type": "string"
+    },
+    "initial_capital": {
+      "exclusiveMinimum": 0,
+      "title": "Initial Capital",
+      "type": "number"
+    },
+    "as_of": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "As Of"
+    },
+    "cash": {
+      "minimum": 0,
+      "title": "Cash",
+      "type": "number"
+    },
+    "equity": {
+      "$ref": "#/$defs/EquityColumns"
+    },
+    "positions": {
+      "items": {
+        "$ref": "#/$defs/ExportPosition"
+      },
+      "title": "Positions",
+      "type": "array"
+    },
+    "trades": {
+      "items": {
+        "$ref": "#/$defs/PortfolioTrade"
+      },
+      "maxItems": 250,
+      "title": "Trades",
+      "type": "array"
+    },
+    "trades_total": {
+      "minimum": 0,
+      "title": "Trades Total",
+      "type": "integer"
+    },
+    "pending_orders": {
+      "items": {
+        "$ref": "#/$defs/PendingOrderModel"
+      },
+      "title": "Pending Orders",
+      "type": "array"
+    },
+    "events": {
+      "items": {
+        "$ref": "#/$defs/PortfolioEvent"
+      },
+      "title": "Events",
+      "type": "array"
+    },
+    "events_total": {
+      "minimum": 0,
+      "title": "Events Total",
+      "type": "integer"
+    },
+    "metrics": {
+      "$ref": "#/$defs/Metrics"
+    }
+  },
+  "required": [
+    "schema_version",
+    "strategy_id",
+    "kind",
+    "model_id",
+    "inception",
+    "initial_capital",
+    "as_of",
+    "cash",
+    "equity",
+    "positions",
+    "trades",
+    "trades_total",
+    "pending_orders",
+    "events",
+    "events_total",
+    "metrics"
+  ],
+  "title": "PortfolioExportFile",
+  "type": "object"
+}

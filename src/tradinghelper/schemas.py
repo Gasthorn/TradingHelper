@@ -652,7 +652,7 @@ class LeaderboardRow(_Contract):
 
     strategy_id: str
     kind: StrategyKind
-    equity: Num
+    equity: Num | None  # None avant la première séance du portefeuille
     return_30d: Num | None
     sharpe_oos: Num | None
     random_percentile: Num | None
@@ -791,6 +791,35 @@ class HealthValidate(_Contract):
     warnings: NonNegativeInt
 
 
+class HealthPaper(_Contract):
+    """Résumé de la dernière exécution `paper` d'un rapport (R12 `[M3]`, §6 F07 R14).
+
+    Stratégies comptées par statut ; `failed` = identifiants en échec, triés. Même cohérence que
+    `PaperRun` : code 1 si et seulement si `signal_date` est nul ou une stratégie a échoué.
+    """
+
+    exit_code: Literal[0, 1]
+    signal_date: date | None
+    signals_written: bool
+    created: NonNegativeInt
+    advanced: NonNegativeInt
+    unchanged: NonNegativeInt
+    pending_inception: NonNegativeInt
+    failed: list[str]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.failed != sorted(set(self.failed)):
+            raise ValueError("`failed` : identifiants uniques, triés")
+        if (self.exit_code == 1) != (self.signal_date is None or bool(self.failed)):
+            raise ValueError(
+                "exit_code vaut 1 si et seulement si signal_date est nul ou une stratégie a échoué"
+            )
+        if self.signal_date is None and self.signals_written:
+            raise ValueError("aucun signal écrit sans signal_date")
+        return self
+
+
 class HealthRun(_Contract):
     """Résumé d'un rapport de run ; section absente → `null`. Sérialiser avec `by_alias=True`."""
 
@@ -802,6 +831,7 @@ class HealthRun(_Contract):
     ingest: HealthIngest | None
     # Même contrainte que `RunReport` : champ Python `validate_`, clé JSON `validate`.
     validate_: HealthValidate | None = Field(alias="validate")
+    paper: HealthPaper | None  # M3 ; rempli par l'export en F08 T34
 
 
 class HealthFile(_Contract):
@@ -819,6 +849,86 @@ class HealthFile(_Contract):
         sessions = [run.session_date for run in self.runs]
         if any(older >= newer for newer, older in pairwise(sessions)):
             raise ValueError("`runs` doit être trié par `session_date` strictement décroissant")
+        return self
+
+
+#: Trades exportés au plus par portefeuille : les plus récents (R17, décision Q12).
+MAX_EXPORT_TRADES: Final = 250
+
+#: Événements autres que `model_switch` exportés au plus (tous les `model_switch` le sont).
+MAX_EXPORT_EVENTS: Final = 100
+
+
+class EquityColumns(_Contract):
+    """Courbe d'equity exportée en colonnes de même longueur (R17) : `drawdown` = `equity / plus
+    haut cumulé - 1` (`backtest.metrics.drawdown_series`), donc toujours `<= 0`."""
+
+    date: list[date]
+    equity: list[Annotated[float, Field(ge=0, allow_inf_nan=False)]]
+    drawdown: list[Annotated[float, Field(ge=-1, le=0, allow_inf_nan=False)]]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        expected = len(self.date)
+        for name in ("equity", "drawdown"):
+            if len(getattr(self, name)) != expected:
+                raise ValueError(f"colonne `{name}` de longueur différente de `date`")
+        if any(later <= earlier for earlier, later in pairwise(self.date)):
+            raise ValueError("`date` : séances strictement croissantes")
+        return self
+
+
+class ExportPosition(PortfolioPosition):
+    """Position du §3 avec sa valeur (`qty * last_close`) et son poids dans l'equity (R17)."""
+
+    value: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+    weight: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
+class PortfolioExportFile(_Contract):
+    """`portfolios/{strategy_id}.json` (R17, contrat §7) : portefeuille fictif prêt à afficher.
+
+    `trades` : les `MAX_EXPORT_TRADES` plus récents (`trades_total` = nombre total) ; `events` :
+    tous les `model_switch` et les `MAX_EXPORT_EVENTS` autres plus récents (`events_total`) ;
+    `metrics` calculées par `backtest.metrics.compute` sur le portefeuille complet.
+    """
+
+    schema_version: Literal[1]
+    strategy_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.\-]+$")]
+    kind: StrategyKind
+    model_id: ModelId | None  # champion courant (modèle) ; None pour une baseline
+    inception: date
+    initial_capital: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    as_of: date | None
+    cash: NonNegativeFinite
+    equity: EquityColumns
+    positions: list[ExportPosition]
+    trades: Annotated[list[PortfolioTrade], Field(max_length=MAX_EXPORT_TRADES)]
+    trades_total: NonNegativeInt
+    pending_orders: list[PendingOrderModel]
+    events: list[PortfolioEvent]
+    events_total: NonNegativeInt
+    metrics: Metrics
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.kind == "baseline" and self.model_id is not None:
+            raise ValueError("`model_id` doit valoir null pour une baseline")
+        last = self.equity.date[-1] if self.equity.date else None
+        if self.as_of != last:
+            raise ValueError("`as_of` doit être la dernière date de `equity` (null sans séance)")
+        if self.as_of is None and self.positions:
+            raise ValueError("positions sans séance simulée")
+        symbols = [p.symbol for p in self.positions]
+        if symbols != sorted(set(symbols)):
+            raise ValueError("`positions` : symboles uniques, triés")
+        if self.trades_total < len(self.trades):
+            raise ValueError("`trades_total` inférieur au nombre de trades exportés")
+        if self.events_total < len(self.events):
+            raise ValueError("`events_total` inférieur au nombre d'événements exportés")
+        others = sum(1 for event in self.events if event.type != "model_switch")
+        if others > MAX_EXPORT_EVENTS:
+            raise ValueError(f"plus de {MAX_EXPORT_EVENTS} événements exportés hors `model_switch`")
         return self
 
 
@@ -1176,6 +1286,91 @@ class Registry(_Contract):
         return self
 
 
+# --- `models.json` (contrat §7, F08 R18) -------------------------------------------------------
+
+
+class ExportBaseline(BaselineRun):
+    """Baseline de `baselines.json` (§8) et son rang dans la distribution des random traders."""
+
+    random_percentile: Annotated[float | None, Field(ge=0, le=1, allow_inf_nan=False)]
+
+
+class RandomSummary(_Contract):
+    """Distribution des random traders réduite à ses percentiles, une entrée par métrique."""
+
+    p_trade: Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
+    n_seeds: PositiveInt
+    percentiles: dict[MetricName, PercentileSummary]
+
+    @model_validator(mode="after")
+    def _complete(self) -> Self:
+        missing = sorted(set(Metrics.model_fields) - set(self.percentiles))
+        if missing:
+            raise ValueError(f"`percentiles` : métriques manquantes {missing}")
+        return self
+
+
+class ReferenceSummary(_Contract):
+    """Backtests de référence (§8) : période, baselines (toutes, P3) et distribution random."""
+
+    period: tuple[date, date]
+    generated_at: UtcDatetime
+    baselines: list[ExportBaseline]
+    random: RandomSummary
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        _check_period("period", self.period)
+        ids = [run.strategy_id for run in self.baselines]
+        if ids != sorted(set(ids)):
+            raise ValueError("`baselines` : `strategy_id` uniques, triés")
+        return self
+
+
+class ExportModel(_Contract):
+    """Modèle non supprimé du registre : statut, promotion (§5) et model card complète."""
+
+    status: ModelStatus
+    promotion: PromotionResult | None
+    card: ModelCard
+
+
+class ExportFamily(_Contract):
+    """Famille du registre ; `models` par séance décroissante puis `model_id`."""
+
+    family: FamilyName
+    champion: ModelId | None
+    models: list[ExportModel]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if any(model.card.family != self.family for model in self.models):
+            raise ValueError("model card d'une autre famille")
+        keys = [(model.card.session, model.card.model_id) for model in self.models]
+        if len(set(keys)) != len(keys) or keys != sorted(keys, reverse=True):
+            raise ValueError("`models` : séance décroissante puis `model_id`, sans doublon")
+        champions = [m.card.model_id for m in self.models if m.status == "champion"]
+        if champions != ([] if self.champion is None else [self.champion]):
+            raise ValueError("`champion` : doit désigner l'unique modèle de statut `champion`")
+        return self
+
+
+class ModelsFile(_Contract):
+    """`models.json` (R18, contrat §7) ; toujours produit, vide sans source (Q13)."""
+
+    schema_version: Literal[1]
+    ranking_metric: MetricName
+    reference: ReferenceSummary | None
+    families: list[ExportFamily]
+
+    @model_validator(mode="after")
+    def _families_sorted(self) -> Self:
+        names = [family.family for family in self.families]
+        if names != sorted(set(names)):
+            raise ValueError("`families` : noms uniques, triés")
+        return self
+
+
 # --- Génération des JSON Schemas (`th schemas`) -------------------------------------------------
 
 JSON_SCHEMA_DIALECT: Final = "https://json-schema.org/draft/2020-12/schema"
@@ -1190,6 +1385,8 @@ SCHEMA_MODELS: Final[dict[str, type[BaseModel]]] = {
     "export_ticker": TickerFile,
     "export_overview": OverviewFile,
     "export_health": HealthFile,
+    "export_portfolio": PortfolioExportFile,
+    "export_models": ModelsFile,
     "baselines": BaselinesFile,
     "model_card": ModelCard,
     "oos_equity": OosEquityFile,

@@ -49,15 +49,23 @@ def _cagr(ratio: float, n: int) -> float | None:
         return None
 
 
+def drawdown_series(equity: FloatArray) -> FloatArray:
+    """Courbe de drawdown `equity_t / max_{u<=t} equity_u - 1` (0 aux plus hauts, négative
+    ensuite) ; son minimum est `max_drawdown`. Exportée telle quelle par F08 (R17)."""
+    if equity.size == 0:
+        return np.empty(0, dtype=np.float64)
+    return equity / np.maximum.accumulate(equity) - 1
+
+
 def _drawdown(equity: FloatArray) -> tuple[float, int]:
     """`(max_drawdown, max_drawdown_duration)` ; la durée compte les séances consécutives sous
     le plus haut précédent, jusqu'au retour à ce plus haut ou à la fin de la courbe."""
-    peaks = np.maximum.accumulate(equity)
+    drawdowns = drawdown_series(equity)
     longest = run = 0
-    for below in equity < peaks:
+    for below in equity < np.maximum.accumulate(equity):  # comparaison exacte, sans division
         run = run + 1 if below else 0
         longest = max(longest, run)
-    return float(np.min(equity / peaks - 1)), longest
+    return float(np.min(drawdowns)), longest
 
 
 def _hit_rate(trades: Sequence[Trade]) -> float | None:

@@ -44,6 +44,7 @@ export interface HealthRun {
   session_date: string;
   ingest: HealthIngest | null;
   validate: HealthValidate | null;
+  paper: HealthPaper | null;
 }
 /**
  * Résumé de la dernière exécution `ingest` d'un rapport de run.
@@ -62,6 +63,22 @@ export interface HealthValidate {
   exit_code: 0 | 1;
   violations: number;
   warnings: number;
+}
+/**
+ * Résumé de la dernière exécution `paper` d'un rapport (R12 `[M3]`, §6 F07 R14).
+ *
+ * Stratégies comptées par statut ; `failed` = identifiants en échec, triés. Même cohérence que
+ * `PaperRun` : code 1 si et seulement si `signal_date` est nul ou une stratégie a échoué.
+ */
+export interface HealthPaper {
+  exit_code: 0 | 1;
+  signal_date: string | null;
+  signals_written: boolean;
+  created: number;
+  advanced: number;
+  unchanged: number;
+  pending_inception: number;
+  failed: string[];
 }
 /**
  * Anomalie non bloquante (F02 R3), sur une barre (`start == end`) ou une plage de séances.

@@ -10,10 +10,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from synthetic import synthetic_bars, write_synthetic_prices
+from synthetic import (
+    synthetic_bars,
+    synthetic_model_card,
+    synthetic_portfolio,
+    synthetic_prices,
+    write_synthetic_prices,
+)
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.quality import check_rows
 from tradinghelper.data.storage import dumps_prices, read_prices
+from tradinghelper.schemas import ModelCard, PortfolioFile, PricesFile
 
 CAL = NyseCalendar()
 S = date(2026, 11, 24)
@@ -79,3 +86,48 @@ def test_volume_generation_is_fast(tmp_path: Path, n_symbols: int) -> None:
     assert len(paths) == n_symbols
     assert len(sessions) > 3_700
     assert elapsed < 5.0, f"{elapsed:.1f} s"
+
+
+# --- Portefeuilles et model cards synthétiques (F08 T38, R19) --------------------------------
+
+PORTFOLIO_SESSIONS = CAL.sessions(date(2024, 1, 2), date(2024, 12, 31))
+
+
+def _portfolio_prices(seed: int = 3) -> dict[str, PricesFile]:
+    rng = np.random.default_rng(seed)
+    return {s: synthetic_prices(s, PORTFOLIO_SESSIONS, rng) for s in ("AAA", "BBB", "SPY")}
+
+
+def test_synthetic_portfolio_valid() -> None:
+    """`PortfolioFile` valide simulé par le moteur F04 (random trader), seedé, reproductible ;
+    `strategy_id` renomme le portefeuille (stratégie ML simulée par un random trader)."""
+    prices = _portfolio_prices()
+
+    file = synthetic_portfolio(prices, seed=5, p_trade=0.2, strategy_id="lgbm_dir5")
+
+    assert PortfolioFile.model_validate(file.model_dump(mode="json")) == file
+    assert (file.strategy_id, file.seed) == ("lgbm_dir5", None)
+    assert len(file.equity_curve) == len(PORTFOLIO_SESSIONS)
+    assert file.as_of == PORTFOLIO_SESSIONS[-1]
+    assert len(file.trades) > 50
+    assert synthetic_portfolio(prices, seed=5, p_trade=0.2, strategy_id="lgbm_dir5") == file
+    assert synthetic_portfolio(prices, seed=6, p_trade=0.2) != file
+
+
+def test_synthetic_portfolio_keeps_random_trader_id() -> None:
+    file = synthetic_portfolio(_portfolio_prices(), seed=42, p_trade=0.1)
+
+    assert (file.strategy_id, file.seed) == ("random_s42", 42)
+
+
+def test_synthetic_model_card_valid() -> None:
+    """Card réaliste d'un walk-forward de 12 ans : 48 segments trimestriels, 28 features,
+    10 classes de calibration."""
+    card = synthetic_model_card("lgbm_dir5", date(2026, 11, 20), h6="a1b2c3")
+
+    assert ModelCard.model_validate(card.model_dump(mode="json")) == card
+    assert card.model_id == "lgbm_dir5_20261120_a1b2c3"
+    assert len(card.segments) == 48
+    assert len(card.features) == 28
+    assert len(card.metrics_oos.calibration) == 10
+    assert card.oos_period[1] == card.session
