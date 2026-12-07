@@ -7,7 +7,14 @@ from datetime import UTC, date, datetime
 import pytest
 
 from tradinghelper.orchestration.commit_message import build_commit_message
-from tradinghelper.schemas import IngestArgs, IngestRun, IngestTickerResult, RunReport
+from tradinghelper.schemas import (
+    IngestArgs,
+    IngestRun,
+    IngestTickerResult,
+    PaperRun,
+    PaperStrategyResult,
+    RunReport,
+)
 
 SESSION = date(2026, 11, 23)
 FALLBACK = date(2026, 11, 24)
@@ -40,13 +47,36 @@ def _run(started_at: datetime, *tickers: IngestTickerResult) -> IngestRun:
     )
 
 
-def _report(session: date, *runs: IngestRun) -> RunReport:
-    return RunReport.model_validate(
-        {
-            "schema_version": 1,
-            "session_date": session.isoformat(),
-            "ingest": [run.model_dump(mode="json") for run in runs],
-        }
+def _report(session: date, *runs: IngestRun, paper: tuple[PaperRun, ...] = ()) -> RunReport:
+    data: dict[str, object] = {
+        "schema_version": 1,
+        "session_date": session.isoformat(),
+        "ingest": [run.model_dump(mode="json") for run in runs],
+    }
+    if paper:
+        data["paper"] = [run.model_dump(mode="json") for run in paper]
+    return RunReport.model_validate(data)
+
+
+def _paper(started_at: datetime, session: date = SESSION) -> PaperRun:
+    """Exécution `th paper` : un portefeuille créé, signaux de `session` écrits (F07 R14)."""
+    return PaperRun(
+        started_at=started_at,
+        finished_at=started_at,
+        duration_s=0.0,
+        exit_code=0,
+        signal_date=session,
+        signals_written=True,
+        strategies=[
+            PaperStrategyResult(
+                strategy_id="buy_hold",
+                status="created",
+                sessions=1,
+                as_of=session,
+                model_id=None,
+                error=None,
+            )
+        ],
     )
 
 
@@ -140,3 +170,46 @@ def test_unknown_kind_raises() -> None:
 def test_naive_since_raises() -> None:
     with pytest.raises(ValueError, match="UTC"):
         build_commit_message("daily", [], since=T0.replace(tzinfo=None), fallback_session=FALLBACK)
+
+
+# --- M3 : une exécution `th paper` déclenche la publication (R3, R5, Q16) ----------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [("daily", "data: daily update 2026-11-23"), ("backfill", "data: backfill 2026-11-23")],
+)
+def test_paper_entry_triggers_publication(kind: str, expected: str) -> None:
+    """Aucune `ingest` depuis T0 (prix inchangés), une `paper` qui a écrit : on publie."""
+    old = _run(T0.replace(minute=0), _ticker("AAPL"))
+    report = _report(SESSION, old, paper=(_paper(T0.replace(minute=35)),))
+
+    assert _message(kind, report) == expected
+
+
+def test_session_from_most_recent_ingest_or_paper() -> None:
+    """`D` = séance du rapport contenant l'entrée retenue (`ingest` ou `paper`) la plus récente."""
+    ingest = _report(date(2026, 11, 20), _run(T0.replace(minute=40), _ticker("AAPL")))
+    paper = _report(SESSION, paper=(_paper(T0.replace(minute=45)),))
+
+    assert _message("daily", ingest, paper) == "data: daily update 2026-11-23"
+    later_ingest = _report(date(2026, 11, 20), _run(T0.replace(minute=50), _ticker("AAPL")))
+    assert _message("daily", later_ingest, paper) == "data: daily update 2026-11-20"
+
+
+def test_rewrite_suffix_ignores_paper_entries() -> None:
+    """Le suffixe ne lit que les entrées `ingest` retenues ; une `paper` n'en ajoute pas."""
+    report = _report(
+        SESSION,
+        _run(T0.replace(minute=0), _ticker("AAPL", rewritten=True)),
+        paper=(_paper(T0.replace(minute=35)),),
+    )
+
+    assert _message("daily", report) == "data: daily update 2026-11-23"
+
+
+@pytest.mark.parametrize("kind", ["daily", "backfill"])
+def test_paper_entry_before_since_ignored(kind: str) -> None:
+    report = _report(SESSION, paper=(_paper(T0.replace(minute=0)),))
+
+    assert _message(kind, report) == ""

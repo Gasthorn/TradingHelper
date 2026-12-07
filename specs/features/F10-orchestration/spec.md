@@ -1,6 +1,6 @@
 # F10 — Orchestration GitHub Actions
 
-- **Statut** : ✔️ Done (M1, 2026-12-02 : 11/11 critères prouvés ; R3, R5, R9 modifiés le 2026-12-02, Q15) — M3 : ✅ Approved, plan à compléter
+- **Statut** : ✔️ Done (M1, 2026-12-02 : 11/11 critères prouvés ; R3, R5, R9 modifiés le 2026-12-02, Q15) — M3 : 🚧 In progress (plan validé le 2026-12-07)
 - **Milestone** : M1 (exigences et critères `[M1]` : daily sans signaux, deploy, backfill) puis M3 (`[M3]` : étapes signal/paper du daily, weekly-train)
 - **Dépend de** : F00, F01, F02, F08 (M1) ; F05, F06, F07 pour les éléments `[M3]`
 - **Contrats** : `03-data-contracts.md` §6 (lecture du rapport de run), §7 (`git_sha` du manifest)
@@ -51,11 +51,12 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
   `actions/upload-pages-artifact` (`dashboard/dist`) → `actions/deploy-pages` (environnement `github-pages`).
 
 ### `weekly-train.yml` `[M3]`
-- Déclencheurs : `schedule: '0 3 * * 6'` (samedi), `workflow_dispatch` (input `family`, facultatif).
+- Déclencheurs : `schedule: '0 12 * * 6'` (samedi midi UTC, après le daily du vendredi malgré les retards du cron, Q19),
+  `workflow_dispatch` (input `family`, facultatif).
 - Même `concurrency` que le daily. `timeout-minutes: 120` sur le job `pipeline` (P6).
-- `th train` (sans `family` : chaque famille ML active de `config/strategies.yaml`) → `th backtest random --n 100` →
-  `th promote` → commit (`--kind model`, chemins `models/registry/**` et emplacement de la distribution des random
-  traders défini par F05 R13–R14) → deploy.
+- `th train [--family F]` (sans `family` : chaque famille ML active de `config/strategies.yaml`) →
+  `th backtest random --n 100` → `th promote [--family F]` (même valeur que pour `th train`, Q18) → commit
+  (`--kind model`, chemins `models/registry/` et `data/backtests/`, F05 R13–R14) → deploy.
 
 ### `ci.yml`
 - Créé par F00 (R15–R17). F10 n'y ajoute rien : le test e2e smoke du dashboard appartient à F09 (R25).
@@ -106,7 +107,8 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
 
 ### Échecs et rapport
 - **R6** `[M1]` QUAND une étape échoue, le workflow DOIT quand même téléverser `data/runs/` comme artefact
-  (`if: always()`, `if-no-files-found: ignore`) et finir en échec (notification GitHub standard).
+  (`if: always()`, `if-no-files-found: ignore`) et finir en échec (notification GitHub standard). `[M3]` Pour
+  `weekly-train`, qui n'écrit pas `data/runs/`, l'artefact contient `models/registry/` et `data/backtests/` (Q17).
 - **R7** `[M1]` Comportement selon les codes de sortie :
   - `th ingest` code **2** (config/arguments) → arrêt immédiat : pas de validate, commit ni deploy ;
   - `th ingest` code **1** (tous les tickers tentés en échec, P7) → `th validate` est exécuté ; s'il sort en 0, le
@@ -118,7 +120,10 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
     alors rien de nouveau, F07 Q11) ;
   - `[M3]` `th paper` code **2** (config) → ni commit ni déploiement ; code **1** (données invalides ou au moins une
     stratégie en échec, F07 R2, R13) → ce qui a été écrit (autres stratégies, rapport) est commité et déployé, puis le
-    job **finit en échec** (P7, comme `th ingest` en code 1).
+    job **finit en échec** (P7, comme `th ingest` en code 1) ;
+  - `[M3]` `weekly-train` : `th train`, `th backtest random` ou `th promote` en code non nul → arrêt immédiat, ni
+    commit ni déploiement, job en échec (pas de commit partiel, Q17). Un candidat non promu (`th promote` en code 0)
+    est commité.
 
 ### Déploiement
 - **R8** `[M1]` Le déploiement DOIT publier exactement le SHA poussé : `deploy-pages` fait le checkout de l'input `ref`
@@ -228,6 +233,15 @@ Aucune (PyYAML, déjà présent, sert au test des workflows).
 - **Q16** `th signal` et `th paper` fusionnés en une commande `th paper` (F07 Q1, P2) : le daily M3 n'a qu'une étape ;
   une exécution `paper` déclenche le commit comme une exécution `ingest` (R3, R5) ; codes de sortie de `th paper`
   traités en R7.
+
+### Décisions du 2026-12-07 (plan M3)
+- **Q17** Weekly : artefact `models/registry/` + `data/backtests/` (R6) ; une commande en échec arrête tout, sans
+  commit partiel ni déploiement (R7).
+- **Q18** `--family` est passé à `th train` et à `th promote` ; `th backtest random` ne prend pas de famille.
+- **Q19** Horaire du weekly : `0 12 * * 6` (samedi midi UTC) au lieu de `0 3 * * 6`, pour passer après le daily du
+  vendredi malgré les retards du cron observés (R15).
+- **Q20** Le script du job `conclude` est commun aux trois workflows (copies identiques vérifiées par un test) ; pas
+  d'ADR pour M3.
 
 ## Questions ouvertes
 Aucune.

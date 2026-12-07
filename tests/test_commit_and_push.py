@@ -164,6 +164,37 @@ def test_only_given_paths_are_committed(repo: _Repo) -> None:
     ]
 
 
+def test_deleted_files_are_committed(repo: _Repo) -> None:
+    """R3 (M3) : la rétention de `th promote` (F06 R10) supprime des dossiers de modèles ; le
+    commit du weekly doit enregistrer ces suppressions avec les nouveaux fichiers."""
+    repo.write("models/registry/old/model.txt", "tree\n")
+    repo.write("models/registry/registry.json", '{"v": 1}\n')
+    repo.git("add", ".")
+    repo.git("commit", "-q", "-m", "model: weekly training 2026-11-27")
+    repo.git("push", "-q", "origin", "main")
+    (repo.work / "models" / "registry" / "old" / "model.txt").unlink()
+    (repo.work / "models" / "registry" / "old").rmdir()
+    repo.write("models/registry/new/model.txt", "tree\n")
+    repo.write("models/registry/registry.json", '{"v": 2}\n')
+    repo.write("data/backtests/baselines.json", "{}\n")
+
+    result = repo.run_script(
+        "model: weekly training 2026-12-04", "models/registry/", "data/backtests/"
+    )
+
+    assert result.returncode == 0, result.stderr
+    changes = repo.git(
+        "show", "--no-renames", "--name-status", "--format=", "main", cwd=repo.remote
+    ).splitlines()
+    assert sorted(changes) == [
+        "A\tdata/backtests/baselines.json",
+        "A\tmodels/registry/new/model.txt",
+        "D\tmodels/registry/old/model.txt",
+        "M\tmodels/registry/registry.json",
+    ]
+    assert repo.git("status", "--porcelain", "--untracked-files=all") == ""
+
+
 def test_author_is_github_actions_bot(repo: _Repo) -> None:
     repo.write("data/runs/2026-11-23.json", "{}\n")
 

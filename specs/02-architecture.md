@@ -147,7 +147,8 @@ class Strategy(Protocol):
 
 ## Convention temporelle
 - Toutes les dates sont des **dates de séance** du marché (calendrier NYSE, `pandas_market_calendars`).
-- Les cron sont en UTC : `daily.yml` à `30 22 * * 1-5` (après clôture US + marge yfinance).
+- Les cron sont en UTC : `daily.yml` à `30 22 * * 1-5` (après clôture US + marge yfinance) ; `weekly-train.yml` à
+  `0 12 * * 6` (samedi midi, après le daily du vendredi malgré les retards du cron, F10 Q19).
 - Un run sur jour férié détecte « pas de nouvelle séance » et sort proprement (pas de commit).
 
 ## Pièges GitHub connus (à gérer)

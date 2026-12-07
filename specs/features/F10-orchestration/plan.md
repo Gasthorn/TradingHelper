@@ -1,10 +1,9 @@
 # Plan — F10 Orchestration GitHub Actions
 
 > Généré par `/spec-plan`. À relire et valider avant `/spec-tasks`.
-> **Portée** : ce plan détaille les exigences et workflows `[M1]` (`daily` sans signaux, `backfill`, `deploy-pages`).
-> Les éléments `[M3]` (étapes `th signal` / `th paper` du daily, `weekly-train.yml`) ne sont qu'esquissés : les commandes
-> `th signal`, `th paper`, `th train`, `th backtest`, `th promote` n'existent pas encore (F05–F07). Le plan sera complété
-> avant le découpage des tâches M3.
+> **Portée** : les sections qui suivent détaillent les exigences et workflows `[M1]` (`daily` sans signaux, `backfill`,
+> `deploy-pages`), livrés le 2026-12-02. Les éléments `[M3]` (étape `th paper` du daily, `weekly-train.yml`) sont
+> détaillés dans la section finale **« Plan M3 »** (2026-12-07), qui remplace l'« Esquisse M3 ».
 
 ## Résumé de l'approche
 F10 n'ajoute presque pas de logique métier : les workflows **enchaînent** des commandes déjà testées. Tout ce qui
@@ -286,3 +285,205 @@ commite donc rien, ce qui est le comportement voulu (rien de neuf à publier).
 5. **Rétention de l'artefact** `data/runs/` : 30 jours proposés.
 6. **ADR** : aucune décision ne me semble mériter un ADR (les choix structurants — appel explicite de `deploy-pages`,
    groupes de concurrence, `TH_GIT_SHA` — sont déjà dans la spec et l'architecture). À confirmer.
+
+---
+
+## Plan M3 (2026-12-07)
+
+> Remplace l'« Esquisse M3 ». Toutes les commandes enchaînées existent et sont livrées : `th paper` (F07),
+> `th train` et `th promote` (F06), `th backtest random` (F05). F10 M3 ne touche à aucune d'elles.
+
+### Résumé de l'approche
+Deux changements de workflow, une extension de `th commit-message`, de la documentation. Aucune logique de décision
+nouvelle dans le YAML (Q7) :
+
+1. **`daily.yml`** : étape `th paper` entre `th validate` et le commit, sur le modèle exact de l'étape `ingest` :
+   code de sortie capturé en output (`paper_exit_code`) ; **2** → arrêt (ni commit ni déploiement) ; **0** et **1** →
+   on continue, le commit et le déploiement ont lieu, et le job `conclude` rend le run rouge sur un **1** (R7, P7).
+   L'étape ne s'exécute que si `th validate` a réussi (comportement par défaut d'une étape après une étape en échec),
+   donc aussi après un `th ingest` en code 1 (R7 : `th paper` ne fait alors rien de nouveau).
+2. **`build_commit_message`** : une exécution `paper` démarrée à `T0` ou après déclenche la publication comme une
+   exécution `ingest` (amendement R3/R5 du 2026-12-06, Q16). `D` = séance du rapport contenant l'entrée `ingest`
+   **ou** `paper` retenue la plus récente. Le suffixe `history rewrite` ne lit que les entrées `ingest`.
+3. **`weekly-train.yml`** (nouveau) : mêmes trois jobs que le daily (`pipeline` → `deploy` → `conclude`).
+   `pipeline` (timeout 120) : `th train [--family]` → `th backtest random --n 100` → `th promote [--family]` →
+   `th commit-message --kind model` → `commit-and-push.sh` sur `models/registry/` et `data/backtests/`.
+   Toute commande en échec arrête le job (bash `-e`) : **aucun commit partiel** (point P2 ci-dessous). Un candidat
+   non promu (code 0 de `th promote`) est commité : le registre garde la trace de l'évaluation (F06 R8).
+4. **Job `conclude`** : un seul script, identique dans les trois workflows, qui lit `INGEST_EXIT_CODE` et
+   `PAPER_EXIT_CODE` (vides quand l'étape n'existe pas : `backfill` n'a pas de `paper`, `weekly-train` n'a ni l'un ni
+   l'autre). Un test vérifie que les trois copies sont identiques : une seule règle, trois emplacements.
+5. **`.gitattributes`** : `models/**/*.txt text eol=lf`. Sans cela, `model.txt` (LightGBM, texte) passe en CRLF au
+   checkout sous Windows, et un `th train` local identique verrait « même identifiant, autre contenu » (F06, code 1).
+6. **Documentation** : README (« Mise en service » : tableau des workflows avec `weekly-train`, `th paper` dans le
+   daily, relance manuelle du weekly, premier champion), `CLAUDE.md` (aucune commande nouvelle : seule la mention des
+   workflows change), architecture (schéma inchangé, il montrait déjà ces flux).
+
+### Points de spec précisés (validés le 2026-12-07, spec Q17–Q18)
+La spec M3 était muette sur trois points ; ces ajouts ont été validés et reportés dans la spec :
+
+- **P1 — Artefact du weekly (R6).** R6 parle de `data/runs/`, que le weekly n'écrit pas. Proposition : le weekly
+  téléverse `models/registry/` et `data/backtests/` (`if: always()`, `if-no-files-found: ignore`, 30 jours), pour
+  pouvoir inspecter un candidat ou un `baselines.json` jamais commité après un échec. Ajout à R6 : « `[M3]` pour
+  `weekly-train`, l'artefact contient `models/registry/` et `data/backtests/` ».
+- **P2 — Échec du weekly (R7).** Proposition de puce `[M3]` : « `th train`, `th backtest random` ou `th promote` en
+  code non nul → arrêt immédiat, ni commit ni déploiement, job en échec. » Justification : un `baselines.json` sans la
+  promotion correspondante, ou un candidat sans son évaluation, est un état intermédiaire que `th promote` sait
+  reprendre la semaine suivante (ou par relance manuelle), et rien n'est perdu (artefact P1). Différent du daily, où
+  publier un rapport d'échec a une valeur pour la page Health.
+- **P3 — `--family` transmis à `th promote`.** La spec ne le passe qu'à `th train`. Proposition : même valeur passée
+  aux deux (sinon `th promote` évaluerait aussi les familles non réentraînées : sans danger, « rien à évaluer », mais
+  trompeur dans le journal). `th backtest random` ne prend pas de famille.
+
+### Vérification constitution (M3)
+| Principe | Impact | Comment il est respecté |
+|---|---|---|
+| P1 | Moyen | `th paper` ne s'exécute qu'après un `th validate` réussi : les stratégies ne voient que des données validées et clôturées. L'exécution à l'ouverture suivante est garantie par le moteur (F04), pas par le workflow. |
+| P2 | **Fort** | Une seule commande produit signaux et portefeuilles (`th paper`, Q16) ; aucune autre étape n'appelle `decide`. |
+| P3 | **Fort** | Le weekly enchaîne `th backtest random` **avant** `th promote` sur le même checkout : `baselines.json` et la model card portent la même période et le même `data_hash` (vérifié par `th promote`, F06 R7). Pas de promotion possible sans baselines à jour. |
+| P4 | Moyen | Mêmes données (checkout unique, groupe `data-writer`), seeds et `num_threads` fixés dans `config/strategies.yaml` ; `model.txt` en LF (point 5) pour qu'un réentraînement local soit comparable octet pour octet. |
+| P5 | **Fort** | Seuls `data/` (daily) et `models/registry/` + `data/backtests/` (weekly) sont commités, jamais `dashboard/public/data/`. Les suppressions de rétention (F06 R10) sont commitées (`git add -A`). Aucun commit partiel du weekly (P2). |
+| P6 | **Fort** | `th paper` < 2 min (F07 R16) dans le budget de 15 min du daily ; weekly : `th train` < 60 min (F06 R17) + 100 random traders (≈ 2 s chacun, F05 R11) + promotion ≈ 65 min, sous le `timeout-minutes: 120`. Aucun secret. |
+| P7 | **Fort** | `th paper` en code 1 (une stratégie en échec) : les autres stratégies et le rapport sont commités et publiés, puis le run est rouge (R7). Artefacts téléversés dans tous les cas (R6, P1). |
+| P8 | Faible | Inchangé : le bandeau est vérifié dans le build publié (`check:dist`). |
+| P9 | Moyen | Extension de `build_commit_message` pure et typée ; structure des workflows et scripts d'étape testés par pytest. |
+
+### Fichiers (M3)
+| Fichier | Action | Rôle |
+|---|---|---|
+| `.github/workflows/daily.yml` | modifier | Étape `paper` (id `paper`, output `paper_exit_code`) ; `conclude` lit `PAPER_EXIT_CODE` ; commentaire d'en-tête « M1 » → « M1 + M3 ». |
+| `.github/workflows/backfill.yml` | modifier | `conclude` : script commun (lit `PAPER_EXIT_CODE`, vide ici). Aucun autre changement. |
+| `.github/workflows/weekly-train.yml` | créer | Jobs `pipeline`, `deploy`, `conclude` (R1–R4, R6, R7, R9, R11, R12, R14). |
+| `src/tradinghelper/orchestration/commit_message.py` | modifier | Entrées `paper` retenues (R3, R5). |
+| `.gitattributes` | modifier | `models/**/*.txt text eol=lf`. |
+| `tests/orchestration/test_commit_message.py` | modifier | Cas `paper`. |
+| `tests/test_cli_commit_message.py` | modifier | Rapport avec section `paper` seule. |
+| `tests/test_workflows.py` | modifier | `weekly-train` dans les tests paramétrés ; étape `paper` ; `conclude` commun. |
+| `tests/test_commit_and_push.py` | modifier | Suppression de fichiers commitée (rétention F06). |
+| `tests/test_repo_hygiene.py` | modifier | README (weekly, `th paper`) ; `model.txt` en LF. |
+| `README.md` | modifier | « Mise en service » : workflows, premier champion, relance du weekly. |
+| `CLAUDE.md`, `specs/02-architecture.md` | modifier | Mentions des workflows M3 si nécessaire. |
+| `specs/features/F10-orchestration/spec.md` | modifier | Ajouts P1–P3 (après validation) ; statut M3. |
+| `specs/roadmap.md` | modifier | Statut F10 M3. |
+
+### Interfaces / signatures (M3)
+```python
+# src/tradinghelper/orchestration/commit_message.py   (pur, signature inchangée)
+def build_commit_message(kind, reports, *, since, fallback_session) -> str: ...
+    # Entrées retenues : sections `ingest` ET `paper` dont started_at >= since.
+    # Pour daily/backfill : aucune entrée retenue → "" (inchangé, Q15).
+    # D = session_date du rapport contenant l'entrée retenue (ingest ou paper) la plus récente ;
+    #     sinon fallback_session (seul cas : kind == "model").
+    # Suffixe history rewrite : entrées `ingest` retenues uniquement (inchangé).
+```
+
+#### `daily.yml` : étape ajoutée (entre `Validation` et `commit`)
+```yaml
+      # R7 [M3] : code 2 (config) → arrêt ; code 1 (stratégie en échec, F07 R13) → on continue
+      # pour commiter et publier ce qui a été écrit, le job `conclude` rendra le run rouge.
+      - name: Signaux et portefeuilles fictifs
+        id: paper
+        run: |
+          set +e
+          uv run th paper
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then exit "$code"; fi
+```
+Output de job ajouté : `paper_exit_code: ${{ steps.paper.outputs.exit_code }}`.
+
+#### `conclude` (script commun aux trois workflows)
+```yaml
+    env:
+      PIPELINE_RESULT: ${{ needs.pipeline.result }}
+      DEPLOY_RESULT: ${{ needs.deploy.result }}
+      INGEST_EXIT_CODE: ${{ needs.pipeline.outputs.ingest_exit_code }}   # absent du weekly → ""
+      PAPER_EXIT_CODE: ${{ needs.pipeline.outputs.paper_exit_code }}     # daily seulement
+    run: |  # identique dans daily, backfill, weekly-train
+      pipeline ≠ success → échec ; deploy ∉ {success, skipped} → échec ;
+      INGEST_EXIT_CODE = 1 → échec (« ingestion entièrement en échec, publiée ») ;
+      PAPER_EXIT_CODE = 1 → échec (« au moins une stratégie en échec, voir le rapport ») ; sinon succès.
+```
+Une output référencée mais non déclarée par le job vaut la chaîne vide dans GitHub Actions : le même `env:` est donc
+valable dans les trois workflows (vérifié par un run réel du backfill et du weekly).
+
+#### `weekly-train.yml`
+```yaml
+name: weekly-train
+on:
+  schedule: [{ cron: "0 12 * * 6" }]         # samedi 12:00 UTC (Q19)
+  workflow_dispatch:
+    inputs:
+      family: { description: "Famille ML (vide : toutes les actives)", type: string, required: false, default: "" }
+permissions: { contents: read }
+concurrency: { group: data-writer, cancel-in-progress: false }
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: { contents: write }
+    outputs: { pushed_sha, head_sha }
+    steps:
+      - checkout (ref: github.ref, même SHA épinglé que le daily)
+      - setup-uv (cache) ; uv sync --locked
+      - id: t0
+      - name: Entraînement      → (env TH_IN_FAMILY) uv run th train "${args[@]}"
+      - name: Baselines         → uv run th backtest random --n 100
+      - name: Promotion         → (env TH_IN_FAMILY) uv run th promote "${args[@]}"
+      - id: commit (if: github.ref == 'refs/heads/main')
+            → MSG=$(uv run th commit-message --kind model --since "$T0")
+              bash scripts/ci/commit-and-push.sh "$MSG" models/registry/ data/backtests/
+      - upload-artifact (if: always()) : models/registry/ + data/backtests/ (point P1)
+  deploy:   # identique au daily (condition R9, ref pushed_sha || head_sha)
+  conclude: # script commun
+```
+Transmission de `family` (R14) : chaque étape qui en a besoin déclare
+`env: { TH_IN_FAMILY: "${{ inputs.family }}" }` et construit `args=(); [ -n "$TH_IN_FAMILY" ] && args+=(--family "$TH_IN_FAMILY")`,
+exactement comme le backfill. Pour un run `schedule`, `inputs.family` vaut `""` : toutes les familles actives.
+La valeur n'est jamais exécutée (test `test_weekly_family_input_is_never_executed`, sur le modèle du backfill).
+
+### Traçabilité exigences → design → tests (M3)
+| Exigence | Élément de design | Test(s) prévu(s) |
+|---|---|---|
+| R1 | Permissions du tableau pour `weekly-train` (workflow `contents: read`, `pipeline` `contents: write`, `deploy` pages) | `tests/test_workflows.py::test_workflow_level_permissions[weekly-train]`, `::test_pipeline_job_permissions[weekly-train]`, `::test_caller_job_grants_pages_permissions[weekly-train]` (ajout de `weekly-train` à `DATA_WRITERS`) |
+| R2 | `concurrency` `data-writer` | `test_workflows.py::test_data_writers_share_group[weekly-train]` |
+| R3 | Paper déclenche le commit ; chemins du weekly | `tests/orchestration/test_commit_message.py::test_paper_entry_triggers_publication[daily]`, `::test_paper_only_after_ingest_unchanged` (aucune `ingest`, une `paper` → message non vide) ; `test_workflows.py::test_commit_uses_commit_message_and_paths[weekly-train]` (`models/registry/ data/backtests/`, jamais `dashboard`) ; `tests/test_commit_and_push.py::test_deleted_files_are_committed` (rétention F06 R10) |
+| R4 | Commit seulement sur `main` ; checkout de la pointe de branche | `test_workflows.py::test_commit_step_only_on_main[weekly-train]`, `::test_pipeline_checks_out_branch_tip[weekly-train]` |
+| R5 | `D` tiré de l'entrée `ingest` ou `paper` la plus récente ; `model` → `S` | `test_commit_message.py::test_session_from_most_recent_ingest_or_paper`, `::test_rewrite_suffix_ignores_paper_entries`, `::test_paper_entry_before_since_ignored`, `::test_model_falls_back_to_session` (existant) ; `tests/test_cli_commit_message.py::test_paper_only_report_prints_message` |
+| R6 | Artefact `data/runs/` (daily, backfill) ; `models/registry/` + `data/backtests/` (weekly, P1) | `test_workflows.py::test_report_artifact_always_uploaded[daily\|backfill]` (existant), `::test_weekly_artifact_always_uploaded` |
+| R7 | Étape `paper` (2 arrête, 1 continue) ; `conclude` commun ; weekly sans `continue-on-error` (P2) | `test_workflows.py::test_paper_exit_2_stops_and_1_continues` (script exécuté avec un faux `uv`, comme l'ingestion), `::test_paper_step_after_validate_before_commit`, `::test_paper_step_runs_without_condition` (pas de `if`, donc après un ingest en code 1), `::test_conclude_outcome[...]` étendu (`PAPER_EXIT_CODE` = 1 → échec ; vide → ignoré), `::test_conclude_identical_across_workflows`, `::test_weekly_steps_fail_fast` (aucune étape `train`/`backtest`/`promote` avec `continue-on-error` ou `set +e`), `::test_weekly_step_order` |
+| R9 | Condition de `deploy` pour le weekly | `test_workflows.py::test_deploy_condition[weekly-train]`, `::test_deploy_ref_is_pushed_or_head_sha[weekly-train]` |
+| R11 | SHA épinglés | `test_workflows.py::test_actions_pinned_by_sha[weekly-train]` |
+| R12 | `timeout-minutes` 120 / 5 | `test_workflows.py::test_job_timeouts[weekly-train]` ; durée réelle < 60 min relevée à la vérification (critère F06 R17 déjà coché ; rappel) |
+| R13, R15 | README | `tests/test_repo_hygiene.py::test_readme_documents_weekly_train` (workflow, horaire, `th paper` dans le daily, relance manuelle, premier champion) |
+| R14 | `family` par `env:` | `test_workflows.py::test_no_user_input_interpolated_in_run[weekly-train]`, `::test_weekly_family_arguments` (vide → aucune option ; `lgbm_dir5` → `--family lgbm_dir5` pour `train` et `promote`), `::test_weekly_family_input_is_never_executed` |
+| Critère M3 | `workflow_dispatch` de `weekly-train` sur `main` | Vérification réelle : commit `model: weekly training S` contenant `models/registry/` et `data/backtests/baselines.json`, deploy vert. Puis un daily réel : commit `data: daily update S` contenant `data/portfolios/` et `data/signals/`, deploy vert. |
+
+R8 et R10 ne changent pas en M3 (le weekly appelle `deploy-pages.yml` comme les autres).
+
+### Dépendances ajoutées (M3)
+Aucune. Les actions utilisées par le weekly sont celles du daily, avec les mêmes SHA.
+
+### Risques & mitigations (M3)
+- **Premier weekly sans promotion.** Si le premier candidat ne bat pas le hasard (percentile < 0,75) ou Buy & Hold,
+  `lgbm_dir5` reste sans champion : sa stratégie renvoie `None` et son portefeuille reste en cash (F06 R12, F07). C'est
+  le comportement voulu (P3), mais à expliquer dans le README pour qu'un portefeuille ML plat ne passe pas pour un bug.
+- **Démarrage des portefeuilles.** Sans `inception` dans `config/strategies.yaml`, chaque portefeuille est créé au
+  premier `th paper` (`inception = D`). Le premier daily M3 crée donc 5 portefeuilles et un fichier de signaux.
+  Rien à faire, mais c'est la date de référence de toute la performance live : à fusionner sans tarder.
+- **File `concurrency` à un seul run en attente (R15).** Le samedi, un daily retardé (jusqu'à 19 h observées) peut
+  tourner pendant que le weekly attend ; un 3e run (relance manuelle) annulerait le weekly en attente. Accepté,
+  documenté ; relance manuelle possible.
+- **Output non déclarée = chaîne vide.** Le script `conclude` commun repose sur ce comportement de GitHub Actions
+  pour `backfill` et `weekly-train`. Testé par la structure, confirmé par les runs réels de vérification.
+- **Plantage Python non intercepté de `th paper`** (code 1 par défaut de Python) : traité comme « stratégie en échec »,
+  donc ce qui a été écrit est commité. Sans risque : toutes les écritures de F07 sont atomiques et ordonnées
+  (signaux, portefeuilles, rapport), et une relance refait la séance `D` (F07 R1).
+- **Durée du weekly.** Mesurée seulement en réel. Si elle approche 120 min, `th backtest random --n 100` est la
+  variable d'ajustement (P6) ; à relever lors de la vérification.
+
+### Décisions (M3, validées le 2026-12-07)
+1. **P1, P2, P3** : acceptés (spec R6, R7, Workflows ; Q17, Q18).
+2. **Script `conclude` commun**, recopié dans les trois workflows et maintenu identique par un test (Q20).
+3. **Horaire du weekly** : `0 12 * * 6` (samedi midi UTC) au lieu de `0 3 * * 6` (Q19).
+4. **ADR** : aucun pour M3 (Q20).

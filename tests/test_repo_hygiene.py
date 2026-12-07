@@ -623,6 +623,14 @@ def test_imports_of_detects_violation(tmp_path: Path) -> None:
     assert _imports_of(tmp_path, "yfinance") == ["b.py:1"]
 
 
+def test_model_txt_forced_lf() -> None:
+    """F10 T20 : `model.txt` (LightGBM, texte) reste en LF au checkout sous Windows, sinon un
+    `th train` local identique verrait « même identifiant, autre contenu » (F06, `write_model`)."""
+    result = _git("check-attr", "eol", "--", "models/registry/lgbm_dir5_x/model.txt")
+
+    assert result.stdout.strip().endswith("eol: lf")
+
+
 def test_nvmrc_forced_lf() -> None:
     result = _git("check-attr", "eol", "--", "dashboard/.nvmrc")
 
@@ -793,6 +801,22 @@ def test_readme_documents_actions_limits() -> None:
     assert "jour férié" in section
     assert "relance" in section
     assert "aucun commit" in section
+    # F10 M3 : un weekly en attente peut être annulé par un 3e run du groupe.
+    assert "`weekly-train` annulé" in section
+
+
+def test_readme_documents_weekly_train() -> None:
+    """F10 M3 (R13, R15) : weekly, `th paper` dans le daily, relance manuelle, premier champion."""
+    section = _readme_section("Mise en service")
+
+    assert "`weekly-train`" in section
+    assert "samedi à 12 h UTC" in section  # Q19
+    assert "`th train` → `th backtest random --n 100` → `th promote`" in section
+    assert "`th validate` → `th paper`" in section  # ligne du daily
+    assert "`family`" in section  # relance manuelle d'une seule famille (Q18)
+    assert "Premier champion" in section
+    assert "reste en cash" in section
+    assert "th signal" not in section
 
 
 def test_license_is_mit() -> None:

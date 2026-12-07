@@ -1,9 +1,9 @@
-# Tâches — F10 Orchestration GitHub Actions (M1)
+# Tâches — F10 Orchestration GitHub Actions (M1, puis M3)
 
 > Généré par `/spec-tasks`. Chaque tâche est petite (≤ ~1 h), testable, et référence ses exigences.
 > Ordre = ordre d'exécution. `[P]` = parallélisable avec la précédente.
-> **Portée M1** : les éléments `[M3]` (étapes `th signal` / `th paper` du daily, `weekly-train.yml`) seront découpés
-> après complément du plan.
+> **Portée** : T1–T16 et le premier T_final couvrent M1 (livré le 2026-12-02). Les tâches M3 (T17–T26) sont dans la
+> section finale « M3 », découpées le 2026-12-07 depuis la section « Plan M3 » de `plan.md`.
 > Toutes les tâches tournent sous `--disable-socket`. Seules T7 (récupération des SHA d'actions, `gh api`) et T13
 > (runs réels sur GitHub) utilisent le réseau, hors `pytest`.
 > « Qualité verte » = `uv run ruff check . && uv run ruff format --check . && uv run mypy --strict src/ && uv run pytest` sortent en 0.
@@ -243,3 +243,159 @@
 
 Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : éléments `[M3]` (étapes signal/paper du daily,
 `weekly-train.yml`).
+
+---
+
+# M3 — étape `th paper` du daily, `weekly-train.yml`
+
+> Découpé le 2026-12-07 depuis la section « Plan M3 » de `plan.md` (décisions Q17–Q20 de la spec).
+> Toutes les tâches tournent sous `--disable-socket`, sauf T26 (runs réels sur GitHub, réseau, hors `pytest`).
+> Les tests de structure des workflows distinguent deux listes dans `tests/test_workflows.py` : `DATA_WRITERS`
+> (`daily`, `backfill` : étapes d'ingestion) et `WRITERS` = `DATA_WRITERS` + `weekly-train` (règles communes :
+> permissions, concurrence, commit, déploiement, `conclude`).
+
+## Message de commit et script de push
+
+- [x] **T17** `build_commit_message` : une exécution `paper` déclenche la publication — R3, R5
+  - Tests (d'abord) : `tests/orchestration/test_commit_message.py::test_paper_entry_triggers_publication[daily|backfill]`
+    (aucune `ingest` depuis `T0`, une `paper` démarrée après `T0` → message `… {D}` non vide),
+    `::test_session_from_most_recent_ingest_or_paper` (une `ingest` d'une séance, une `paper` plus récente d'une autre :
+    `D` = séance de la `paper`), `::test_rewrite_suffix_ignores_paper_entries` (le suffixe ne lit que les `ingest`),
+    `::test_paper_entry_before_since_ignored` (`paper` antérieure à `T0` seule → `""`) ;
+    `::test_nothing_to_publish_without_recent_ingest` et `::test_model_falls_back_to_session` inchangés et verts.
+  - Fichiers : `src/tradinghelper/orchestration/commit_message.py` (entrées retenues = `ingest` + `paper`, docstring,
+    commentaire de `NEEDS_INGEST` renommé si besoin), `tests/orchestration/test_commit_message.py`.
+  - Fini quand : tests verts ; `test_commit_message_module_is_pure` vert ; qualité verte.
+
+- [x] **T18** `th commit-message` sur un rapport à section `paper` seule — R5
+  - Tests (d'abord) : `tests/test_cli_commit_message.py::test_paper_only_report_prints_message` (rapport
+    `data/runs/{S}.json` avec seulement une entrée `paper` après `--since` → `data: daily update S`, code 0),
+    `::test_paper_entry_before_since_prints_empty_line`.
+  - Fichiers : `tests/test_cli_commit_message.py` ; `src/tradinghelper/cli.py` seulement si un test l'exige (aucun
+    changement attendu : la commande délègue à `build_commit_message`).
+  - Fini quand : tests verts ; qualité verte.
+
+- [x] **T19** [P] `commit-and-push.sh` : les suppressions sont commitées — R3
+  - Tests (d'abord) : `tests/test_commit_and_push.py::test_deleted_files_are_committed` (un dossier
+    `models/registry/old/` suivi puis supprimé, chemin `models/registry/` passé au script → commit qui supprime les
+    fichiers, distant à jour ; cas de la rétention F06 R10).
+  - Fichiers : `tests/test_commit_and_push.py` ; `scripts/ci/commit-and-push.sh` seulement si le test échoue
+    (`git add -A -- <chemins>` devrait déjà suffire).
+  - Fini quand : test vert (ou skip sans bash) ; qualité verte.
+
+- [x] **T20** [P] `model.txt` en fins de ligne LF — R3 (fichiers commités par le weekly ; P4)
+  - Tests (d'abord) : `tests/test_repo_hygiene.py::test_model_txt_forced_lf`
+    (`git check-attr eol -- models/registry/x/model.txt` → `eol: lf`).
+  - Fichiers : `.gitattributes` (`models/**/*.txt text eol=lf`, avec un commentaire : comparaison octet pour octet par
+    `write_model`, F06), `tests/test_repo_hygiene.py`.
+  - Fini quand : test vert ; `git ls-files --eol` inchangé pour les fichiers existants ; qualité verte.
+
+## `daily.yml` : étape `th paper` et job `conclude` commun
+
+- [x] **T21** Étape `paper` du daily (2 arrête, 1 continue) — R7
+  - Tests (d'abord) : `tests/test_workflows.py::test_paper_exit_2_stops_and_1_continues` (script de l'étape exécuté
+    sous `bash -eo pipefail` avec un faux `uv`, paramétré `(0, 0)`, `(1, 0)`, `(2, 2)`, output `exit_code=<code>` ;
+    helper commun avec `_run_ingest_step`), `::test_paper_step_after_validate_before_commit` (ordre des étapes de
+    `daily/pipeline` : ingest → validate → paper → commit), `::test_paper_step_runs_without_condition` (ni `if` ni
+    `continue-on-error` : exécutée seulement si `validate` a réussi, donc aussi après un `th ingest` en code 1),
+    `::test_pipeline_outputs[daily]` étendu (`paper_exit_code: ${{ steps.paper.outputs.exit_code }}`),
+    `::test_backfill_has_no_paper_step`.
+  - Fichiers : `.github/workflows/daily.yml` (étape `paper`, output de job, commentaire d'en-tête « M1 + M3 », retrait
+    du commentaire `# [M3] …`), `tests/test_workflows.py`.
+  - Fini quand : tests verts ; tous les tests M1 de `test_workflows.py` restent verts ; qualité verte.
+
+- [x] **T22** Job `conclude` commun (`PAPER_EXIT_CODE`) dans `daily` et `backfill` — R7
+  - Tests (d'abord) : `tests/test_workflows.py::test_conclude_runs_always[daily|backfill]` étendu (`env` contient
+    `PAPER_EXIT_CODE: ${{ needs.pipeline.outputs.paper_exit_code }}`), `::test_conclude_outcome` étendu
+    (`PAPER_EXIT_CODE` = `1` → échec avec pipeline et deploy en succès ; `""` ou `0` → ignoré ; combinaisons avec
+    `INGEST_EXIT_CODE` vide), `::test_conclude_identical_across_workflows` (texte du `run:` et `env` de `conclude`
+    identiques dans tous les `WRITERS` présents).
+  - Fichiers : `.github/workflows/daily.yml`, `.github/workflows/backfill.yml`, `tests/test_workflows.py`.
+  - Fini quand : tests verts ; qualité verte.
+
+## `weekly-train.yml`
+
+- [x] **T23** Squelette de `weekly-train.yml` : déclencheurs, permissions, concurrence, jobs `deploy` et `conclude` —
+  R1, R2, R4, R9, R11, R12
+  - Tests (d'abord) : `tests/test_workflows.py::test_weekly_triggers` (`schedule` `0 12 * * 6` seul ;
+    `workflow_dispatch` avec l'input `family` : `type: string`, `required: false`, `default: ""`) ; ajout de
+    `weekly-train` aux tests paramétrés communs (`WRITERS`) : `::test_workflow_level_permissions`,
+    `::test_pipeline_job_permissions`, `::test_caller_job_grants_pages_permissions`, `::test_data_writers_share_group`,
+    `::test_job_timeouts` (`pipeline` 120, `conclude` 5), `::test_actions_pinned_by_sha`,
+    `::test_jobs_run_on_ubuntu_latest`, `::test_pipeline_checks_out_branch_tip`, `::test_deploy_condition`,
+    `::test_deploy_ref_is_pushed_or_head_sha`, `::test_conclude_runs_always`, `::test_conclude_identical_across_workflows`,
+    `::test_conclude_outcome` ; `::test_weekly_pipeline_outputs` (`pushed_sha`, `head_sha` seulement).
+  - Fichiers : `.github/workflows/weekly-train.yml` (checkout, setup-uv, `uv sync --locked`, `t0`, jobs `deploy` et
+    `conclude` ; mêmes SHA d'actions que le daily), `tests/test_workflows.py`.
+  - Fini quand : tests verts ; qualité verte.
+
+- [x] **T24** Étapes du weekly : `th train` → `th backtest random` → `th promote` → commit, artefact — R3, R5, R6, R7,
+  R14
+  - Tests (d'abord) : `tests/test_workflows.py::test_weekly_step_order` (t0 → train → backtest → promote → commit →
+    artefact), `::test_weekly_steps_fail_fast` (aucune étape `train`/`backtest`/`promote` avec `if`,
+    `continue-on-error` ou `set +e` : un échec arrête le job, aucun commit partiel, Q17),
+    `::test_weekly_backtest_runs_100_traders` (`uv run th backtest random --n 100`, sans `--family`),
+    `::test_weekly_family_arguments` (scripts des étapes `train` et `promote` exécutés avec un faux `uv` :
+    `TH_IN_FAMILY=""` → aucune option ; `lgbm_dir5` → `--family lgbm_dir5` ; Q18),
+    `::test_weekly_family_input_is_never_executed` (valeur `$(touch pwned)` → passée telle quelle, aucun fichier créé),
+    `::test_no_user_input_interpolated_in_run[weekly-train]`, `::test_commit_step_only_on_main[weekly-train]`,
+    `::test_weekly_commit_uses_model_kind_and_paths` (`th commit-message --kind model --since "$T0"`, chemins
+    `models/registry/ data/backtests/`, jamais `dashboard`), `::test_weekly_artifact_always_uploaded` (`if: always()`,
+    chemins `models/registry/` et `data/backtests/`, `if-no-files-found: ignore`, 30 jours ; Q17).
+  - Fichiers : `.github/workflows/weekly-train.yml`, `tests/test_workflows.py`.
+  - Fini quand : tests verts ; qualité verte.
+
+## Documentation
+
+- [x] **T25** README, `CLAUDE.md`, architecture — R13, R15
+  - Tests (d'abord) : `tests/test_repo_hygiene.py::test_readme_documents_weekly_train` (tableau des workflows :
+    `weekly-train`, « samedi » et « 12 h UTC », enchaînement `th train` → `th backtest random` → `th promote` ;
+    `th paper` dans la ligne du daily ; relance manuelle du weekly avec `family` ; paragraphe « premier champion » :
+    sans promotion, le portefeuille `lgbm_dir5` reste en cash) ; `::test_readme_documents_actions_limits` étendu (un
+    weekly en attente peut être annulé par un 3e run `data-writer`).
+  - Fichiers : `README.md` (section « Mise en service »), `CLAUDE.md` (mention de `weekly-train` dans la ligne des
+    workflows si utile), `specs/02-architecture.md` (vérifier que le schéma et l'arborescence citent `weekly-train.yml`
+    et l'horaire Q19).
+  - Fini quand : tests verts ; relecture : aucun `th signal` restant dans README, CLAUDE.md, architecture ; qualité verte.
+
+## Vérification réelle et clôture
+
+- [ ] **T26** Runs réels sur GitHub (après fusion de la PR dans `main`, réseau) — R1–R3, R5–R9, R12
+  1. `workflow_dispatch` de `weekly-train` sur `main`, sans `family` → commit `model: weekly training S` contenant
+     `models/registry/` (registre + dossier du candidat) et `data/backtests/baselines.json`, deploy vert, run vert ;
+     durées relevées (`th train` < 60 min, F06 R17 ; job < 120 min, R12) ; `manifest.json` publié porte le SHA de ce
+     commit (R8) ; issue de la promotion notée (champion ou non).
+  2. `workflow_dispatch` du daily sur `main` (ou premier daily planifié après la fusion) → commit `data: daily update S`
+     contenant `data/portfolios/*.json` (5 portefeuilles créés) et `data/signals/{D}.json` + `latest.json`, section
+     `paper` dans `data/runs/{S}.json`, deploy vert, durée < 15 min (R12).
+  3. 2e `workflow_dispatch` du daily pour la même séance → `th paper` sans changement, « rien à publier », aucun
+     commit, run vert (R3, R5).
+  4. `workflow_dispatch` du backfill (`symbols: AAPL`, sans `full`) → run vert avec le `conclude` commun
+     (`PAPER_EXIT_CODE` vide), aucun commit (R7).
+  - Fini quand : liens des runs et SHA des commits consignés ici, comme pour T13.
+
+- [ ] **T_final M3** Vérification : critère M3 de la spec (« Un `workflow_dispatch` de `weekly-train` commite le
+  registre et déploie ») et non-régression des critères M1 (→ `/spec-verify F10`)
+
+## Couverture des exigences (M3)
+
+| Exigence | Tâches M3 | Remarque |
+|---|---|---|
+| R1 | T23, T26 | permissions de `weekly-train` |
+| R2 | T23, T26 | `data-writer` partagé par le weekly |
+| R3 | T17, T19, T20, T24, T26 | `paper` déclenche le commit ; chemins et suppressions du weekly |
+| R4 | T23, T24 | pointe de branche, commit sur `main` seulement |
+| R5 | T17, T18, T24, T26 | `D` tiré de `ingest` ou `paper` ; `--kind model` |
+| R6 | T24, T26 | artefact du weekly (Q17) |
+| R7 | T21, T22, T24, T26 | `th paper` 2/1/0 ; `conclude` commun ; weekly sans commit partiel |
+| R8 | T26 | inchangé en M3 : vérifié sur le déploiement du weekly |
+| R9 | T23, T26 | condition de `deploy` du weekly |
+| R10 | — | inchangée en M3 (couverte en M1 par T7) |
+| R11 | T23 | SHA épinglés dans le weekly |
+| R12 | T23, T26 | `timeout-minutes` 120 ; durées réelles |
+| R13 | T25 | README « Mise en service » |
+| R14 | T24 | input `family` par `env:` |
+| R15 | T25 | limites (weekly en attente annulable) |
+
+Toutes les exigences touchées par M3 sont couvertes ; R10 n'a aucun élément `[M3]`. Le critère d'acceptation M3 est
+prouvé par T26 (étape 1) puis T_final M3.

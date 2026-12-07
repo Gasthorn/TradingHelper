@@ -71,6 +71,7 @@ def _step_running(name: str, job: str, fragment: str) -> dict[str, Any]:
         ("deploy-pages", PAGES_PERMISSIONS),
         ("daily", {"contents": "read"}),
         ("backfill", {"contents": "read"}),
+        ("weekly-train", {"contents": "read"}),
     ],
 )
 def test_workflow_level_permissions(name: str, expected: dict[str, str]) -> None:
@@ -149,7 +150,7 @@ def test_deploy_pages_deploy_job() -> None:
     _step_using("deploy-pages", "deploy", "actions/deploy-pages")
 
 
-@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill"])
+@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill", "weekly-train"])
 def test_actions_pinned_by_sha(name: str) -> None:
     uses = re.findall(r"^\s*(?:-\s*)?uses:\s*(\S+)", _text(name), re.M)
 
@@ -166,6 +167,7 @@ def test_actions_pinned_by_sha(name: str) -> None:
         ("deploy-pages", {"build": 15, "deploy": 15}),
         ("daily", {"pipeline": 30, "conclude": 5}),
         ("backfill", {"pipeline": 30, "conclude": 5}),
+        ("weekly-train", {"pipeline": 120, "conclude": 5}),
     ],
 )
 def test_job_timeouts(name: str, expected: dict[str, int]) -> None:
@@ -179,14 +181,14 @@ def test_job_timeouts(name: str, expected: dict[str, int]) -> None:
     assert timeouts == expected
 
 
-@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill"])
+@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill", "weekly-train"])
 def test_jobs_run_on_ubuntu_latest(name: str) -> None:
     for job, config in _jobs(name).items():
         if "uses" not in config:
             assert config["runs-on"] == "ubuntu-latest", job
 
 
-@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill"])
+@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill", "weekly-train"])
 def test_no_user_input_interpolated_in_run(name: str) -> None:
     """R14 : une valeur fournie par l'utilisateur passe par `env:`, jamais dans un `run:`."""
     for job in _jobs(name):
@@ -200,6 +202,10 @@ def test_no_user_input_interpolated_in_run(name: str) -> None:
 
 DATA_WRITERS = ["daily", "backfill"]
 
+#: Workflows qui commitent puis appellent `deploy-pages` : règles communes (permissions,
+#: concurrence, commit, déploiement, `conclude`). `DATA_WRITERS` garde les tests d'ingestion.
+WRITERS = [*DATA_WRITERS, "weekly-train"]
+
 
 def _step_id(name: str, job: str, step_id: str) -> dict[str, Any]:
     matches = [s for s in _steps(name, job) if s.get("id") == step_id]
@@ -207,12 +213,12 @@ def _step_id(name: str, job: str, step_id: str) -> dict[str, Any]:
     return matches[0]
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_pipeline_job_permissions(name: str) -> None:
     assert _jobs(name)["pipeline"]["permissions"] == {"contents": "write"}
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_data_writers_share_group(name: str) -> None:
     assert _workflow(name)["concurrency"] == {"group": "data-writer", "cancel-in-progress": False}
     for job, config in _jobs(name).items():
@@ -240,7 +246,26 @@ def test_pipeline_step_order(name: str) -> None:
     assert [steps.index(step) for step in order] == sorted(steps.index(step) for step in order)
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+def test_weekly_triggers() -> None:
+    """Q19 : samedi 12:00 UTC ; lancement manuel avec une famille facultative (Q18)."""
+    triggers = _workflow("weekly-train")["on"]
+
+    assert set(triggers) == {"schedule", "workflow_dispatch"}
+    assert triggers["schedule"] == [{"cron": "0 12 * * 6"}]
+    family = triggers["workflow_dispatch"]["inputs"]["family"]
+    assert family["type"] == "string"
+    assert family["required"] is False
+    assert family["default"] == ""
+
+
+def test_weekly_pipeline_outputs() -> None:
+    assert _jobs("weekly-train")["pipeline"]["outputs"] == {
+        "pushed_sha": "${{ steps.commit.outputs.pushed_sha }}",
+        "head_sha": "${{ steps.commit.outputs.head_sha }}",
+    }
+
+
+@pytest.mark.parametrize("name", WRITERS)
 def test_pipeline_checks_out_branch_tip(name: str) -> None:
     """R2 : un run mis en attente par `data-writer` part de la pointe de la branche au démarrage
     du job, pas du SHA de son déclenchement (sinon conflit avec le commit du run précédent)."""
@@ -251,20 +276,30 @@ def test_pipeline_checks_out_branch_tip(name: str) -> None:
 
 @pytest.mark.parametrize("name", DATA_WRITERS)
 def test_pipeline_outputs(name: str) -> None:
-    assert _jobs(name)["pipeline"]["outputs"] == {
+    expected = {
         "pushed_sha": "${{ steps.commit.outputs.pushed_sha }}",
         "head_sha": "${{ steps.commit.outputs.head_sha }}",
         "ingest_exit_code": "${{ steps.ingest.outputs.exit_code }}",
     }
+    if name == "daily":  # [M3] code de `th paper` pour le job `conclude` (R7)
+        expected["paper_exit_code"] = "${{ steps.paper.outputs.exit_code }}"
+
+    assert _jobs(name)["pipeline"]["outputs"] == expected
 
 
 def _run_ingest_step(
     name: str, uv_exit: int, tmp_path: Path, inputs: dict[str, str] | None = None
 ) -> tuple[int, str, list[str]]:
-    """Exécute le script de l'étape `ingest` comme GitHub Actions (`bash -eo pipefail`), avec
-    une fonction `uv` qui note ses arguments et sort avec `uv_exit`. `inputs` : variables
-    d'environnement de l'étape (valeurs saisies au lancement). Renvoie (code, contenu de
-    GITHUB_OUTPUT, arguments reçus par `uv`)."""
+    return _run_step(name, "ingest", uv_exit, tmp_path, inputs)
+
+
+def _run_step(
+    name: str, step_id: str, uv_exit: int, tmp_path: Path, inputs: dict[str, str] | None = None
+) -> tuple[int, str, list[str]]:
+    """Exécute le script de l'étape `step_id` du job `pipeline` comme GitHub Actions
+    (`bash -eo pipefail`), avec une fonction `uv` qui note ses arguments et sort avec `uv_exit`.
+    `inputs` : variables d'environnement de l'étape (valeurs saisies au lancement). Renvoie
+    (code, contenu de GITHUB_OUTPUT, arguments reçus par `uv`)."""
     bash = find_bash()
     if bash is None:
         pytest.skip("bash introuvable")
@@ -272,7 +307,7 @@ def _run_ingest_step(
     output.write_text("", encoding="utf-8")
     uv_args = tmp_path / "uv_args"
     fake_uv = f'uv() {{ printf "%s\\n" "$@" > "$UV_ARGS"; return {uv_exit}; }}'
-    script = f"{fake_uv}\n{_step_id(name, 'pipeline', 'ingest')['run']}"
+    script = f"{fake_uv}\n{_step_id(name, 'pipeline', step_id)['run']}"
     result = subprocess.run(
         [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
         env={
@@ -302,6 +337,45 @@ def test_ingest_exit_2_stops_and_1_continues(
     assert output.splitlines() == [f"exit_code={uv_exit}"]
 
 
+# --- daily.yml : étape `th paper` (M3, R7) -----------------------------------------------------
+
+
+@pytest.mark.parametrize(("uv_exit", "step_exit"), [(0, 0), (1, 0), (2, 2)])
+def test_paper_exit_2_stops_and_1_continues(uv_exit: int, step_exit: int, tmp_path: Path) -> None:
+    """R7 [M3] : code 2 (config) → arrêt, ni commit ni déploiement ; code 1 (stratégie en
+    échec) → on continue pour publier ce qui a été écrit, code mémorisé pour `conclude`."""
+    code, output, received = _run_step("daily", "paper", uv_exit, tmp_path)
+
+    assert code == step_exit
+    assert output.splitlines() == [f"exit_code={uv_exit}"]
+    assert received == ["run", "th", "paper"]
+
+
+def test_paper_step_after_validate_before_commit() -> None:
+    steps = _steps("daily", "pipeline")
+    order = [
+        _step_id("daily", "pipeline", "ingest"),
+        _step_running("daily", "pipeline", "th validate"),
+        _step_id("daily", "pipeline", "paper"),
+        _step_id("daily", "pipeline", "commit"),
+    ]
+
+    assert [steps.index(step) for step in order] == sorted(steps.index(step) for step in order)
+
+
+def test_paper_step_runs_without_condition() -> None:
+    """Sans `if` : exécutée seulement si `th validate` a réussi (étape précédente), donc aussi
+    après un `th ingest` en code 1 (R7 : `th paper` ne fait alors rien de nouveau)."""
+    step = _step_id("daily", "pipeline", "paper")
+
+    assert "if" not in step
+    assert "continue-on-error" not in step
+
+
+def test_backfill_has_no_paper_step() -> None:
+    assert not [s for s in _steps("backfill", "pipeline") if "th paper" in str(s.get("run", ""))]
+
+
 @pytest.mark.parametrize("name", DATA_WRITERS)
 def test_validate_step_not_continue_on_error(name: str) -> None:
     step = _step_running(name, "pipeline", "th validate")
@@ -310,7 +384,7 @@ def test_validate_step_not_continue_on_error(name: str) -> None:
     assert "if" not in step
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_commit_step_only_on_main(name: str) -> None:
     assert _step_id(name, "pipeline", "commit")["if"] == "github.ref == 'refs/heads/main'"
 
@@ -339,7 +413,7 @@ def test_report_artifact_always_uploaded(name: str) -> None:
 # --- daily.yml : jobs `deploy` et `conclude` (R1, R7, R9) ---------------------------------------
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_caller_job_grants_pages_permissions(name: str) -> None:
     """R1 : le job appelant accorde lui-même les permissions du workflow réutilisable."""
     deploy = _jobs(name)["deploy"]
@@ -348,7 +422,7 @@ def test_caller_job_grants_pages_permissions(name: str) -> None:
     assert deploy["permissions"] == PAGES_PERMISSIONS
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_deploy_condition(name: str) -> None:
     """R9 : déploiement SSI commit poussé, ou lancement manuel sur main."""
     deploy = _jobs(name)["deploy"]
@@ -360,28 +434,40 @@ def test_deploy_condition(name: str) -> None:
     )
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_deploy_ref_is_pushed_or_head_sha(name: str) -> None:
     assert _jobs(name)["deploy"]["with"] == {
         "ref": "${{ needs.pipeline.outputs.pushed_sha || needs.pipeline.outputs.head_sha }}"
     }
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+CONCLUDE_ENV = {
+    "PIPELINE_RESULT": "${{ needs.pipeline.result }}",
+    "DEPLOY_RESULT": "${{ needs.deploy.result }}",
+    "INGEST_EXIT_CODE": "${{ needs.pipeline.outputs.ingest_exit_code }}",
+    "PAPER_EXIT_CODE": "${{ needs.pipeline.outputs.paper_exit_code }}",
+}
+
+
+@pytest.mark.parametrize("name", WRITERS)
 def test_conclude_runs_always(name: str) -> None:
     conclude = _jobs(name)["conclude"]
 
     assert conclude["needs"] == ["pipeline", "deploy"]
     assert conclude["if"] == "always()"
     assert conclude["permissions"] == {}
-    assert conclude["env"] == {
-        "PIPELINE_RESULT": "${{ needs.pipeline.result }}",
-        "DEPLOY_RESULT": "${{ needs.deploy.result }}",
-        "INGEST_EXIT_CODE": "${{ needs.pipeline.outputs.ingest_exit_code }}",
-    }
+    assert conclude["env"] == CONCLUDE_ENV
 
 
-def _run_conclude(name: str, pipeline: str, deploy: str, ingest: str) -> int:
+def test_conclude_identical_across_workflows() -> None:
+    """Q20 : une seule règle d'issue du run, recopiée à l'identique dans chaque workflow (une
+    output non déclarée par le job `pipeline` vaut la chaîne vide)."""
+    reference = _jobs(WRITERS[0])["conclude"]
+    for name in WRITERS[1:]:
+        assert _jobs(name)["conclude"] == reference, name
+
+
+def _run_conclude(name: str, pipeline: str, deploy: str, ingest: str, paper: str = "") -> int:
     """Exécute le script du job `conclude` comme GitHub Actions ; renvoie son code."""
     bash = find_bash()
     if bash is None:
@@ -394,6 +480,7 @@ def _run_conclude(name: str, pipeline: str, deploy: str, ingest: str) -> int:
             "PIPELINE_RESULT": pipeline,
             "DEPLOY_RESULT": deploy,
             "INGEST_EXIT_CODE": ingest,
+            "PAPER_EXIT_CODE": paper,
         },
         capture_output=True,
         text=True,
@@ -402,23 +489,29 @@ def _run_conclude(name: str, pipeline: str, deploy: str, ingest: str) -> int:
     return result.returncode
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 @pytest.mark.parametrize(
-    ("pipeline", "deploy", "ingest", "ok"),
+    ("pipeline", "deploy", "ingest", "paper", "ok"),
     [
-        ("success", "success", "0", True),
-        ("success", "skipped", "0", True),  # jour férié : rien à commiter, pas de deploy
-        ("success", "success", "1", False),  # R7 : ingestion en échec, publiée puis rouge
-        ("success", "skipped", "1", False),
-        ("failure", "skipped", "0", False),  # ex. th validate en code 1
-        ("failure", "skipped", "", False),  # ex. th ingest en code 2
-        ("cancelled", "skipped", "", False),
-        ("success", "failure", "0", False),
-        ("success", "cancelled", "0", False),
+        ("success", "success", "0", "0", True),
+        ("success", "skipped", "0", "0", True),  # jour férié : rien à commiter, pas de deploy
+        ("success", "success", "0", "", True),  # backfill : pas d'étape paper
+        ("success", "success", "", "", True),  # weekly : ni ingest ni paper
+        ("success", "success", "1", "0", False),  # R7 : ingestion en échec, publiée puis rouge
+        ("success", "skipped", "1", "", False),
+        ("success", "success", "0", "1", False),  # R7 [M3] : stratégie en échec, publiée puis rouge
+        ("success", "skipped", "1", "1", False),
+        ("failure", "skipped", "0", "", False),  # ex. th validate en code 1
+        ("failure", "skipped", "", "", False),  # ex. th ingest ou th paper en code 2
+        ("cancelled", "skipped", "", "", False),
+        ("success", "failure", "0", "0", False),
+        ("success", "cancelled", "0", "0", False),
     ],
 )
-def test_conclude_outcome(name: str, pipeline: str, deploy: str, ingest: str, ok: bool) -> None:
-    code = _run_conclude(name, pipeline, deploy, ingest)
+def test_conclude_outcome(
+    name: str, pipeline: str, deploy: str, ingest: str, paper: str, ok: bool
+) -> None:
+    code = _run_conclude(name, pipeline, deploy, ingest, paper)
 
     assert (code == 0) is ok
 
@@ -491,3 +584,94 @@ def test_backfill_input_is_never_executed(tmp_path: Path) -> None:
     assert code == 0
     assert received == ["run", "th", "ingest", "--symbols", payload]
     assert not marker.exists()
+
+
+# --- weekly-train.yml : étapes du job `pipeline` (M3 : R3, R5, R6, R7, R14) --------------------
+
+WEEKLY_STEPS = ["train", "backtest", "promote"]
+
+
+def test_weekly_step_order() -> None:
+    steps = _steps("weekly-train", "pipeline")
+    order = [
+        _step_id("weekly-train", "pipeline", "t0"),
+        *(_step_id("weekly-train", "pipeline", step) for step in WEEKLY_STEPS),
+        _step_id("weekly-train", "pipeline", "commit"),
+        _step_using("weekly-train", "pipeline", "actions/upload-artifact"),
+    ]
+
+    assert [steps.index(step) for step in order] == sorted(steps.index(step) for step in order)
+
+
+@pytest.mark.parametrize("step_id", WEEKLY_STEPS)
+def test_weekly_steps_fail_fast(step_id: str) -> None:
+    """Q17 : une commande en échec arrête le job ; aucun commit partiel, aucun déploiement."""
+    step = _step_id("weekly-train", "pipeline", step_id)
+
+    assert "if" not in step
+    assert "continue-on-error" not in step
+    assert "set +e" not in step["run"]
+
+
+@pytest.mark.parametrize("step_id", WEEKLY_STEPS)
+def test_weekly_step_failure_propagates(step_id: str, tmp_path: Path) -> None:
+    code, _, _ = _run_step("weekly-train", step_id, 1, tmp_path, {"TH_IN_FAMILY": ""})
+
+    assert code == 1
+
+
+def test_weekly_backtest_runs_100_traders(tmp_path: Path) -> None:
+    code, _, received = _run_step("weekly-train", "backtest", 0, tmp_path, {"TH_IN_FAMILY": "x"})
+
+    assert code == 0
+    assert received == ["run", "th", "backtest", "random", "--n", "100"]
+
+
+@pytest.mark.parametrize("step_id", ["train", "promote"])
+@pytest.mark.parametrize(
+    ("family", "options"), [("", []), ("lgbm_dir5", ["--family", "lgbm_dir5"])]
+)
+def test_weekly_family_arguments(
+    step_id: str, family: str, options: list[str], tmp_path: Path
+) -> None:
+    """Q18 : la famille saisie est passée à `th train` et à `th promote` ; vide → toutes."""
+    step = _step_id("weekly-train", "pipeline", step_id)
+    code, _, received = _run_step("weekly-train", step_id, 0, tmp_path, {"TH_IN_FAMILY": family})
+
+    assert step["env"] == {"TH_IN_FAMILY": "${{ inputs.family }}"}
+    assert code == 0
+    assert received == ["run", "th", step_id, *options]
+
+
+@pytest.mark.parametrize("step_id", ["train", "promote"])
+def test_weekly_family_input_is_never_executed(step_id: str, tmp_path: Path) -> None:
+    """R14 : une valeur malveillante reste un argument littéral, jamais une commande."""
+    marker = tmp_path / "pwned"
+    payload = f'x"; touch {marker.as_posix()}; echo "$(touch {marker.as_posix()})'
+
+    code, _, received = _run_step("weekly-train", step_id, 0, tmp_path, {"TH_IN_FAMILY": payload})
+
+    assert code == 0
+    assert received == ["run", "th", step_id, "--family", payload]
+    assert not marker.exists()
+
+
+def test_weekly_commit_uses_model_kind_and_paths() -> None:
+    step = _step_id("weekly-train", "pipeline", "commit")
+    run = step["run"]
+
+    assert step["env"]["T0"] == "${{ steps.t0.outputs.value }}"
+    assert 'th commit-message --kind model --since "$T0"' in run
+    assert 'bash scripts/ci/commit-and-push.sh "$MSG" models/registry/ data/backtests/' in run
+    assert "dashboard" not in run
+
+
+def test_weekly_artifact_always_uploaded() -> None:
+    """Q17 (R6) : le weekly n'écrit pas `data/runs/` ; on garde candidat et baselines."""
+    step = _step_using("weekly-train", "pipeline", "actions/upload-artifact")
+
+    assert step["if"] == "always()"
+    assert step["with"]["name"] == "weekly-train-${{ github.run_id }}"
+    assert step["with"]["path"].split() == ["models/registry/", "data/backtests/"]
+    assert step["with"]["if-no-files-found"] == "ignore"
+    assert step["with"]["retention-days"] == 30
