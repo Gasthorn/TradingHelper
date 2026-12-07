@@ -296,7 +296,7 @@
 
 ## Moteur et contrats
 
-- [ ] **T25** `metrics.drawdown_series` — R17
+- [x] **T25** `metrics.drawdown_series` — R17
   - Tests : `tests/backtest/test_metrics.py::test_drawdown_series_values` (courbe à la main : 0 aux nouveaux plus hauts,
     valeurs négatives ensuite), `::test_drawdown_series_min_is_max_drawdown` (min de la série == `compute(...).max_drawdown`
     sur plusieurs courbes), `::test_drawdown_series_empty_and_single_point`.

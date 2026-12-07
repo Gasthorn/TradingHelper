@@ -1,6 +1,6 @@
 # F08 — Export des données pour le dashboard
 
-- **Statut** : ✔️ Done (M1, 2026-11-25) — M3 : 🧭 Planned (2026-12-07)
+- **Statut** : ✔️ Done (M1, 2026-11-25) — M3 : 🚧 In progress (2026-12-07)
 - **Milestone** : M1 (partiel : exigences et critères `[M1]`) puis M3 (complet : `[M3]`)
 - **Dépend de** : F01, F02 (M1) ; F04–F07 pour les sections `[M3]`
 - **Contrats** : `03-data-contracts.md` §7 (production) ; §1, §2, §6 (lecture) ; §3, §4, §5 (lecture, M3)

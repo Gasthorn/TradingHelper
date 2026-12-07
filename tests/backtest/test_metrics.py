@@ -11,12 +11,13 @@ from datetime import date
 from fractions import Fraction
 from itertools import pairwise
 
+import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from market_fixtures import sessions
-from tradinghelper.backtest.metrics import Metrics, compute
+from tradinghelper.backtest.metrics import Metrics, compute, drawdown_series
 from tradinghelper.backtest.state import Trade
 
 DAYS = sessions(date(2025, 1, 2), 8)
@@ -383,3 +384,45 @@ def test_never_nan(inputs: dict[str, object]) -> None:
 
     for name, value in metrics.model_dump().items():
         assert value is None or math.isfinite(value), name
+
+
+# --- Courbe de drawdown (F08 R17) ---------------------------------------------------------------
+
+
+def test_drawdown_series_values() -> None:
+    """`equity / max(equity jusqu'à t) - 1` : 0 aux nouveaux plus hauts, négatif ensuite."""
+    equity = np.array(EQUITY, dtype=np.float64)
+
+    series = drawdown_series(equity)
+
+    peaks = [max(EQUITY[: i + 1]) for i in range(len(EQUITY))]
+    expected = [float(Fraction(e) / Fraction(p) - 1) for e, p in zip(EQUITY, peaks, strict=True)]
+    assert series.tolist() == pytest.approx(expected, abs=1e-12)
+    assert series[0] == 0.0
+    assert series[1] == 0.0  # nouveau plus haut
+    assert series[2] == pytest.approx(9_900 / 10_200 - 1, abs=1e-12)
+    assert bool(np.all(series <= 0))
+
+
+@pytest.mark.parametrize(
+    "equity",
+    [
+        EQUITY,
+        REFERENCE_EQUITY,
+        [100.0, 90.0, 80.0, 70.0],
+        [100.0, 110.0, 120.0],
+        [100.0, 50.0, 150.0, 75.0, 200.0, 199.0],
+    ],
+)
+def test_drawdown_series_min_is_max_drawdown(equity: list[float]) -> None:
+    """Le minimum de la courbe exportée est `max_drawdown` de `compute` (une seule définition)."""
+    curve = [(d, e, e) for d, e in zip(DAYS, equity, strict=False)]
+
+    series = drawdown_series(np.array(equity, dtype=np.float64))
+
+    assert float(np.min(series)) == compute(curve, (), {}).max_drawdown
+
+
+def test_drawdown_series_empty_and_single_point() -> None:
+    assert drawdown_series(np.array([], dtype=np.float64)).tolist() == []
+    assert drawdown_series(np.array([10_000.0], dtype=np.float64)).tolist() == [0.0]
