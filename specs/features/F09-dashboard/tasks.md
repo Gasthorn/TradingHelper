@@ -744,7 +744,12 @@
     sur les 20 signaux `lgbm_dir5` de `#/`, la carte AAPL et `#/portfolio/lgbm_dir5` ; marqueurs des baselines
     « modèle baseline » (au lieu de « — ») ; aucune erreur console.
 
-- [ ] **T_final M3** Vérification : tous les critères d'acceptation M3 de la spec (→ `/spec-verify F09`)
+- [x] **T_final M3** Vérification : tous les critères d'acceptation M3 de la spec (→ `/spec-verify F09`)
+  - Fait (2026-12-07) : 7/7 critères M3 prouvés et cochés dans `spec.md` (preuves en regard), 26/26 exigences couvertes.
+    Suite complète : `ruff check`, `ruff format --check` (132 fichiers), `mypy --strict` (52 fichiers), `pytest` 2475
+    passed / 9 skipped, couverture 99,04 % (seuil 90) ; dashboard : `gen:types` sans écart, lint, typecheck, Vitest
+    430, build, `check:dist`, e2e 183 (desktop 156, mobile 19, base 8), `npm run lighthouse` médiane 99, 26,7 Ko.
+    Statut M3 : 🔍 Verifying, en attente de validation humaine pour ✔️ Done.
 
 ## Couverture exigences M3 → tâches
 | Exigence | Tâches M3 |

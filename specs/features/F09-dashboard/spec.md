@@ -1,6 +1,6 @@
 # F09 — Dashboard GitHub Pages
 
-- **Statut** : ✔️ Done (M1, 2026-11-26) — M3 : 🧭 Planned (2026-12-07), amendé le 2026-12-07 (Q17 : libellé du modèle)
+- **Statut** : ✔️ Done (M1, 2026-11-26) — M3 : 🔍 Verifying (2026-12-07 ; amendement Q17 : libellé du modèle)
 - **Milestone** : M1 (exigences et critères `[M1]` : socle, Overview, Ticker) puis M3/M4 (`[M3]` : Portfolios,
   Portfolio, Models, Health, contenus dépendant des signaux et portefeuilles)
 - **Dépend de** : F08 (M1 pour `[M1]`, M3 pour `[M3]`) ; F00 R14 (`base` Vite configurable)
@@ -202,20 +202,20 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 - [x] `npm run lighthouse` : performance ≥ 90 (médiane de 3) sur l'Overview mobile, moins de 5 Mo transférés. (R26) — Preuve : `npm run lighthouse` → scores 100 / 100 / 100 (médiane 100), LCP 0,75 s, 17,3 Ko transférés (T24, relancé à la vérification).
 
 ### M3
-- [ ] Fixture `m3` : KPIs renseignés, leaderboard contenant toutes les baselines présentes, signaux filtrables par
+- [x] Fixture `m3` : KPIs renseignés, leaderboard contenant toutes les baselines présentes, signaux filtrables par
   stratégie, action et symbole, chacun avec confiance, modèle et `sharpe_oos` ; une stratégie `model` sans champion
-  affiche « aucun champion », jamais « baseline ». (R13, Q17)
-- [ ] Fixture `m3` : fiche signal du jour avec contributions de l'explication ; sans `explanation` → « Pas d'explication
-  disponible ». Le détail d'un marqueur affiche `model_id` et `sharpe_oos`. (R17, R18)
-- [ ] `#/portfolios` : une courbe par stratégie, première valeur à 100 chacune, baselines distinguées ; métriques
-  identiques au fichier exporté. (R19, R23)
-- [ ] `#/portfolio/<id>` : événement `model_switch` annoté à sa date, répartition sommant à 100 %, trades triés ;
-  `#/portfolio/inconnu` → « Page introuvable ». (R20)
-- [ ] `#/models` : boîtes à moustaches par métrique avec la position de chaque stratégie, model cards, calibration avec
-  diagonale. (R21)
-- [ ] `#/health` : ticker à `S' − 4` jours ouvrés → périmé (horloge injectée) ; section absente → « — » ; mention des
-  avertissements tronqués. (R22)
-- [ ] `npm run test:e2e` passe sur la fixture `m3` pour toutes les routes, à 375 px compris. (R9, R25)
+  affiche « aucun champion », jamais « baseline ». (R13, Q17) — Preuve : `e2e/overview-m3.spec.ts` (indicateurs, classement modèles puis 4 baselines marquées, chaque signal avec confiance / modèle / Sharpe OOS, filtres seuls et combinés, clavier), `e2e/model-label.spec.ts` (« aucun champion » sur Derniers signaux, « baseline » pour les baselines), `signals.test.ts`, `leaderboard.test.ts`.
+- [x] Fixture `m3` : fiche signal du jour avec contributions de l'explication ; sans `explanation` → « Pas d'explication
+  disponible ». Le détail d'un marqueur affiche `model_id` et `sharpe_oos`. (R17, R18) — Preuve : `e2e/ticker-m3.spec.ts` (AAPL : un signal par stratégie avec les champs P8, 5 contributions signées en barres ; NVDA sans explication → « Pas d'explication disponible » ; marqueurs avec `model_id` du champion et Sharpe OOS), `e2e/model-label.spec.ts` (carte et marqueurs « aucun champion »), `markers.test.ts`.
+- [x] `#/portfolios` : une courbe par stratégie, première valeur à 100 chacune, baselines distinguées ; métriques
+  identiques au fichier exporté. (R19, R23) — Preuve : `e2e/portfolios.spec.ts` (une courbe par stratégie à 100 au premier point via `data-first-values`, baselines en tirets et modèles en trait plein, drawdown en second panneau, métriques égales au fichier formaté, légende textuelle), `base100.test.ts`, `noMetrics.test.ts` (P2).
+- [x] `#/portfolio/<id>` : événement `model_switch` annoté à sa date, répartition sommant à 100 %, trades triés ;
+  `#/portfolio/inconnu` → « Page introuvable ». (R20) — Preuve : `e2e/portfolio.spec.ts` (`model_switch` annoté à sa date via `data-switches`, répartition positions puis cash à 100 %, trades par date décroissante avec troncature annoncée, ordres en attente, id inconnu → « Page introuvable » sans requête), `portfolio.test.ts`.
+- [x] `#/models` : boîtes à moustaches par métrique avec la position de chaque stratégie, model cards, calibration avec
+  diagonale. (R21) — Preuve : `e2e/models.spec.ts` (classement OOS avec statut et période, une boîte par métrique avec 5 repères, position de chaque stratégie en formes distinctes, card par modèle non supprimé, `<details>` segments et features, calibration avec diagonale et un point par classe, « Pas de champion »), `models.test.ts`.
+- [x] `#/health` : ticker à `S' − 4` jours ouvrés → périmé (horloge injectée) ; section absente → « — » ; mention des
+  avertissements tronqués. (R22) — Preuve : `e2e/health.spec.ts` (horloge figée : 3 séances → « À jour », 4 séances → « Périmé » ; run du 20/11 sans `validate` ni `paper` → « — » ; « 30 avertissements non affichés » ; « Échec (code 1) » ; fixture `empty`), `health.test.ts`.
+- [x] `npm run test:e2e` passe sur la fixture `m3` pour toutes les routes, à 375 px compris. (R9, R25) — Preuve : `npm run test:e2e` → 183 passed (desktop 156, mobile 19, base 8) : `mobile.spec.ts` (4 routes M3 sans débordement à 375 px, cibles ≥ 44 px, navigation dans 375 px), `a11y.spec.ts` (contraste, 4 routes, 2 thèmes), `base.spec.ts`, `loading.spec.ts`, `empty.spec.ts`, `disclaimer.spec.ts` ; e2e exécutés en CI (`ci.yml`).
 
 ## Hors périmètre
 - Calcul d'indicateurs, de métriques ou de signaux côté client : tout vient de l'export (F08).
