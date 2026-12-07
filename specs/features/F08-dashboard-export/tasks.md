@@ -448,11 +448,14 @@
     `manifest.json` 5 Ko, `health.json` 2 Ko. Aucune cible dépassée. Mise en place hors chronométrage :
     `simulate_portfolio` (moteur F04, ≈ 0,3 à 2,2 s par portefeuille).
 
-- [ ] **T39** Fixtures du dashboard régénérées — R5, R16
+- [x] **T39** Fixtures du dashboard régénérées — R5, R16
   - Tests : `tests/test_dashboard_fixtures.py` (existant : `--check` vert après régénération) ; tests Vitest et Playwright F09 M1.
   - Fichiers : `tests/dashboard_fixtures.py` (sources M3 vides : `models.json`, `runs[].paper`), `dashboard/tests/fixtures/{empty,m1,m1-signals}/**`.
   - Fini quand : `uv run python tests/dashboard_fixtures.py --check` sort en 0 ; `npm test` et `npm run test:e2e` verts ;
     qualité dashboard verte.
+  - Note : régénération faite dès T36 (`models.json` + manifest des 3 jeux) ; cette tâche documente les sections M3 vides
+    dans `tests/dashboard_fixtures.py` et ajoute `test_dashboard_fixtures.py::test_m3_sections_empty`. `--check` 0 ;
+    `gen:types` sans diff ; lint, typecheck, Vitest 276, build, `check:dist`, Playwright 94 verts.
 
 ## Documentation et contrôle réel
 

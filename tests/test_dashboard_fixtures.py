@@ -97,3 +97,14 @@ def test_m1_signals_markers() -> None:
     ]
     for symbol in ("BRK.B", "SPY"):
         assert _load("m1-signals", f"tickers/{symbol}.json")["markers"] == []
+
+
+@pytest.mark.parametrize("name", FIXTURE_NAMES)
+def test_m3_sections_empty(name: str) -> None:
+    """F08 M3 : `models.json` toujours présent et vide, résumé `paper` nul, aucun portefeuille."""
+    assert _load(name, "models.json") == {
+        "schema_version": 1, "ranking_metric": "sharpe", "reference": None, "families": [],
+    }  # fmt: skip
+    assert all(run["paper"] is None for run in _load(name, "health.json")["runs"])
+    assert not (FIXTURES_DIR / name / "portfolios").exists()
+    assert _load(name, "overview.json")["leaderboard"] == []

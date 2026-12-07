@@ -10,6 +10,10 @@ prix synthétiques seedés, rapports de run et signaux de `tests/fixtures/export
 - `m1-signals` : `m1` + signaux (BUY le 2026-11-20 et SELL le 2026-11-23 sur AAPL ; BUY de la
   baseline `sma_cross` à confiance `null` sur NVDA le 2026-11-23, F07 R17).
 
+Aucun jeu ne contient de source M3 (F08) : `models.json` vide (`reference: null`,
+`families: []`), `leaderboard` et `strategies` vides, `runs[].paper` à `null`, aucun
+`portfolios/`. Le jeu `m3` (portefeuilles, registre) relève de F09.
+
 Régénération : `uv run python tests/dashboard_fixtures.py` (`--check` : code 1 si périmé).
 """
 
