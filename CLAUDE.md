@@ -29,7 +29,7 @@ Règles :
 uv sync                          # installer
 uv run th --help                 # CLI du pipeline
 uv run pytest                    # tests (aucun appel réseau autorisé)
-uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90  # couverture ≥ 90 % imposée en CI (F04 R22)
+uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov=tradinghelper.portfolio --cov-fail-under=90  # couverture ≥ 90 % imposée en CI (F04 R22, F07)
 uv run ruff check . && uv run ruff format --check . && uv run mypy --strict src/
 uv run th schemas                # régénérer schemas/ depuis schemas.py
 uv run th ingest                 # télécharger les cours (réseau) ; TH_DATA_DIR=<dossier> pour écrire ailleurs que data/

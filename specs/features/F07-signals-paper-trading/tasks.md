@@ -298,7 +298,7 @@
   - Fichiers : `tests/backtest/test_performance.py`.
   - Fini quand : test vert en local et en CI sur `ubuntu-latest` ; durée relevée dans le message de commit.
 
-- [ ] **T24** Pureté, couverture et hygiène — R9, R15 (P9)
+- [x] **T24** Pureté, couverture et hygiène — R9, R15 (P9)
   - Tests : `tests/test_repo_hygiene.py` :
     - `::test_f04_module_is_pure[portfolio/signals.py]` (imports autorisés listés) ;
     - `::test_paper_module_does_no_io` (comme `test_reference_module_does_no_io`) ;
