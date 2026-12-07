@@ -247,6 +247,16 @@ def test_held_symbol_outside_universe_is_loaded(
     assert result.exit_code == 0, result.output
     assert seen == [(FORMER,)]
     assert advanced == ["buy_hold", "sma_cross"]
+    # Symbole retiré de l'univers mais détenu : liquidé à D et publié en SELL (R10).
+    former = [s for s in _signals(th).signals if s.symbol == FORMER]
+    assert [(s.strategy_id, s.action, s.target_weight) for s in former] == [
+        ("buy_hold", "SELL", 0.0)
+    ]
+    state = read_portfolio(portfolio_path(th.data, "buy_hold"))
+    assert state is not None
+    assert [(o.symbol, o.side) for o in state.pending_orders if o.symbol == FORMER] == [
+        (FORMER, "SELL")
+    ]
 
 
 def test_only_active_entries_processed(
@@ -514,6 +524,11 @@ def test_report_paper_section(setup_repo: Callable[..., _Cli]) -> None:
     }
     assert all(s.error is None for s in run.strategies)
     assert "buy_hold : created, 1 séance(s), as_of 2026-11-24" in first.stdout
+    # `inception` future : fichier à `as_of: null`, aucun signal (R3).
+    late = read_portfolio(portfolio_path(th.data, "buy_hold_late"))
+    assert late is not None
+    assert (late.inception, late.as_of) == (date(2026, 11, 30), None)
+    assert "buy_hold_late" not in {s.strategy_id for s in _signals(th).signals}
 
     th = setup_repo([BUY_HOLD, LATE, LGBM, SMA])  # nouvelle stratégie : signaux de D modifiés
     th.clock.now = NOW + timedelta(minutes=10)

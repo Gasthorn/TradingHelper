@@ -1,6 +1,6 @@
 # F07 — Signaux quotidiens & portefeuilles fictifs
 
-- **Statut** : 🚧 In progress (2026-12-06)
+- **Statut** : 🔍 Verifying (2026-12-07)
 - **Milestone** : M3
 - **Dépend de** : F01 (`S`, calendrier, rapport de run), F02 (règles bloquantes), F03 (cache de features), F04 (moteur,
   reprise incrémentale, `PortfolioState`), F05 (registre de stratégies, baselines), F06 (`ml_classifier` en mode
@@ -157,38 +157,38 @@ moteur vient de prendre à cette séance. Les portefeuilles mesurent la performa
   Aucune autre modification de F08/F09 n'est portée par F07.
 
 ## Critères d'acceptation
-- [ ] Premier run sur fixtures (aucun dossier `data/portfolios/` ni `data/signals/`) : un portefeuille par stratégie
+- [x] Premier run sur fixtures (aucun dossier `data/portfolios/` ni `data/signals/`) : un portefeuille par stratégie
   active, `inception = D`, `initial_capital` de `backtest.yaml`, `seed` recopié ; séance `D` simulée, ordres en attente
   décidés à `D` ; `inception` future → fichier à `as_of: null`, aucun signal pour cette stratégie ; `inception` passée ou
   hors séance → code 2, rien écrit. (R1, R2, R3)
-- [ ] Un ordre décidé à `t` figure dans `pending_orders` à `as_of = t`, puis dans `trades` à `t+1` au prix
+- [x] Un ordre décidé à `t` figure dans `pending_orders` à `as_of = t`, puis dans `trades` à `t+1` au prix
   `round(open × (1 ± s), 4)`. (R4, P1)
-- [ ] **Incrémental == backtest** : pour **chaque** stratégie de la config (ML avec champion fixé), 10 exécutions
+- [x] **Incrémental == backtest** : pour **chaque** stratégie de la config (ML avec champion fixé), 10 exécutions
   successives sur des données tronquées progressivement (dont un jour férié, un ticker sans barre à une séance et un
   dividende) donnent un portefeuille égal à `engine.run` d'une seule traite depuis `inception`. (R4, R5, R15)
-- [ ] Relancer `th paper` le même jour (horloge différente) ne réécrit aucun fichier (SHA-256 et `mtime`) ; jour férié →
+- [x] Relancer `th paper` le même jour (horloge différente) ne réécrit aucun fichier (SHA-256 et `mtime`) ; jour férié →
   aucun fichier ni rapport modifié, code 0. (R7, R11, R12, R14)
-- [ ] Rattrapage : 3 séances manquées → 3 séances simulées, aucun fichier de signaux pour les séances manquées, passé du
+- [x] Rattrapage : 3 séances manquées → 3 séances simulées, aucun fichier de signaux pour les séances manquées, passé du
   portefeuille inchangé. Stratégie inactive → fichier inchangé, aucun signal ; réactivée → reprise depuis `as_of`. (R5, R8)
-- [ ] `model_switch` : registre de fixture sans champion (HOLD, cash, aucun événement), puis premier champion
+- [x] `model_switch` : registre de fixture sans champion (HOLD, cash, aucun événement), puis premier champion
   (`from_model_id: null`), puis deux promotions entre deux exécutions (un seul événement, de l'ancien au dernier
   champion), daté de la première séance simulée ; `strategy_id` inchangé ; relance → aucun doublon ; champion disparu →
   stratégie en échec. (R6, R13)
-- [ ] Signaux : pour chaque baseline, BUY/SELL ⇔ ordres en attente décidés à `D` ; `buy_hold_spy` a une entrée pour le
+- [x] Signaux : pour chaque baseline, BUY/SELL ⇔ ordres en attente décidés à `D` ; `buy_hold_spy` a une entrée pour le
   benchmark ; un symbole retiré de l'univers mais détenu est chargé (`extra_symbols`), liquidé et publié en SELL ;
   ML : `confidence = max(p, 1 − p)` avec le même `p` que la `reason` de l'ordre, 5 contributions, `horizon_days = h`,
   `model_id` du champion ; baseline : `confidence`, `explanation`, `horizon_days`, `model_id` à `null`. (R9, R10)
-- [ ] `{D}.json` et `latest.json` identiques, valident le schéma §4 (`schemas/` régénéré) et contiennent une entrée par
+- [x] `{D}.json` et `latest.json` identiques, valident le schéma §4 (`schemas/` régénéré) et contiennent une entrée par
   stratégie avancée × symbole de signal, triées ; fusion : une stratégie en échec puis réparée ajoute ses entrées sans
   modifier celles des autres ; `latest.json` ne recule pas. (R11, R12)
-- [ ] Isolation : `ModelLoadError` du champion → baselines avancées et écrites, portefeuille ML inchangé, code 1 ;
+- [x] Isolation : `ModelLoadError` du champion → baselines avancées et écrites, portefeuille ML inchangé, code 1 ;
   `MarketDataError` → code 1, aucun portefeuille ni signal écrit. (R2, R13)
-- [ ] Rapport de run : section `paper` conforme au schéma §6 (statuts, séances simulées, `signal_date`), absente pour un
+- [x] Rapport de run : section `paper` conforme au schéma §6 (statuts, séances simulées, `signal_date`), absente pour un
   jour férié. (R14)
-- [ ] Deux exécutions identiques (horloge et `git_sha` figés) → fichiers identiques (SHA-256) ; portefeuilles en
+- [x] Deux exécutions identiques (horloge et `git_sha` figés) → fichiers identiques (SHA-256) ; portefeuilles en
   sérialisation canonique §3 (une ligne par élément de liste). (R7, R15)
 - [ ] Test de performance en CI (21 symboles × 4 300 séances, 6 stratégies) : < 60 s. (R16)
-- [ ] Marqueur à confiance `null` : `tickers/*.json` valide son schéma, la fiche ticker affiche « — » ; `npm test` et
+- [x] Marqueur à confiance `null` : `tickers/*.json` valide son schéma, la fiche ticker affiche « — » ; `npm test` et
   `npm run test:e2e` passent. (R17)
 - [ ] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI (P9).
 
