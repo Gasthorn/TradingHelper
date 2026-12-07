@@ -1,9 +1,9 @@
-# Tâches — F09 Dashboard GitHub Pages (M1)
+# Tâches — F09 Dashboard GitHub Pages (M1, M3)
 
 > Généré par `/spec-tasks`. Chaque tâche est petite (≤ ~1 h), testable, et référence ses exigences.
 > Ordre = ordre d'exécution. `[P]` = parallélisable avec la précédente.
-> **Portée M1** (décision 4 du plan) : R13 et R18 ne sont couvertes que pour leur état vide M1 ; R19–R22 seront découpées
-> après complément du plan (formats `portfolios/*` et `models.json` fixés dans F08).
+> **Portée M1** (décision 4 du plan) : R13 et R18 ne sont couvertes que pour leur état vide M1 ; R19–R22 sont découpées
+> dans la section **Tâches M3** (T27–T43, plan M3 du 2026-12-07) en fin de fichier.
 > Aucun test ne fait d'appel réseau : `pytest` tourne sous `--disable-socket`, Playwright sert les données par
 > interception (`**/data/**`) depuis `dashboard/tests/fixtures/`. Seule T26 utilise des données réelles, en manuel.
 > « Qualité verte » = `uv run ruff check . && uv run ruff format --check . && uv run mypy --strict src/ && uv run pytest` sortent en 0.
@@ -398,10 +398,10 @@
 | R16 Sélecteur de période | T4, T16, T17 |
 | R17 Marqueurs, sélecteur de stratégie, détail P8 | T6, T18, T26 |
 | R18 `[M3]` Fiche signal du jour | T16 (état vide M1 seulement) |
-| R19 `[M3]` Portfolios | — (M3, décision 4 du plan) |
-| R20 `[M3]` Portfolio | — (M3, décision 4 du plan) |
-| R21 `[M3]` Models | — (M3, décision 4 du plan) |
-| R22 `[M3]` Health | — (M3, décision 4 du plan) |
+| R19 `[M3]` Portfolios | — (M3 : voir « Tâches M3 ») |
+| R20 `[M3]` Portfolio | — (M3 : voir « Tâches M3 ») |
+| R21 `[M3]` Models | — (M3 : voir « Tâches M3 ») |
+| R22 `[M3]` Health | — (M3 : voir « Tâches M3 ») |
 | R23 Tests Vitest de `lib/` | T1–T7, T25 |
 | R24 Fixtures générées et validées | T9, T25 |
 | R25 E2e Playwright en CI | T10, T23, T25 |
@@ -433,3 +433,236 @@
 | `npm run lighthouse` ≥ 90, < 5 Mo | T24 |
 
 19/19 critères M1 couverts.
+
+---
+
+# Tâches M3 — Portfolios, Portfolio, Models, Health, sections M3 de l'Overview et du Ticker
+
+> Généré par `/spec-tasks` le 2026-12-07 depuis la section « Plan M3 » de `plan.md` (décisions Q11–Q16 de la spec,
+> ADR 0006). Mêmes conventions qu'en M1 : « qualité verte », « qualité dashboard verte », « e2e vert » ; aucune
+> requête réseau dans les tests, données servies par interception depuis `dashboard/tests/fixtures/`.
+> Aucune dépendance ajoutée (Q11). Le graphique canvas se vérifie par ses attributs `data-*`, les SVG dans le DOM.
+
+## Fixture
+
+- [ ] **T27** Fixture `m3` — R24, R19, R20, R21, R22
+  - Tests (d'abord) : `tests/test_dashboard_fixtures.py` : `test_fixtures_up_to_date[m3]` et
+    `test_fixtures_match_json_schemas[m3]` (paramétrage existant étendu) ; `test_m3_sections_empty` limité aux jeux M1 ;
+    nouveau `test_m3_fixture_content` : manifest à 5 stratégies dont 4 baselines ; `buy_hold_spy` sans séance
+    (`as_of: null`) ; `lgbm_dir5` avec un événement `model_switch` et un `model_id` de champion ; `models.json` avec
+    `reference` non nulle, un champion, un candidat et aucun modèle supprimé listé ; un signal ML AAPL avec 5
+    contributions et des signaux de baselines sans explication ; un run avec section `paper`, un sans ;
+    `quality_warnings_truncated` = 30.
+  - Fichiers : `tests/dashboard_fixtures.py` (`FIXTURE_NAMES` + `"m3"`, `M3_STRATEGIES`, sources : portefeuilles par
+    `simulate_portfolio` / `synthetic_portfolio` sur `_prices()`, registre et cards via `synthetic_model_card`,
+    `baselines_data`, `latest.json` du 2026-11-23, rapports de run, 130 avertissements), `dashboard/tests/fixtures/m3/`
+    (généré), `dashboard/e2e/support.ts` (`FixtureName` + `"m3"`).
+  - Fini quand : `uv run python tests/dashboard_fixtures.py --check` sort en 0 ; qualité verte ; qualité dashboard
+    verte ; e2e vert (aucun spec existant ne change de comportement).
+
+## Logique pure (`dashboard/src/lib/`, Vitest)
+
+- [ ] **T28** Routes M3, navigation et pages provisoires — R1, R5, R10, R23
+  - Tests (d'abord) : `src/lib/routes.test.ts` : `#/portfolios`, `#/models`, `#/health` reconnues ;
+    `#/portfolio/buy_hold` → `{page: "portfolio", id: "buy_hold"}`, id encodé décodé, casse conservée,
+    `#/portfolio/` et `#/portfolio/a/b` → introuvable ; `portfolioHash` (aller-retour) ; `NAV_ITEMS` (4 entrées,
+    ordre). `e2e/routing.spec.ts` réécrit : les 4 routes M3 ne sont plus « Page introuvable » (titre `h1` de la page),
+    lien de navigation avec `aria-current="page"` sur la route courante, navigation au clavier ; `#/portfolio/inconnu`
+    → « Page introuvable » (manifest `m3`).
+  - Fichiers : `src/lib/routes.ts`, `src/components/Header.tsx` (navigation), `src/App.tsx` (aiguillage),
+    `src/pages/{Portfolios,Portfolio,Models,Health}.tsx` (titre et `EmptyState` provisoires ; `Portfolio` vérifie
+    l'id dans `manifest.strategies`), `src/style.css`.
+  - Fini quand : qualité dashboard verte ; e2e vert, dont `disclaimer.spec.ts` inchangé passant aussi sur les nouvelles
+    routes ajoutées à sa liste.
+
+- [ ] **T29** [P] Formats, signaux et leaderboard — R11, R13, R18, R23
+  - Tests (d'abord) : `src/lib/format.test.ts` : `formatRatio` (`1,17`, `−0,42`, `null` → `—`), `formatCount`
+    (`7 257` avec espace insécable), `METRIC_LABELS` couvre les 14 métriques du contrat ; `src/lib/signals.test.ts` :
+    `signalOptions` (uniques, triées), `filterSignals` (chaque filtre seul, combinés, `null` = tous, aucun résultat),
+    `signalsForSymbol`, `modelLabel(null)` = « baseline » ; `src/lib/leaderboard.test.ts` : `orderRows` (modèles puis
+    baselines, puis `strategy_id`, entrée non modifiée).
+  - Fichiers : `src/lib/format.ts`, `src/lib/signals.ts`, `src/lib/leaderboard.ts`.
+  - Fini quand : `npm test` vert sous les deux fuseaux ; qualité dashboard verte.
+
+- [ ] **T30** [P] Base 100 et portefeuille — R19, R20, R23
+  - Tests (d'abord) : `src/lib/base100.test.ts` : première valeur 100, proportions conservées, vide ou première
+    valeur ≤ 0 → `null` ; `src/lib/portfolio.test.ts` : `allocation` (positions dans l'ordre du fichier puis cash,
+    poids du cash = `cash / equity` finale, somme des poids à 1e-3 près, portefeuille sans séance → cash seul ou vide),
+    `tradesNewestFirst` (décroissant, stable à date égale, entrée non modifiée), `modelSwitches` (seuls les
+    `model_switch`, `from` `null` accepté), `truncationNote` (`null` si tout est affiché ; « 250 derniers trades sur
+    7 257 »).
+  - Fichiers : `src/lib/base100.ts`, `src/lib/portfolio.ts`.
+  - Fini quand : `npm test` vert ; qualité dashboard verte.
+
+- [ ] **T31** [P] Modèles : leaderboard OOS et géométrie — R21, R23
+  - Tests (d'abord) : `src/lib/models.test.ts` : `oosRows` (baselines de `reference` + modèles non supprimés avec
+    statut, `reference: null` → modèles seuls, période de chaque ligne) ; `boxMetrics` (métriques aux 5 percentiles
+    non nuls, ordre du contrat, `reference: null` → aucune) ; `boxScale` (englobe boîte et points, valeurs extrêmes,
+    boîte plate) ; `toX` (bornes, milieu) ; points de calibration (`p_mean`, `observed`, `n`) bornés dans [0, 1].
+  - Fichiers : `src/lib/models.ts`.
+  - Fini quand : `npm test` vert ; qualité dashboard verte.
+
+- [ ] **T32** [P] Santé et garde-fou P2 — R22, R23
+  - Tests (d'abord) : `src/lib/health.test.ts` : `freshnessRows` (retard calculé par `sessionsBehind` avec l'horloge
+    passée en paramètre, `S' + 3` frais, `S' + 4` périmé, `last_date: null` → retard `null`), `stepStatus` (section
+    `null` → absent, code 0 → ok, code 1 → échec, résumé des compteurs), libellé « N avertissements non affichés » ;
+    `src/lib/noMetrics.test.ts` : les sources M3 de `src/lib/` (`base100`, `portfolio`, `models`, `health`,
+    `signals`, `leaderboard`) ne contiennent ni écart-type, ni moyenne, ni maximum cumulé (lecture des fichiers source,
+    motifs interdits listés), P2.
+  - Fichiers : `src/lib/health.ts`, `src/lib/noMetrics.test.ts`.
+  - Fini quand : `npm test` vert ; une mutation qui ajoute `Math.sqrt` à `portfolio.ts` fait échouer `noMetrics`
+    (vérifiée puis annulée) ; qualité dashboard verte.
+
+## Overview et Ticker
+
+- [ ] **T33** Overview M3 : KPIs, leaderboard, signaux filtrables — R13, R4, R8, P3, P8
+  - Tests (d'abord) : `e2e/overview.spec.ts` (fixture `m3`) : KPI « meilleure stratégie 30 j » et equity de chaque
+    stratégie ; leaderboard contenant les 4 baselines avec badge « baseline » et le modèle avec badge « modèle », lien
+    de chaque ligne vers `#/portfolio/<id>` ; filtres stratégie, action, symbole (seuls et combinés, au clavier) ;
+    chaque signal affiche action, confiance (« — » pour une baseline), stratégie, modèle (« baseline » si `null`) et
+    `sharpe_oos` ; aucune requête `tickers/*` ni `portfolios/*`. Fixtures M1 : états vides inchangés, filtres masqués.
+  - Fichiers : `src/pages/Overview.tsx`, `src/components/{Badge,SignalsTable}.tsx`, `src/style.css`.
+  - Fini quand : e2e vert ; qualité dashboard verte.
+
+- [ ] **T34** Ticker : signal du jour et explication — R18, R17, R8
+  - Tests (d'abord) : `e2e/ticker.spec.ts` (fixture `m3`) : `#/ticker/AAPL` liste les signaux d'AAPL avec action,
+    confiance, horizon, poids cible, stratégie, modèle, `sharpe_oos` et 5 barres de contribution (feature, valeur
+    signée, signe lisible sans la couleur) ; un symbole dont le signal n'a pas d'explication → « Pas d'explication
+    disponible » ; symbole sans signal → état vide ; le détail d'un marqueur affiche le `model_id` du champion et le
+    `sharpe_oos` (R17).
+  - Fichiers : `src/pages/Ticker.tsx`, `src/components/Explanation.tsx`, `src/style.css`.
+  - Fini quand : e2e vert ; qualité dashboard verte.
+
+## Portefeuilles
+
+- [ ] **T35** Graphique de courbes `lineChart.ts` — R19, R20, R7, R2
+  - Tests (d'abord) : `e2e/portfolios.spec.ts` (squelette, fixture `m3`) : le conteneur du graphique expose
+    `data-series` (ids), `data-first-values`, `data-styles` (`dashed` pour les baselines), `data-lower-series`
+    (drawdown) ; changement de thème sans recréation (`data-theme` du graphique mis à jour, même nœud canvas) ;
+    `e2e/loading.spec.ts` : chunk `lineChart-*` demandé sur `#/portfolios` seulement, pas sur `#/`, `#/models`,
+    `#/health`.
+  - Fichiers : `src/charts/lineChart.ts` (enveloppe `lightweight-charts` : lignes multiples, tirets, second panneau,
+    marqueurs `setSwitches`, `setTheme`, `destroy`), `src/pages/Portfolios.tsx` (montage par `import()` dynamique).
+  - Fini quand : e2e vert ; `npm run build` produit un chunk `lineChart-*` distinct du bundle initial ; qualité
+    dashboard verte.
+
+- [ ] **T36** Page Portfolios — R19, R3, R4, P3, P7
+  - Tests (d'abord) : `e2e/portfolios.spec.ts` : une courbe par stratégie ayant une séance, toutes à 100 au premier
+    point, baselines en tirets ; panneau de drawdown ; tableau des métriques live égal aux valeurs du fichier formatées
+    (comparaison lue dans la fixture) ; `buy_hold_spy` signalée « Pas encore de séance » ; `failFile` sur un
+    `portfolios/<id>.json` → `ErrorPanel` nommant ce fichier, le reste de la page affiché ; fixture `m1` → état vide.
+  - Fichiers : `src/pages/Portfolios.tsx`, `src/style.css`.
+  - Fini quand : e2e vert ; qualité dashboard verte.
+
+- [ ] **T37** Page Portfolio — R20, R1, R3, R4
+  - Tests (d'abord) : `e2e/portfolio.spec.ts` (fixture `m3`) : `#/portfolio/lgbm_dir5` : graphique en montants avec
+    `data-switches="1"` à la date de l'événement et ligne correspondante dans le tableau des événements (« ancien →
+    nouveau modèle ») ; répartition positions + cash dont le total affiché vaut 100 % (à 0,1 point près) ; journal des
+    trades par date décroissante ; mention de troncature si `trades_total` dépasse les trades exportés ; ordres en
+    attente listés ; `#/portfolio/buy_hold_spy` (sans séance) → état vide ; `#/portfolio/inconnu` → « Page
+    introuvable » ; fichier en erreur → `ErrorPanel`.
+  - Fichiers : `src/pages/Portfolio.tsx`, `src/style.css`.
+  - Fini quand : e2e vert ; qualité dashboard verte.
+
+## Modèles
+
+- [ ] **T38** Models : leaderboard OOS et boîtes à moustaches — R21, R8, P3
+  - Tests (d'abord) : `e2e/models.spec.ts` (fixture `m3`) : leaderboard OOS (Sharpe, CAGR, MaxDD, percentile random)
+    avec les 4 baselines, le champion et le candidat (statut affiché), période de chaque ligne ; une boîte SVG par
+    métrique de `boxMetrics`, chacune avec `<title>`, 5 repères (P5, P25, médiane, P75, P95) et un point par stratégie
+    (`data-strategy`), baselines et modèles de formes distinctes ; `reference: null` (fixture `m1`) → état vide.
+  - Fichiers : `src/pages/Models.tsx`, `src/components/BoxPlot.tsx`, `src/style.css`.
+  - Fini quand : e2e vert ; qualité dashboard verte.
+
+- [ ] **T39** Models : model cards et calibration — R21, R8
+  - Tests (d'abord) : `e2e/models.spec.ts` : une card par modèle non supprimé (champs du contrat §5 : famille,
+    `model_id`, période d'entraînement et OOS, métriques financières et ML, segments et features dans des
+    `<details>`) ; calibration SVG avec diagonale et un point par classe de la card (10), `aria-label` ; famille sans
+    champion → mention « Pas de champion ».
+  - Fichiers : `src/pages/Models.tsx`, `src/components/CalibrationChart.tsx`, `src/style.css`.
+  - Fini quand : e2e vert ; qualité dashboard verte.
+
+## Santé
+
+- [ ] **T40** Page Health — R22, R6, R4
+  - Tests (d'abord) : `e2e/health.spec.ts` (fixture `m3`, horloge figée) : à `S' + 3` jours ouvrés tous les tickers
+    frais, à `S' + 4` périmés (mention texte) ; `last_date: null` → « — » ; tableau des runs, une ligne par séance,
+    une cellule par étape (`ingest`, `validate`, `paper`) avec statut et compteurs, section absente → « — » ;
+    avertissements qualité listés et « 30 avertissements non affichés » ; fixture `empty` → états vides.
+  - Fichiers : `src/pages/Health.tsx`, `src/style.css`.
+  - Fini quand : e2e vert ; qualité dashboard verte.
+
+## Exigences transverses, documentation, vérification
+
+- [ ] **T41** Routes M3 : mobile, accessibilité, base, chargement — R9, R8, R5, R10, R2, R25
+  - Tests (d'abord) : `e2e/mobile.spec.ts` : `scrollWidth <= 375` et cibles ≥ 44 px sur `#/portfolios`,
+    `#/portfolio/lgbm_dir5`, `#/models`, `#/health` (fixture `m3`), navigation tenant dans 375 px ;
+    `e2e/a11y.spec.ts` : axe (contraste) sur les 4 routes dans les deux thèmes ; `e2e/base.spec.ts` : les 4 routes
+    sous `/TradingHelper/` ; `e2e/disclaimer.spec.ts` : bandeau exact sur les 4 routes ; `e2e/loading.spec.ts` :
+    `portfolios/*` avec `?v=` égal au manifest, un seul chargement par fichier ; `e2e/empty.spec.ts` : les 4 routes
+    sur `empty` sans `pageerror`.
+  - Fichiers : specs e2e ci-dessus ; corrections CSS éventuelles.
+  - Fini quand : e2e vert sur les trois projets (desktop, mobile, base).
+
+- [ ] **T42** [P] Documentation — R23, R24, R25
+  - Tests : aucun nouveau ; `tests/test_repo_hygiene.py` vert.
+  - Fichiers : `README.md` (pages du dashboard), `CLAUDE.md` (jeu `m3`, modules `lib/` M3, `lineChart.ts`),
+    `dashboard/README.md` s'il existe.
+  - Fini quand : qualité verte ; les commandes documentées s'exécutent.
+
+- [ ] **T43** Smoke test réel et Lighthouse (manuel) — R26, R1, R2, R19, R20, R21, R22
+  - Tests : aucun test automatisé. Procédure : `uv run th export` sur les données du dépôt, `npm run build` puis
+    `npm run preview` ; parcourir `#/`, `#/portfolios`, chaque `#/portfolio/<id>`, `#/models`, `#/health`,
+    `#/ticker/AAPL`, dans les deux thèmes et à 375 px ; `npm run lighthouse` (fixture `m1`, comme M1) et mesure
+    complémentaire de l'Overview sur `m3`.
+  - Fichiers : aucun fichier de production ; résultat consigné dans cette tâche (stratégies affichées, tailles
+    transférées, erreurs console, scores Lighthouse).
+  - Fini quand : aucune erreur console ; Lighthouse ≥ 90 et < 5 Mo ; baselines visibles sur `#/`, `#/portfolios`,
+    `#/models`.
+
+- [ ] **T_final M3** Vérification : tous les critères d'acceptation M3 de la spec (→ `/spec-verify F09`)
+
+## Couverture exigences M3 → tâches
+| Exigence | Tâches M3 |
+|---|---|
+| R1 Routes M3, liens profonds, id inconnu | T28, T37, T43 |
+| R2 Chargement à la demande (`portfolios/*`, chunk `lineChart`) | T35, T41, T43 |
+| R3 Erreurs nommant le fichier (portefeuilles) | T36, T37 |
+| R4 États vides M3 | T33, T36, T37, T38, T40, T41 |
+| R5 Bandeau P8 sur les routes M3 | T28, T41 |
+| R6 Fraîcheur (détail par ticker sur Health) | T40 |
+| R7 Thème des graphiques M3 | T35 |
+| R8 Contrastes, badges et signes non chromatiques, clavier | T33, T34, T38, T39, T41 |
+| R9 375 px | T41 |
+| R10 Base `/TradingHelper/` | T28, T41 |
+| R11 Formats (ratios, comptes, libellés de métriques) | T29 |
+| R12 Overview : tickers | — (M1, inchangée) |
+| R13 KPIs, leaderboard, signaux filtrables | T29, T33 |
+| R14 Résolution du symbole | — (M1, inchangée) |
+| R15 Graphique de prix | — (M1, inchangée) |
+| R16 Période | — (M1, inchangée) |
+| R17 Détail du marqueur (`model_id`, `sharpe_oos`) | T34 |
+| R18 Signal du jour, explication | T29, T34 |
+| R19 Portfolios | T27, T30, T35, T36, T43 |
+| R20 Portfolio | T27, T30, T35, T37, T43 |
+| R21 Models | T27, T31, T38, T39, T43 |
+| R22 Health | T27, T32, T40, T43 |
+| R23 Tests Vitest de `lib/` | T28–T32, T42 |
+| R24 Fixture `m3` générée et validée | T27, T42 |
+| R25 E2e en CI | T41, T42 |
+| R26 Lighthouse | T43 |
+
+26/26 exigences couvertes : R13 et R17–R22 par des tâches M3, R12 et R14–R16 par M1 (sans changement en M3).
+
+## Couverture critères d'acceptation M3 → tâches
+| Critère (spec, M3) | Tâches |
+|---|---|
+| `m3` : KPIs, leaderboard avec toutes les baselines, signaux filtrables avec confiance, modèle, `sharpe_oos` (R13) | T29, T33 |
+| `m3` : signal du jour avec contributions ; sans explication → message ; détail du marqueur `model_id` / `sharpe_oos` (R17, R18) | T34 |
+| `#/portfolios` : une courbe par stratégie, première valeur 100, baselines distinguées, métriques identiques (R19, R23) | T30, T35, T36 |
+| `#/portfolio/<id>` : `model_switch` annoté, répartition à 100 %, trades triés ; id inconnu → introuvable (R20) | T28, T30, T37 |
+| `#/models` : boîtes avec position de chaque stratégie, model cards, calibration avec diagonale (R21) | T31, T38, T39 |
+| `#/health` : `S' − 4` → périmé, section absente → « — », avertissements tronqués (R22) | T32, T40 |
+| `npm run test:e2e` sur `m3`, toutes routes, 375 px compris (R9, R25) | T41 |
+
+7/7 critères M3 couverts.
