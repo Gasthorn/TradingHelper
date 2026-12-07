@@ -1,6 +1,6 @@
 # F07 — Signaux quotidiens & portefeuilles fictifs
 
-- **Statut** : 🔍 Verifying (2026-12-07)
+- **Statut** : ✔️ Done
 - **Milestone** : M3
 - **Dépend de** : F01 (`S`, calendrier, rapport de run), F02 (règles bloquantes), F03 (cache de features), F04 (moteur,
   reprise incrémentale, `PortfolioState`), F05 (registre de stratégies, baselines), F06 (`ml_classifier` en mode
@@ -187,10 +187,10 @@ moteur vient de prendre à cette séance. Les portefeuilles mesurent la performa
   jour férié. (R14)
 - [x] Deux exécutions identiques (horloge et `git_sha` figés) → fichiers identiques (SHA-256) ; portefeuilles en
   sérialisation canonique §3 (une ligne par élément de liste). (R7, R15)
-- [ ] Test de performance en CI (21 symboles × 4 300 séances, 6 stratégies) : < 60 s. (R16)
+- [x] Test de performance en CI (21 symboles × 4 300 séances, 6 stratégies) : < 60 s. (R16)
 - [x] Marqueur à confiance `null` : `tickers/*.json` valide son schéma, la fiche ticker affiche « — » ; `npm test` et
   `npm run test:e2e` passent. (R17)
-- [ ] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI (P9).
+- [x] `pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90` en CI (P9).
 
 ## Hors périmètre
 - Intégration au workflow quotidien et règle de commit : F10 (amendée le 2026-12-06 : `th paper` remplace
