@@ -34,6 +34,8 @@ from tradinghelper.features.indicators import bollinger, rsi_wilder, sma
 from tradinghelper.schemas import (
     HEALTH_RUNS,
     MANIFEST_NAME,
+    MAX_EXPORT_EVENTS,
+    MAX_EXPORT_TRADES,
     MAX_QUALITY_WARNINGS,
     SPARK_LENGTH,
     BaselinesFile,
@@ -55,6 +57,7 @@ from tradinghelper.schemas import (
     ModelCard,
     OverviewFile,
     OverviewTicker,
+    PortfolioEvent,
     PortfolioExportFile,
     PortfolioFile,
     PortfolioTrade,
@@ -465,6 +468,14 @@ def _export_trade(trade: PortfolioTrade) -> PortfolioTrade:
     )
 
 
+def _recent_events(events: Sequence[PortfolioEvent]) -> list[PortfolioEvent]:
+    """Tous les `model_switch` et les `MAX_EXPORT_EVENTS` autres événements les plus récents,
+    dans l'ordre du fichier (Q12)."""
+    others = [i for i, event in enumerate(events) if event.type != "model_switch"]
+    dropped = set(others[: max(0, len(others) - MAX_EXPORT_EVENTS)])
+    return [event for i, event in enumerate(events) if i not in dropped]
+
+
 def build_portfolio(
     file: PortfolioFile,
     info: StrategyInfo,
@@ -476,6 +487,8 @@ def build_portfolio(
     """`portfolios/{strategy_id}.json` (R17) : courbe d'equity et de drawdown en colonnes
     (`metrics.drawdown_series`), positions avec valeur et poids, trades, ordres en attente,
     événements et métriques live de `metrics.compute` sur le portefeuille complet (P2).
+    Seuls les `MAX_EXPORT_TRADES` trades les plus récents sont exportés, et les événements de
+    `_recent_events` ; `trades_total` et `events_total` gardent les nombres complets.
 
     `benchmark` : `adj_close` du benchmark par date ; `reference` : courbe de `buy_hold` (ou
     `None`) ; `rf` : `risk_free_rate`. Arrondis de la grille (R14)."""
@@ -511,10 +524,10 @@ def build_portfolio(
             drawdown=[_round(x, RATIO_DECIMALS) for x in drawdown_series(equity).tolist()],
         ),
         positions=positions,
-        trades=[_export_trade(trade) for trade in file.trades],
+        trades=[_export_trade(trade) for trade in file.trades[-MAX_EXPORT_TRADES:]],
         trades_total=len(file.trades),
         pending_orders=list(file.pending_orders),
-        events=list(file.events),
+        events=_recent_events(file.events),
         events_total=len(file.events),
         metrics=_rounded_metrics(metrics),
     )

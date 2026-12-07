@@ -355,7 +355,7 @@
   - Fichiers : `export/build.py` (`build_portfolio`), `tests/export/test_build.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T31** Troncatures des trades et des événements — R17, R19
+- [x] **T31** Troncatures des trades et des événements — R17, R19
   - Tests : `test_build.py::test_trades_truncated_to_250_most_recent` (300 trades → les 250 derniers dans l'ordre du fichier,
     `trades_total: 300`), `::test_events_keep_all_model_switch` (3 `model_switch` anciens + 150 dividendes → 3 + 100 plus récents,
     ordre du fichier, `events_total: 153`), `::test_no_truncation_below_limits`.

@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +47,8 @@ from tradinghelper.export.build import (
 from tradinghelper.features.indicators import bollinger, rsi_wilder, sma
 from tradinghelper.schemas import (
     HEALTH_RUNS,
+    MAX_EXPORT_EVENTS,
+    MAX_EXPORT_TRADES,
     MAX_QUALITY_WARNINGS,
     PRICE_COLUMNS,
     SPARK_LENGTH,
@@ -1142,3 +1144,70 @@ def test_export_computes_no_metric() -> None:
         assert forbidden not in source, forbidden
     assert "drawdown_series(" in source
     assert "compute(" in source
+
+
+# --- Troncatures des trades et des événements (M3, T31) ------------------------------------------
+
+LONG_DAYS = [date(2026, 1, 1) + timedelta(days=i) for i in range(200)]
+
+
+def _long_portfolio(n_trades: int, n_switches: int, n_dividends: int) -> PortfolioFile:
+    """Portefeuille en cash de 200 jours : `n_trades` achats (un `reason` numéroté chacun),
+    `n_switches` `model_switch` en tête puis `n_dividends` dividendes, dans l'ordre des dates."""
+    trades = [
+        {"date": LONG_DAYS[i % 200].isoformat(), "symbol": "AAA", "side": "BUY", "qty": 1,
+         "price": 100.0, "fees": 1.0, "reason": f"t{i}", "realized_pnl": None}
+        for i in range(n_trades)
+    ]  # fmt: skip
+    trades.sort(key=lambda trade: trade["date"])
+    switches = [
+        {"date": LONG_DAYS[i].isoformat(), "type": "model_switch", "symbol": None, "value": None,
+         "from_model_id": None if i == 0 else CHAMPION_ID, "to_model_id": CHAMPION_ID}
+        for i in range(n_switches)
+    ]  # fmt: skip
+    dividends = [
+        {"date": LONG_DAYS[10 + i].isoformat(), "type": "dividend", "symbol": "AAA",
+         "value": float(i + 1), "from_model_id": None, "to_model_id": None}
+        for i in range(n_dividends)
+    ]  # fmt: skip
+    data = _portfolio("lgbm_dir5", [(d, 10000.0) for d in LONG_DAYS]).model_dump(mode="json")
+    data.update(trades=trades, events=[*switches, *dividends])
+    return PortfolioFile.model_validate(data)
+
+
+def _export_long(file: PortfolioFile) -> PortfolioExportFile:
+    return build_portfolio(file, SWITCH_INFO, benchmark={}, reference=None, rf=0.0)
+
+
+def test_trades_truncated_to_250_most_recent() -> None:
+    """R17, Q12 : les 250 trades les plus récents, dans l'ordre du fichier ; total conservé."""
+    file = _long_portfolio(300, 0, 0)
+
+    exported = _export_long(file)
+
+    assert MAX_EXPORT_TRADES == 250
+    assert exported.trades_total == 300
+    assert [t.reason for t in exported.trades] == [t.reason for t in file.trades[-250:]]
+
+
+def test_events_keep_all_model_switch() -> None:
+    """Tous les `model_switch` (même anciens) et les 100 autres événements les plus récents,
+    dans l'ordre du fichier ; `events_total` = nombre total."""
+    file = _long_portfolio(0, 3, 150)
+
+    exported = _export_long(file)
+
+    assert MAX_EXPORT_EVENTS == 100
+    assert exported.events_total == 153
+    assert [e.type for e in exported.events[:3]] == ["model_switch"] * 3
+    assert [e.value for e in exported.events[3:]] == [float(i) for i in range(51, 151)]
+    assert len(exported.events) == 103
+
+
+def test_no_truncation_below_limits() -> None:
+    file = _long_portfolio(250, 2, 100)
+
+    exported = _export_long(file)
+
+    assert (len(exported.trades), exported.trades_total) == (250, 250)
+    assert (len(exported.events), exported.events_total) == (102, 102)
