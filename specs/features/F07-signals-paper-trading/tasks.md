@@ -291,7 +291,7 @@
 
 ## Critères globaux
 
-- [ ] **T23** Performance — R16
+- [x] **T23** Performance — R16
   - Tests : `tests/backtest/test_performance.py::test_paper_command_under_60s` (données synthétiques 21 symboles ×
     4 300 séances, 6 stratégies dont une ML à champion de test, une séance à simuler ; étape CI « Performance »,
     `--no-cov`).
