@@ -360,7 +360,7 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
 
 ## Vérification réelle et clôture
 
-- [ ] **T26** Runs réels sur GitHub (après fusion de la PR dans `main`, réseau) — R1–R3, R5–R9, R12
+- [x] **T26** Runs réels sur GitHub (après fusion de la PR dans `main`, réseau) — R1–R3, R5–R9, R12
   1. `workflow_dispatch` de `weekly-train` sur `main`, sans `family` → commit `model: weekly training S` contenant
      `models/registry/` (registre + dossier du candidat) et `data/backtests/baselines.json`, deploy vert, run vert ;
      durées relevées (`th train` < 60 min, F06 R17 ; job < 120 min, R12) ; `manifest.json` publié porte le SHA de ce
@@ -373,8 +373,32 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
   4. `workflow_dispatch` du backfill (`symbols: AAPL`, sans `full`) → run vert avec le `conclude` commun
      (`PAPER_EXIT_CODE` vide), aucun commit (R7).
   - Fini quand : liens des runs et SHA des commits consignés ici, comme pour T13.
+  - Résultats (2026-12-07, après fusion de la PR #29, `main` = `c78cc44`) :
+    1. ✅ [47732863453](https://github.com/Gasthorn/TradingHelper/actions/runs/47732863453) (`weekly-train`,
+       `workflow_dispatch` sans `family`) : vert ; commit `adc54cb` `model: weekly training 2026-12-04` par
+       `github-actions[bot]` (`models/registry/registry.json`, dossier `lgbm_dir5_20261204_55c0e9/` : `model.txt`,
+       `model_card.json`, `oos_equity.json` ; `data/backtests/baselines.json`) ; deploy vert ; `manifest.json` publié
+       avec `git_sha` = `adc54cb3…` (R8). Durées : job `pipeline` 1 min 04 (`th train` 17 s pour 48 segments OOS
+       2015-01-05 → 2026-12-04, `th backtest random --n 100` 29 s, `th promote` 1 s), run complet 2 min 03
+       (R12 : < 120 min). Promotion : **non promu**
+       (`excess_vs_buy_hold` : CAGR OOS 19,13 % contre 28,95 % pour `buy_hold`, AUC 0,498 ; percentile random 0,990)
+       → aucun champion, `lgbm_dir5` en cash, comme prévu (P3, README « Premier champion »).
+    2. ✅ [47732881508](https://github.com/Gasthorn/TradingHelper/actions/runs/47732881508) (daily, lancé pendant le
+       weekly, mis en attente par `data-writer` puis exécuté à sa suite, R2) : `th ingest` 21 inchangés (aucune entrée
+       `ingest`), `th paper` code 0 → commit `c1d790e` `data: daily update 2026-12-04` déclenché par la seule entrée
+       `paper` (R3, R5, T17) : 5 portefeuilles `created` au 2026-12-04 (`buy_hold`, `buy_hold_spy`, `lgbm_dir5`,
+       `random_s42`, `sma_cross`), `data/signals/2026-12-04.json` + `latest.json` (101 signaux), section `paper` de
+       `data/runs/2026-12-04.json` ; deploy vert ; run 1 min 10 (R12 : < 15 min).
+    3. ✅ [47733302910](https://github.com/Gasthorn/TradingHelper/actions/runs/47733302910) (2e daily de la séance) :
+       « Signaux du 2026-12-04 : inchangés », aucune entrée `paper` ni `ingest` → « rien à publier, pas de commit »,
+       `main` inchangé (`c1d790e`) ; deploy exécuté car lancement manuel sur `main` (R9) ; run vert.
+    4. ✅ [47733321233](https://github.com/Gasthorn/TradingHelper/actions/runs/47733321233) (backfill
+       `symbols: AAPL`, sans `full`) : 1 inchangé, aucun commit, `conclude` commun vert avec `PAPER_EXIT_CODE` vide
+       (output non déclarée → `""`) ; de même `INGEST_EXIT_CODE` vide dans le weekly (étape 1) (R7, Q20).
+    Remarque : le message de `commit-and-push.sh` sans commit (« Aucune ingestion depuis le début du run ») ne
+    mentionne pas `th paper` ; libellé seulement, comportement conforme.
 
-- [ ] **T_final M3** Vérification : critère M3 de la spec (« Un `workflow_dispatch` de `weekly-train` commite le
+- [x] **T_final M3** Vérification : critère M3 de la spec (« Un `workflow_dispatch` de `weekly-train` commite le
   registre et déploie ») et non-régression des critères M1 (→ `/spec-verify F10`)
 
 ## Couverture des exigences (M3)
