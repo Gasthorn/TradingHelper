@@ -292,7 +292,7 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
 
 ## `daily.yml` : étape `th paper` et job `conclude` commun
 
-- [ ] **T21** Étape `paper` du daily (2 arrête, 1 continue) — R7
+- [x] **T21** Étape `paper` du daily (2 arrête, 1 continue) — R7
   - Tests (d'abord) : `tests/test_workflows.py::test_paper_exit_2_stops_and_1_continues` (script de l'étape exécuté
     sous `bash -eo pipefail` avec un faux `uv`, paramétré `(0, 0)`, `(1, 0)`, `(2, 2)`, output `exit_code=<code>` ;
     helper commun avec `_run_ingest_step`), `::test_paper_step_after_validate_before_commit` (ordre des étapes de

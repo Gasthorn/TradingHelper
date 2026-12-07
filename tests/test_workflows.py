@@ -251,20 +251,30 @@ def test_pipeline_checks_out_branch_tip(name: str) -> None:
 
 @pytest.mark.parametrize("name", DATA_WRITERS)
 def test_pipeline_outputs(name: str) -> None:
-    assert _jobs(name)["pipeline"]["outputs"] == {
+    expected = {
         "pushed_sha": "${{ steps.commit.outputs.pushed_sha }}",
         "head_sha": "${{ steps.commit.outputs.head_sha }}",
         "ingest_exit_code": "${{ steps.ingest.outputs.exit_code }}",
     }
+    if name == "daily":  # [M3] code de `th paper` pour le job `conclude` (R7)
+        expected["paper_exit_code"] = "${{ steps.paper.outputs.exit_code }}"
+
+    assert _jobs(name)["pipeline"]["outputs"] == expected
 
 
 def _run_ingest_step(
     name: str, uv_exit: int, tmp_path: Path, inputs: dict[str, str] | None = None
 ) -> tuple[int, str, list[str]]:
-    """Exécute le script de l'étape `ingest` comme GitHub Actions (`bash -eo pipefail`), avec
-    une fonction `uv` qui note ses arguments et sort avec `uv_exit`. `inputs` : variables
-    d'environnement de l'étape (valeurs saisies au lancement). Renvoie (code, contenu de
-    GITHUB_OUTPUT, arguments reçus par `uv`)."""
+    return _run_step(name, "ingest", uv_exit, tmp_path, inputs)
+
+
+def _run_step(
+    name: str, step_id: str, uv_exit: int, tmp_path: Path, inputs: dict[str, str] | None = None
+) -> tuple[int, str, list[str]]:
+    """Exécute le script de l'étape `step_id` du job `pipeline` comme GitHub Actions
+    (`bash -eo pipefail`), avec une fonction `uv` qui note ses arguments et sort avec `uv_exit`.
+    `inputs` : variables d'environnement de l'étape (valeurs saisies au lancement). Renvoie
+    (code, contenu de GITHUB_OUTPUT, arguments reçus par `uv`)."""
     bash = find_bash()
     if bash is None:
         pytest.skip("bash introuvable")
@@ -272,7 +282,7 @@ def _run_ingest_step(
     output.write_text("", encoding="utf-8")
     uv_args = tmp_path / "uv_args"
     fake_uv = f'uv() {{ printf "%s\\n" "$@" > "$UV_ARGS"; return {uv_exit}; }}'
-    script = f"{fake_uv}\n{_step_id(name, 'pipeline', 'ingest')['run']}"
+    script = f"{fake_uv}\n{_step_id(name, 'pipeline', step_id)['run']}"
     result = subprocess.run(
         [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
         env={
@@ -300,6 +310,45 @@ def test_ingest_exit_2_stops_and_1_continues(
 
     assert code == step_exit
     assert output.splitlines() == [f"exit_code={uv_exit}"]
+
+
+# --- daily.yml : étape `th paper` (M3, R7) -----------------------------------------------------
+
+
+@pytest.mark.parametrize(("uv_exit", "step_exit"), [(0, 0), (1, 0), (2, 2)])
+def test_paper_exit_2_stops_and_1_continues(uv_exit: int, step_exit: int, tmp_path: Path) -> None:
+    """R7 [M3] : code 2 (config) → arrêt, ni commit ni déploiement ; code 1 (stratégie en
+    échec) → on continue pour publier ce qui a été écrit, code mémorisé pour `conclude`."""
+    code, output, received = _run_step("daily", "paper", uv_exit, tmp_path)
+
+    assert code == step_exit
+    assert output.splitlines() == [f"exit_code={uv_exit}"]
+    assert received == ["run", "th", "paper"]
+
+
+def test_paper_step_after_validate_before_commit() -> None:
+    steps = _steps("daily", "pipeline")
+    order = [
+        _step_id("daily", "pipeline", "ingest"),
+        _step_running("daily", "pipeline", "th validate"),
+        _step_id("daily", "pipeline", "paper"),
+        _step_id("daily", "pipeline", "commit"),
+    ]
+
+    assert [steps.index(step) for step in order] == sorted(steps.index(step) for step in order)
+
+
+def test_paper_step_runs_without_condition() -> None:
+    """Sans `if` : exécutée seulement si `th validate` a réussi (étape précédente), donc aussi
+    après un `th ingest` en code 1 (R7 : `th paper` ne fait alors rien de nouveau)."""
+    step = _step_id("daily", "pipeline", "paper")
+
+    assert "if" not in step
+    assert "continue-on-error" not in step
+
+
+def test_backfill_has_no_paper_step() -> None:
+    assert not [s for s in _steps("backfill", "pipeline") if "th paper" in str(s.get("run", ""))]
 
 
 @pytest.mark.parametrize("name", DATA_WRITERS)

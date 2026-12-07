@@ -1,4 +1,5 @@
-# Pipeline quotidien (spec F10 — M1) : ingestion, validation, commit des données.
+# Pipeline quotidien (spec F10 — M1 + M3) : ingestion, validation, portefeuilles fictifs et
+# signaux, commit des données.
 # Chaque soir de bourse après la clôture US (UTC) ; relançable à la main.
 name: daily
 
@@ -25,6 +26,7 @@ jobs:
       pushed_sha: ${{ steps.commit.outputs.pushed_sha }}
       head_sha: ${{ steps.commit.outputs.head_sha }}
       ingest_exit_code: ${{ steps.ingest.outputs.exit_code }}
+      paper_exit_code: ${{ steps.paper.outputs.exit_code }}
     steps:
       # Pointe de la branche au démarrage du job, pas le SHA du déclenchement : un run mis en
       # attente par `data-writer` repart du commit poussé par le run précédent (R2).
@@ -52,7 +54,18 @@ jobs:
       # R7 : une violation bloquante arrête tout (pas de commit, pas de déploiement).
       - name: Validation
         run: uv run th validate
-      # [M3] uv run th signal ; uv run th paper
+      # R7 [M3] : portefeuilles fictifs et signaux (F07, une seule commande). Exécutée seulement
+      # si `th validate` a réussi, y compris après un `th ingest` en code 1 (rien de nouveau).
+      # Code 2 (config) → arrêt ; code 1 (stratégie en échec) → on continue pour commiter et
+      # publier ce qui a été écrit, le job `conclude` rendra le run rouge.
+      - name: Portefeuilles fictifs et signaux
+        id: paper
+        run: |
+          set +e
+          uv run th paper
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then exit "$code"; fi
       - name: Commit et push des données
         id: commit
         if: github.ref == 'refs/heads/main'
