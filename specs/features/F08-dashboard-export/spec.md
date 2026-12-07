@@ -1,6 +1,6 @@
 # F08 — Export des données pour le dashboard
 
-- **Statut** : ✔️ Done (M1, 2026-11-25) — M3 : 🚧 In progress (2026-12-07)
+- **Statut** : ✔️ Done (M1, 2026-11-25) — M3 : 🔍 Verifying (2026-12-07)
 - **Milestone** : M1 (partiel : exigences et critères `[M1]`) puis M3 (complet : `[M3]`)
 - **Dépend de** : F01, F02 (M1) ; F04–F07 pour les sections `[M3]`
 - **Contrats** : `03-data-contracts.md` §7 (production) ; §1, §2, §6 (lecture) ; §3, §4, §5 (lecture, M3)
@@ -139,7 +139,7 @@ compacts, pré-calculés, validés par schéma et optimisés pour le navigateur,
 ### M1
 - [x] Dépôt avec seulement des prix et des rapports de run (fixtures) : `th export` → code 0, fichiers `manifest`,
   `overview`, `health`, `tickers/*` (benchmark compris) produits ; `markers`, `leaderboard`, `latest_signals`,
-  `strategies` vides ; aucun fichier `portfolios/` ni `models.json` requis. (R1, R6, R13) — Preuve : `test_dashboard.py::test_prices_only_repo_exports_m1_files` (6 fichiers exactement, sections M3 vides, pas de `portfolios/` ni `models.json`), `test_cli_export.py::test_exports_to_default_out` ; réel : T24.
+  `strategies` vides ; aucun fichier `portfolios/` ni `models.json` requis. (R1, R6, R13) — Preuve : `test_dashboard.py::test_prices_only_repo_exports_m1_files` (M1 : 6 fichiers ; depuis M3 : 7 fichiers, `models.json` vide toujours produit (Q13), sections M3 vides, pas de `portfolios/`), `test_cli_export.py::test_exports_to_default_out` ; réel : T24.
 - [x] Chaque fichier produit est validé par son modèle pydantic **et** par son JSON Schema (`jsonschema`, Draft 2020-12) ;
   `schemas/` est synchronisé (`test_generated_schemas_match_committed`). (R1, R4) — Preuve : `test_schemas.py::test_export_outputs_match_json_schemas` (7 fichiers d'un export validés par `jsonschema` Draft 2020-12), `::test_json_schema_detects_contract_violation`, `::test_generated_schemas_match_committed`, `::test_no_stale_committed_schema` ; modèles pydantic appliqués à la construction (`build.py`).
 - [x] `npm run gen:types` ne produit aucun diff et `npm run typecheck` passe avec les types générés. (R5) — Preuve : `npm run gen:types` puis `test -z "$(git status --porcelain -- src/types)"` OK, `npm run typecheck` OK (vérification) ; étape CI `Types générés à jour` (`test_repo_hygiene.py::test_ci_dashboard_job_checks_generated_types`).
@@ -173,14 +173,14 @@ compacts, pré-calculés, validés par schéma et optimisés pour le navigateur,
 - [x] Aucun fichier source modifié (empreintes identiques) et aucun appel réseau (`pytest-socket`). (R1) — Preuve : `test_dashboard.py::test_sources_untouched` (SHA-256 de `data/` avant/après) ; `--disable-socket` dans `addopts`, `test_repo_hygiene.py::test_network_is_blocked` ; réel : sources identiques avant/après (T24).
 
 ### M3
-- [ ] Avec portefeuilles, signaux et registre en fixtures : `leaderboard` contient toutes les baselines présentes,
-  `latest_signals` porte `model_id` et `sharpe_oos`, le manifest liste les stratégies. (R16)
-- [ ] `portfolios/{id}.json` : drawdown et métriques identiques à `backtest/metrics.py` sur la même courbe ; événements
-  `model_switch` présents ; 300 trades → 250 plus récents et `trades_total: 300`. (R17)
-- [ ] `models.json` contient model cards, distribution des random traders et calibration, valide son schéma. (R18)
-- [ ] `health.json` : `runs[].paper` résume la dernière exécution `paper` de chaque rapport, `null` sans section. (R12)
-- [ ] Un portefeuille orphelin n'est pas exporté ; un portefeuille, un registre ou une model card invalide → code 1. (R13)
-- [ ] Fixture 20 tickers × 15 ans avec portefeuilles et modèles : tailles cibles respectées. (R19)
+- [x] Avec portefeuilles, signaux et registre en fixtures : `leaderboard` contient toutes les baselines présentes,
+  `latest_signals` porte `model_id` et `sharpe_oos`, le manifest liste les stratégies. (R16) — Preuve : `test_dashboard.py::test_m3_fixture_export` (fixture `tests/fixtures/export/m3/` : 4 baselines + `lgbm_dir5`, signaux ML avec `model_id` du champion et `sharpe_oos` 0,8123, signaux de baseline avec le Sharpe de référence, manifest identique au leaderboard), `test_build.py::test_leaderboard_contains_all_baselines`, `::test_latest_signals_carry_model_and_perf`, `::test_baseline_signal_sharpe_from_reference`, `::test_manifest_strategies_match_leaderboard`, `::test_best_strategy_30d_tie_and_null` ; réel : T41 (4 baselines, `lgbm_dir5` sans champion, 101 signaux).
+- [x] `portfolios/{id}.json` : drawdown et métriques identiques à `backtest/metrics.py` sur la même courbe ; événements
+  `model_switch` présents ; 300 trades → 250 plus récents et `trades_total: 300`. (R17) — Preuve : `test_build.py::test_portfolio_metrics_equal_backtest_metrics`, `::test_portfolio_drawdown_equals_metrics_series` (`metrics.drawdown_series`, `test_metrics.py::test_drawdown_series_min_is_max_drawdown`), `::test_events_keep_all_model_switch`, `::test_trades_truncated_to_250_most_recent` (300 → 250, `trades_total: 300`), `::test_export_computes_no_metric` (P2) ; `test_dashboard.py::test_m3_fixture_export` (`model_switch` du 2026-10-30 exporté, `min(drawdown) == max_drawdown`).
+- [x] `models.json` contient model cards, distribution des random traders et calibration, valide son schéma. (R18) — Preuve : `test_build.py::test_models_contains_cards_distribution_and_calibration`, `::test_models_reference_has_all_baselines`, `::test_models_skips_deleted` ; `test_schemas.py::test_export_outputs_match_json_schemas[m3]` (`jsonschema` Draft 2020-12 sur portefeuilles et `models.json`), `::test_models_file_empty_valid` ; `test_dashboard.py::test_m3_fixture_export` (modèle supprimé absent, 20 random traders, calibration) ; réel : T41 (card `lgbm_dir5_20261204_55c0e9` non promue).
+- [x] `health.json` : `runs[].paper` résume la dernière exécution `paper` de chaque rapport, `null` sans section. (R12) — Preuve : `test_build.py::test_health_summarises_last_paper_execution`, `::test_health_paper_null_when_absent`, `::test_health_paper_without_signal_date` ; `test_schemas.py::test_health_run_paper_optional_null` ; réel : T41 (`runs[0].paper` : `created: 5`, `null` pour le run antérieur).
+- [x] Un portefeuille orphelin n'est pas exporté ; un portefeuille, un registre ou une model card invalide → code 1. (R13) — Preuve : `test_dashboard.py::test_orphan_portfolio_not_read` (orphelin corrompu ignoré), `test_build.py::test_orphan_portfolio_ignored`, `test_dashboard.py::test_invalid_portfolio_fails`, `::test_invalid_registry_fails`, `::test_missing_card_of_live_model_fails`, `::test_card_model_id_must_match_folder`, `::test_all_m3_problems_listed_once` (`ExportSourceError`, rien n'est écrit) ; code 1 : `test_cli_export.py::test_invalid_registry_exits_1` (même chemin `ExportSourceError` → code 1 que `::test_corrupted_price_file_exits_1_and_names_file`), `::test_models_dir_env_respected`.
+- [x] Fixture 20 tickers × 15 ans avec portefeuilles et modèles : tailles cibles respectées. (R19) — Preuve : `test_dashboard.py::test_20_tickers_15_years_sizes_and_duration` (5 portefeuilles simulés par le moteur, random trader ≈ 7 250 trades, 6 cards de 48 segments : `portfolios/` ≤ 141 Ko, `models.json` 46 Ko, export 1,5 s à la vérification), `test_synthetic.py::test_synthetic_portfolio_valid`, `::test_synthetic_model_card_valid` ; réel : T41 (30 fichiers, ≈ 7,3 s).
 
 ## Hors périmètre
 - Rendu et logique d'affichage (F09) ; déclenchement en CI et déploiement (F10).

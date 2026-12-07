@@ -489,7 +489,10 @@
       `manifest.json`, `overview.json`, `tickers/AAPL.json`), aucune erreur console ; graphique AAPL `data-markers="2"`
       (BUY `buy_hold` et `sma_cross` du 2026-12-04). Les pages portefeuilles, modèles et santé relèvent de F09 M3.
 
-- [ ] **T_final M3** Vérification : tous les critères d'acceptation M3 de la spec (→ `/spec-verify F08`).
+- [x] **T_final M3** Vérification : tous les critères d'acceptation M3 de la spec (→ `/spec-verify F08`).
+  - Résultat (2026-12-07) : 6/6 critères M3 prouvés (83 tests ciblés verts) ; suite complète : ruff, format, mypy strict,
+    pytest 2472 verts (+ 9 budgets sans couverture), couverture 99,04 % ; fixtures `--check` (dashboard, m3) ; dashboard :
+    `gen:types` sans diff, lint, typecheck, Vitest 276, build, `check:dist`, Playwright 94. Statut M3 : 🔍 Verifying.
 
 ## Couverture exigences M3 → tâches
 | Exigence (partie M3) | Tâches |
