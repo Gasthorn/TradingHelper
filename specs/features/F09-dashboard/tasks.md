@@ -599,7 +599,7 @@
     `ErrorPanel` accepte un `title` (« Portefeuille indisponible. ») : un fichier en erreur n'affecte que sa ligne et
     sa courbe. Rendu vérifié par capture. Vitest 416 ; e2e 129.
 
-- [ ] **T37** Page Portfolio — R20, R1, R3, R4
+- [x] **T37** Page Portfolio — R20, R1, R3, R4
   - Tests (d'abord) : `e2e/portfolio.spec.ts` (fixture `m3`) : `#/portfolio/lgbm_dir5` : graphique en montants avec
     `data-switches="1"` à la date de l'événement et ligne correspondante dans le tableau des événements (« ancien →
     nouveau modèle ») ; répartition positions + cash dont le total affiché vaut 100 % (à 0,1 point près) ; journal des
@@ -608,6 +608,13 @@
     introuvable » ; fichier en erreur → `ErrorPanel`.
   - Fichiers : `src/pages/Portfolio.tsx`, `src/style.css`.
   - Fini quand : e2e vert ; qualité dashboard verte.
+  - Fait (2026-12-07) : en-tête en `<dl>` (type, modèle, création, données au, capital initial) ; tableau
+    « Changements de modèle » sous le graphique ; répartition en barre empilée et tableau avec ligne Total (somme des
+    poids affichés) ; journal avec mention de troncature ; ordres en attente testés par un fichier modifié à la volée
+    (la fixture n'en a pas). Correction d'un test intermittent de `portfolios.spec.ts` : le `beforeEach` ouvrait déjà
+    `#/portfolios` sur `m3`, et les tests qui changeaient ensuite les données rouvraient la même URL (navigation de
+    même document, données en cache) ; la navigation est sortie du `beforeEach`. 9 tests ; e2e 138 (stable sur 4
+    passages).
 
 ## Modèles
 

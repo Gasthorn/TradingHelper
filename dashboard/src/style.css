@@ -391,6 +391,37 @@ main {
   height: 460px;
 }
 
+/* Fiche d'un portefeuille (R20). */
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.allocation-bar {
+  display: flex;
+  height: 1rem;
+  margin-bottom: 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.note {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
 /* Légende des courbes (R19, R8 : style de trait écrit, pas seulement dessiné). */
 .chart-legend {
   display: flex;
