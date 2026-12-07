@@ -303,7 +303,7 @@
   - Fichiers : `src/tradinghelper/backtest/metrics.py` (`drawdown_series`, `_drawdown` la réutilise), `tests/backtest/test_metrics.py`.
   - Fini quand : tests F04 existants inchangés et verts ; `test_f04_module_is_pure` vert ; couverture `backtest` ≥ 90 % ; qualité verte.
 
-- [ ] **T26** Modèle `PortfolioExportFile` — R4, R14, R17
+- [x] **T26** Modèle `PortfolioExportFile` — R4, R14, R17
   - Tests : `tests/test_schemas.py::test_portfolio_export_columns_same_length`, `::test_portfolio_export_trades_max_250`,
     `::test_portfolio_export_totals_not_below_lengths` (`trades_total >= len(trades)`, idem `events`),
     `::test_portfolio_export_rejects_nan`, `::test_portfolio_export_example_valid` (exemple du contrat §7).

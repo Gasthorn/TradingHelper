@@ -21,6 +21,8 @@ from tradinghelper.cli import app
 from tradinghelper.config import BacktestConfig
 from tradinghelper.schemas import (
     HEALTH_RUNS,
+    MAX_EXPORT_EVENTS,
+    MAX_EXPORT_TRADES,
     MAX_QUALITY_WARNINGS,
     PRICE_COLUMNS,
     SCHEMA_MODELS,
@@ -37,6 +39,7 @@ from tradinghelper.schemas import (
     ModelCard,
     OosEquityFile,
     OverviewFile,
+    PortfolioExportFile,
     PortfolioFile,
     PricesFile,
     Registry,
@@ -599,6 +602,7 @@ EXPECTED_SCHEMA_FILES = [
     "export_health.schema.json",
     "export_manifest.schema.json",
     "export_overview.schema.json",
+    "export_portfolio.schema.json",
     "export_ticker.schema.json",
     "model_card.schema.json",
     "oos_equity.schema.json",
@@ -622,6 +626,7 @@ def test_schema_models_include_export_and_signals() -> None:
         "export_ticker": TickerFile,
         "export_overview": OverviewFile,
         "export_health": HealthFile,
+        "export_portfolio": PortfolioExportFile,
     }.items() <= SCHEMA_MODELS.items()
     assert sorted(f"{name}.schema.json" for name in SCHEMA_MODELS) == EXPECTED_SCHEMA_FILES
 
@@ -959,7 +964,7 @@ def test_portfolio_model_registered() -> None:
 
 # --- Export dashboard : fiche ticker et accueil — contrat §7 (F08 T6) ----------------------------
 
-EXPORT_MANIFEST, EXPORT_TICKER, EXPORT_OVERVIEW, EXPORT_HEALTH = range(4)  # blocs JSON du §7
+EXPORT_MANIFEST, EXPORT_TICKER, EXPORT_OVERVIEW, EXPORT_HEALTH, EXPORT_PORTFOLIO = range(5)  # §7
 
 
 def _ticker_example() -> dict[str, Any]:
@@ -1323,6 +1328,136 @@ def test_health_runs_sorted_by_session_desc() -> None:
 
     with pytest.raises(ValidationError, match="décroissant"):
         HealthFile.model_validate(data)
+
+
+# --- `portfolios/{strategy_id}.json` (F08 R17, T26) ---------------------------------------------
+
+
+def _portfolio_export_example() -> dict[str, Any]:
+    data: dict[str, Any] = _contract_example("7", EXPORT_PORTFOLIO)
+    return data
+
+
+def _trade(day: str) -> dict[str, Any]:
+    return {
+        "date": day, "symbol": "AAPL", "side": "BUY", "qty": 1, "price": 220.1, "fees": 1.0,
+        "reason": "signal p=0.67", "realized_pnl": None,
+    }  # fmt: skip
+
+
+def _dividend(day: str) -> dict[str, Any]:
+    return {
+        "date": day, "type": "dividend", "symbol": "AAPL", "value": 2.5,
+        "from_model_id": None, "to_model_id": None,
+    }  # fmt: skip
+
+
+def test_portfolio_export_example_valid() -> None:
+    """Exemple du contrat §7 accepté, métriques complètes (F04 R18)."""
+    file = PortfolioExportFile.model_validate(_portfolio_export_example())
+
+    assert file.kind == "model"
+    assert file.model_id == "lgbm_dir5_20261204_ab12cd"
+    assert file.equity.drawdown[-1] == -0.0044
+    assert file.positions[0].weight == 0.2236
+    assert file.events[0].type == "model_switch"
+    assert file.metrics.max_drawdown_duration == 1
+
+
+@pytest.mark.parametrize("column", ["date", "equity", "drawdown"])
+def test_portfolio_export_columns_same_length(column: str) -> None:
+    data = _portfolio_export_example()
+    data["equity"][column] = data["equity"][column][:-1]
+
+    with pytest.raises(ValidationError, match="longueur"):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_as_of_is_last_date() -> None:
+    data = _portfolio_export_example()
+    data["as_of"] = "2026-12-07"
+
+    with pytest.raises(ValidationError, match="as_of"):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_without_session() -> None:
+    """Avant la première séance : `as_of` nul, colonnes vides, aucune position."""
+    data = _portfolio_export_example()
+    data.update(as_of=None, cash=10000.0, positions=[], trades=[], trades_total=0,
+                pending_orders=[], events=[], events_total=0, metrics={})  # fmt: skip
+    data["equity"] = {"date": [], "equity": [], "drawdown": []}
+
+    file = PortfolioExportFile.model_validate(data)
+
+    assert file.as_of is None
+    data["as_of"] = "2026-12-04"
+    with pytest.raises(ValidationError, match="as_of"):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_trades_max_250() -> None:
+    data = _portfolio_export_example()
+    data["trades"] = [_trade("2026-12-07")] * MAX_EXPORT_TRADES
+    data["trades_total"] = 400
+    PortfolioExportFile.model_validate(data)
+
+    data["trades"] = [_trade("2026-12-07")] * (MAX_EXPORT_TRADES + 1)
+    with pytest.raises(ValidationError):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_events_limit_excludes_model_switch() -> None:
+    """Tous les `model_switch` plus `MAX_EXPORT_EVENTS` autres événements au plus."""
+    data = _portfolio_export_example()
+    data["events"] = [*data["events"], *[_dividend("2026-12-08")] * MAX_EXPORT_EVENTS]
+    data["events_total"] = 500
+    PortfolioExportFile.model_validate(data)
+
+    data["events"].append(_dividend("2026-12-08"))
+    with pytest.raises(ValidationError, match="événements"):
+        PortfolioExportFile.model_validate(data)
+
+
+@pytest.mark.parametrize("field", ["trades", "events"])
+def test_portfolio_export_totals_not_below_lengths(field: str) -> None:
+    data = _portfolio_export_example()
+    data[f"{field}_total"] = len(data[field]) - 1
+
+    with pytest.raises(ValidationError, match=f"{field}_total"):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_baseline_has_no_model() -> None:
+    data = _portfolio_export_example()
+    data["kind"] = "baseline"
+
+    with pytest.raises(ValidationError, match="model_id"):
+        PortfolioExportFile.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [(("equity", "equity", 0), "nan"), (("equity", "drawdown", 1), "inf"), (("cash",), "nan")],
+    ids=["equity", "drawdown", "cash"],
+)
+def test_portfolio_export_rejects_nan(path: tuple[Any, ...], value: str) -> None:
+    data = _portfolio_export_example()
+    target: Any = data
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = float(value)
+
+    with pytest.raises(ValidationError):
+        PortfolioExportFile.model_validate(data)
+
+
+def test_portfolio_export_drawdown_not_positive() -> None:
+    data = _portfolio_export_example()
+    data["equity"]["drawdown"][1] = 0.01
+
+    with pytest.raises(ValidationError):
+        PortfolioExportFile.model_validate(data)
 
 
 # --- Sorties de l'export validées par les JSON Schemas (F08 T18) ---------------------------------

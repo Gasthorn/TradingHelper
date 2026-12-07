@@ -430,7 +430,7 @@ Modèle `PortfolioExportFile`. Un fichier par stratégie exportée.
   "inception": "2026-12-04",
   "initial_capital": 10000.0,
   "as_of": "2026-12-08",
-  "cash": 7798.0,
+  "cash": 7753.72,
   "equity": {
     "date":     ["2026-12-04", "2026-12-07", "2026-12-08"],
     "equity":   [10000.0, 10031.4, 9987.12],
@@ -452,7 +452,9 @@ Modèle `PortfolioExportFile`. Un fichier par stratégie exportée.
       "from_model_id": null, "to_model_id": "lgbm_dir5_20261204_ab12cd" }
   ],
   "events_total": 1,
-  "metrics": { "total_return": -0.0013, "cagr": null, "sharpe": null, "max_drawdown": -0.0044, "…": "…" }
+  "metrics": { "total_return": -0.0013, "cagr": -0.1012, "volatility": 0.0567, "sharpe": -2.88, "sortino": -2.88,
+               "max_drawdown": -0.0044, "max_drawdown_duration": 1, "calmar": -23.0, "hit_rate": null,
+               "turnover": 28.06, "exposure": 0.2236, "beta": null, "alpha": null, "excess_vs_buy_hold": null }
 }
 ```
 `model_id` : champion courant de la famille (§5) pour un modèle, `null` sans champion ou pour une baseline. `as_of` à

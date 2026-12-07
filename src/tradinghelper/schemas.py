@@ -852,6 +852,86 @@ class HealthFile(_Contract):
         return self
 
 
+#: Trades exportés au plus par portefeuille : les plus récents (R17, décision Q12).
+MAX_EXPORT_TRADES: Final = 250
+
+#: Événements autres que `model_switch` exportés au plus (tous les `model_switch` le sont).
+MAX_EXPORT_EVENTS: Final = 100
+
+
+class EquityColumns(_Contract):
+    """Courbe d'equity exportée en colonnes de même longueur (R17) : `drawdown` = `equity / plus
+    haut cumulé - 1` (`backtest.metrics.drawdown_series`), donc toujours `<= 0`."""
+
+    date: list[date]
+    equity: list[Annotated[float, Field(ge=0, allow_inf_nan=False)]]
+    drawdown: list[Annotated[float, Field(ge=-1, le=0, allow_inf_nan=False)]]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        expected = len(self.date)
+        for name in ("equity", "drawdown"):
+            if len(getattr(self, name)) != expected:
+                raise ValueError(f"colonne `{name}` de longueur différente de `date`")
+        if any(later <= earlier for earlier, later in pairwise(self.date)):
+            raise ValueError("`date` : séances strictement croissantes")
+        return self
+
+
+class ExportPosition(PortfolioPosition):
+    """Position du §3 avec sa valeur (`qty * last_close`) et son poids dans l'equity (R17)."""
+
+    value: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+    weight: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
+class PortfolioExportFile(_Contract):
+    """`portfolios/{strategy_id}.json` (R17, contrat §7) : portefeuille fictif prêt à afficher.
+
+    `trades` : les `MAX_EXPORT_TRADES` plus récents (`trades_total` = nombre total) ; `events` :
+    tous les `model_switch` et les `MAX_EXPORT_EVENTS` autres plus récents (`events_total`) ;
+    `metrics` calculées par `backtest.metrics.compute` sur le portefeuille complet.
+    """
+
+    schema_version: Literal[1]
+    strategy_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.\-]+$")]
+    kind: StrategyKind
+    model_id: ModelId | None  # champion courant (modèle) ; None pour une baseline
+    inception: date
+    initial_capital: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    as_of: date | None
+    cash: NonNegativeFinite
+    equity: EquityColumns
+    positions: list[ExportPosition]
+    trades: Annotated[list[PortfolioTrade], Field(max_length=MAX_EXPORT_TRADES)]
+    trades_total: NonNegativeInt
+    pending_orders: list[PendingOrderModel]
+    events: list[PortfolioEvent]
+    events_total: NonNegativeInt
+    metrics: Metrics
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.kind == "baseline" and self.model_id is not None:
+            raise ValueError("`model_id` doit valoir null pour une baseline")
+        last = self.equity.date[-1] if self.equity.date else None
+        if self.as_of != last:
+            raise ValueError("`as_of` doit être la dernière date de `equity` (null sans séance)")
+        if self.as_of is None and self.positions:
+            raise ValueError("positions sans séance simulée")
+        symbols = [p.symbol for p in self.positions]
+        if symbols != sorted(set(symbols)):
+            raise ValueError("`positions` : symboles uniques, triés")
+        if self.trades_total < len(self.trades):
+            raise ValueError("`trades_total` inférieur au nombre de trades exportés")
+        if self.events_total < len(self.events):
+            raise ValueError("`events_total` inférieur au nombre d'événements exportés")
+        others = sum(1 for event in self.events if event.type != "model_switch")
+        if others > MAX_EXPORT_EVENTS:
+            raise ValueError(f"plus de {MAX_EXPORT_EVENTS} événements exportés hors `model_switch`")
+        return self
+
+
 # --- Backtests de référence — `data/backtests/baselines.json` (contrat §8, F05) -----------------
 
 MetricName = Literal[
@@ -1220,6 +1300,7 @@ SCHEMA_MODELS: Final[dict[str, type[BaseModel]]] = {
     "export_ticker": TickerFile,
     "export_overview": OverviewFile,
     "export_health": HealthFile,
+    "export_portfolio": PortfolioExportFile,
     "baselines": BaselinesFile,
     "model_card": ModelCard,
     "oos_equity": OosEquityFile,
