@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { ManifestFile } from "../types/export_manifest";
 import type { ExportSignal } from "../types/export_overview";
 import {
   filterSignals,
@@ -7,6 +8,7 @@ import {
   NO_FILTERS,
   signalOptions,
   signalsForSymbol,
+  strategyKind,
 } from "./signals";
 
 function signal(
@@ -113,11 +115,32 @@ describe("signalsForSymbol (R18)", () => {
   });
 });
 
-describe("modelLabel (R13, P8)", () => {
-  it("affiche « baseline » pour un modèle nul, l'identifiant sinon", () => {
-    expect(modelLabel(null)).toBe("baseline");
-    expect(modelLabel("lgbm_dir5_20261030_ab12cd")).toBe(
-      "lgbm_dir5_20261030_ab12cd",
-    );
+describe("modelLabel (R13, R17, R18, Q17)", () => {
+  it("affiche l'identifiant du modèle s'il est renseigné", () => {
+    expect(modelLabel("lgbm_dir5_20261030_ab12cd", "model")).toBe("lgbm_dir5_20261030_ab12cd");
+  });
+
+  it("sans modèle : « baseline » pour une baseline, « aucun champion » pour une stratégie modèle", () => {
+    expect(modelLabel(null, "baseline")).toBe("baseline");
+    expect(modelLabel(null, "model")).toBe("aucun champion");
+  });
+
+  it("stratégie absente du manifest : « — »", () => {
+    expect(modelLabel(null, undefined)).toBe("—");
+  });
+});
+
+describe("strategyKind (Q17)", () => {
+  const manifest = {
+    strategies: [
+      { id: "lgbm_dir5", kind: "model", model_id: null, sharpe_oos: null },
+      { id: "buy_hold", kind: "baseline", model_id: null, sharpe_oos: 0.8 },
+    ],
+  } as unknown as ManifestFile;
+
+  it("lit le kind dans manifest.strategies, undefined si absente", () => {
+    expect(strategyKind(manifest, "lgbm_dir5")).toBe("model");
+    expect(strategyKind(manifest, "buy_hold")).toBe("baseline");
+    expect(strategyKind(manifest, "zeta")).toBeUndefined();
   });
 });

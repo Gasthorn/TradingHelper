@@ -42,7 +42,7 @@ function OverviewContent({ manifest }: { manifest: ManifestFile }) {
       {overview.status === "ok" && (
         <>
           <TickersTable manifest={manifest} overview={overview.data} />
-          <StrategySections overview={overview.data} />
+          <StrategySections manifest={manifest} overview={overview.data} />
         </>
       )}
     </>
@@ -100,7 +100,7 @@ function TickersTable({ manifest, overview }: { manifest: ManifestFile; overview
 }
 
 /** Sections dépendant des stratégies (R13) : état vide tant qu'aucune stratégie n'est suivie. */
-function StrategySections({ overview }: { overview: OverviewFile }) {
+function StrategySections({ manifest, overview }: { manifest: ManifestFile; overview: OverviewFile }) {
   const rows = orderRows(overview.leaderboard);
   return (
     <>
@@ -122,7 +122,7 @@ function StrategySections({ overview }: { overview: OverviewFile }) {
         {overview.latest_signals.length === 0 ? (
           <EmptyState>Aucun signal pour l'instant.</EmptyState>
         ) : (
-          <SignalsTable signals={overview.latest_signals} titleId="signals-title" />
+          <SignalsTable signals={overview.latest_signals} manifest={manifest} titleId="signals-title" />
         )}
       </Section>
     </>

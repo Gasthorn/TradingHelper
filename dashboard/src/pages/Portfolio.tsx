@@ -16,6 +16,7 @@ import { ScrollTable } from "../components/ScrollTable";
 import { useFile } from "../data/useData";
 import { EMPTY, formatAmount, formatCount, formatDate, formatPercent, formatPrice } from "../lib/format";
 import { allocation, type AllocationRow, modelSwitches, tradesNewestFirst, truncationNote } from "../lib/portfolio";
+import { modelLabel } from "../lib/signals";
 import type { ManifestFile, ManifestStrategy } from "../types/export_manifest";
 import type { PortfolioExportFile } from "../types/export_portfolio";
 import { NotFound } from "./NotFound";
@@ -56,7 +57,7 @@ function PortfolioView({ portfolio: p }: { portfolio: PortfolioExportFile }) {
         </div>
         <div>
           <dt>Modèle</dt>
-          <dd class="model-id">{p.model_id ?? EMPTY}</dd>
+          <dd class="model-id">{modelLabel(p.model_id, p.kind)}</dd>
         </div>
         <div>
           <dt>Création</dt>

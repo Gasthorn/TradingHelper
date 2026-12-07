@@ -5,10 +5,13 @@
  */
 import type { ManifestStrategy } from "../types/export_manifest";
 import type { ExportMarker } from "../types/export_ticker";
+import { modelLabel } from "./signals";
 
 /** Marqueur prêt à afficher : confiance + modèle + performance (P8). */
 export interface MarkerView extends ExportMarker {
   modelId: string | null;
+  /** Libellé du modèle (Définitions, Q17). */
+  model: string;
   sharpeOos: number | null;
   /** Faux si la stratégie est absente de `manifest.strategies` (affichage « — »). */
   known: boolean;
@@ -38,6 +41,7 @@ export function visibleMarkers(
       return {
         ...m,
         modelId: s?.model_id ?? null,
+        model: modelLabel(s?.model_id ?? null, s?.kind),
         sharpeOos: s?.sharpe_oos ?? null,
         known: s !== undefined,
       };

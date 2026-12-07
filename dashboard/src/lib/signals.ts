@@ -2,7 +2,9 @@
  * Derniers signaux (spec F09 — R13, R18) : options et application des filtres de l'Overview,
  * signaux d'un symbole pour la fiche Ticker. Module pur ; aucun signal n'est recalculé (P2).
  */
+import type { ManifestFile, ManifestStrategy } from "../types/export_manifest";
 import type { ExportSignal } from "../types/export_overview";
+import { EMPTY } from "./format";
 
 export type Action = ExportSignal["action"];
 
@@ -65,7 +67,21 @@ export function signalsForSymbol(
     );
 }
 
-/** Modèle d'un signal ou d'une stratégie : « baseline » si `null` (P8). */
-export function modelLabel(modelId: string | null): string {
-  return modelId ?? "baseline";
+export type StrategyKind = ManifestStrategy["kind"];
+
+/**
+ * Libellé du modèle d'un signal ou d'une stratégie (Définitions, Q17 ; P8) : `model_id` s'il est
+ * renseigné ; sinon « baseline » (baseline), « aucun champion » (stratégie modèle sans modèle
+ * promu) ou « — » (stratégie absente du manifest, `kind` inconnu).
+ */
+export function modelLabel(modelId: string | null, kind: StrategyKind | undefined): string {
+  if (modelId !== null) return modelId;
+  if (kind === "baseline") return "baseline";
+  if (kind === "model") return "aucun champion";
+  return EMPTY;
+}
+
+/** `kind` d'une stratégie de `manifest.strategies`, `undefined` si elle n'y figure pas. */
+export function strategyKind(manifest: ManifestFile, strategyId: string): StrategyKind | undefined {
+  return manifest.strategies.find((s) => s.id === strategyId)?.kind;
 }

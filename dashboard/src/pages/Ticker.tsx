@@ -18,7 +18,7 @@ import { PERIODS, type Period } from "../lib/dates";
 import { EMPTY, formatConfidence, formatDate, formatDecimal, formatPercent } from "../lib/format";
 import { type MarkerView, strategyOptions, visibleMarkers } from "../lib/markers";
 import { isAllNull, periodWindow } from "../lib/series";
-import { modelLabel, signalsForSymbol } from "../lib/signals";
+import { modelLabel, signalsForSymbol, type StrategyKind, strategyKind } from "../lib/signals";
 import type { ManifestFile, ManifestStrategy, ManifestTicker } from "../types/export_manifest";
 import type { ExportSignal, OverviewFile } from "../types/export_overview";
 import type { ExportMarker, TickerFile, TickerSeries } from "../types/export_ticker";
@@ -101,13 +101,13 @@ function SignalOfTheDay({ manifest, symbol }: { manifest: ManifestFile; symbol: 
   return (
     <div class="signal-cards">
       {signals.map((s) => (
-        <SignalCard key={s.strategy_id} signal={s} />
+        <SignalCard key={s.strategy_id} signal={s} kind={strategyKind(manifest, s.strategy_id)} />
       ))}
     </div>
   );
 }
 
-function SignalCard({ signal: s }: { signal: ExportSignal }) {
+function SignalCard({ signal: s, kind }: { signal: ExportSignal; kind: StrategyKind | undefined }) {
   const titleId = `signal-${s.strategy_id}`;
   return (
     <article class="signal-card" aria-labelledby={titleId}>
@@ -128,7 +128,7 @@ function SignalCard({ signal: s }: { signal: ExportSignal }) {
           <dt>Poids cible</dt> <dd>{formatPercent(s.target_weight)}</dd>
         </div>
         <div>
-          <dt>Modèle</dt> <dd class="model-id">{modelLabel(s.model_id)}</dd>
+          <dt>Modèle</dt> <dd class="model-id">{modelLabel(s.model_id, kind)}</dd>
         </div>
         <div>
           <dt>Sharpe OOS</dt> <dd>{formatDecimal(s.sharpe_oos)}</dd>
@@ -245,7 +245,7 @@ function MarkerLegend({ markers }: { markers: readonly MarkerView[] }) {
       {markers.map((m) => (
         <li key={`${m.date}-${m.strategy_id}`} data-action={m.action}>
           <strong class="marker-legend__action">{m.action === "BUY" ? "▲ BUY" : "▼ SELL"}</strong> · {formatDate(m.date)} ·{" "}
-          {m.strategy_id} · confiance {formatConfidence(m.confidence)} · modèle {m.modelId ?? "—"} · Sharpe OOS{" "}
+          {m.strategy_id} · confiance {formatConfidence(m.confidence)} · modèle {m.model} · Sharpe OOS{" "}
           {formatDecimal(m.sharpeOos)}
         </li>
       ))}

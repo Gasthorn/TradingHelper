@@ -1,13 +1,22 @@
 /**
  * Derniers signaux filtrables (spec F09 — R13, R4, R8 ; P8) : chaque ligne porte action,
- * confiance, stratégie, modèle (« baseline » si `null`) et Sharpe OOS. Un sélecteur sans option
+ * confiance, stratégie, libellé du modèle (Définitions, Q17) et Sharpe OOS. Un sélecteur sans option
  * est masqué.
  */
 import { useState } from "preact/hooks";
 
 import { EMPTY, formatConfidence, formatDecimal } from "../lib/format";
 import { tickerHash } from "../lib/routes";
-import { type Action, filterSignals, modelLabel, NO_FILTERS, signalOptions, type SignalFilters } from "../lib/signals";
+import {
+  type Action,
+  filterSignals,
+  modelLabel,
+  NO_FILTERS,
+  signalOptions,
+  type SignalFilters,
+  strategyKind,
+} from "../lib/signals";
+import type { ManifestFile } from "../types/export_manifest";
 import type { ExportSignal } from "../types/export_overview";
 import { EmptyState } from "./EmptyState";
 import { ScrollTable } from "./ScrollTable";
@@ -50,7 +59,15 @@ function Filter({
   );
 }
 
-export function SignalsTable({ signals, titleId }: { signals: readonly ExportSignal[]; titleId: string }) {
+export function SignalsTable({
+  signals,
+  manifest,
+  titleId,
+}: {
+  signals: readonly ExportSignal[];
+  manifest: ManifestFile;
+  titleId: string;
+}) {
   const [filters, setFilters] = useState<SignalFilters>(NO_FILTERS);
   const options = signalOptions(signals);
   const shown = filterSignals(signals, filters);
@@ -120,7 +137,7 @@ export function SignalsTable({ signals, titleId }: { signals: readonly ExportSig
                 </td>
                 <td class="num">{formatConfidence(s.confidence)}</td>
                 <td>{s.strategy_id}</td>
-                <td class="model-id">{modelLabel(s.model_id)}</td>
+                <td class="model-id">{modelLabel(s.model_id, strategyKind(manifest, s.strategy_id))}</td>
                 <td class="num">{s.sharpe_oos === null ? EMPTY : formatDecimal(s.sharpe_oos)}</td>
               </tr>
             ))}

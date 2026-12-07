@@ -726,7 +726,7 @@
       alors que c'est une stratégie de type modèle ; les marqueurs du graphique Ticker affichent « modèle — » pour la
       même valeur. Amendement de R13 proposé avant `/spec-verify`.
 
-- [ ] **T44** Libellé du modèle : « aucun champion » pour une stratégie modèle sans `model_id` — R13, R17, R18, R20, Q17
+- [x] **T44** Libellé du modèle : « aucun champion » pour une stratégie modèle sans `model_id` — R13, R17, R18, R20, Q17
   - Tests (d'abord) : `src/lib/signals.test.ts` : `modelLabel` (id renseigné, `baseline`, `model` → « aucun champion »,
     stratégie inconnue → « — »), `strategyKind` ; e2e (fixture `m3`, surcharge de `manifest.json`/`overview.json` si la
     fixture n'a pas le cas) : Derniers signaux, signal du jour, détail d'un marqueur et page Portfolio d'une stratégie
@@ -735,6 +735,14 @@
     specs e2e concernées.
   - Fini quand : Vitest et e2e verts ; qualité dashboard verte ; smoke test sur les données réelles : `lgbm_dir5`
     affiche « aucun champion » sur `#/`, `#/ticker/AAPL` et `#/portfolio/lgbm_dir5`.
+  - Fait (2026-12-07) : `modelLabel(modelId, kind)` et `strategyKind(manifest, id)` dans `src/lib/signals.ts` ;
+    `MarkerView.model` (libellé calculé dans `visibleMarkers`) ; `SignalsTable` reçoit le manifest (Overview) ; carte
+    « Signal du jour » et détail des marqueurs (Ticker) ; « Modèle » de `#/portfolio/:id` (kind du fichier
+    portefeuille). Tests : `signals.test.ts` (4 cas + `strategyKind`), `markers.test.ts` (champ `model`, cas Q17) ;
+    `e2e/model-label.spec.ts` (variante `m3` sans champion par surcharge de routes : Derniers signaux, Signal du jour,
+    marqueurs, Portfolio modèle et baseline). Vitest 430, e2e 183 (deux passes). Données réelles : « aucun champion »
+    sur les 20 signaux `lgbm_dir5` de `#/`, la carte AAPL et `#/portfolio/lgbm_dir5` ; marqueurs des baselines
+    « modèle baseline » (au lieu de « — ») ; aucune erreur console.
 
 - [ ] **T_final M3** Vérification : tous les critères d'acceptation M3 de la spec (→ `/spec-verify F09`)
 
