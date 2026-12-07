@@ -3,9 +3,9 @@
  * l'en-tête, R6, Q2), statut de chaque étape des derniers runs, avertissements tronqués.
  * Module pur.
  */
-import type { HealthRun, HealthTicker } from "../types/export_health";
+import type { HealthRun, HealthTicker, ValidateWarning } from "../types/export_health";
 import { type CivilDate, sessionsBehind, STALE_AFTER } from "./dates";
-import { formatCount, formatDate } from "./format";
+import { EMPTY, formatCount, formatDate, formatPercent } from "./format";
 
 /** Fraîcheur d'un ticker à la date du jour `today` (New York). */
 export interface FreshnessRow {
@@ -77,4 +77,36 @@ export function stepStatus(run: HealthRun, step: Step): StepStatus {
 export function warningsNote(truncated: number): string | null {
   if (truncated <= 0) return null;
   return `${count(truncated, "avertissement")} non ${truncated > 1 ? "affichés" : "affiché"}`;
+}
+
+/** Libellé de chaque règle de qualité non bloquante (F02 R3). */
+export const RULE_LABELS: Readonly<Record<ValidateWarning["rule"], string>> = {
+  missing_session: "Séance manquante",
+  large_move: "Variation forte",
+  zero_volume: "Volume nul",
+  stale: "Cours inchangé",
+  missing_file: "Fichier absent",
+};
+
+export interface WarningRow {
+  symbol: string;
+  rule: string;
+  period: string; // une séance, une plage « début → fin », ou « — »
+  detail: string; // variation signée, nombre de séances, ou « — »
+}
+
+/** Cellules d'un avertissement qualité (R22) ; valeur absente → « — ». */
+export function warningRow(w: ValidateWarning): WarningRow {
+  const period =
+    w.start === null ? EMPTY : w.end === null || w.end === w.start ? formatDate(w.start) : `${formatDate(w.start)} → ${formatDate(w.end)}`;
+  const value = w.value ?? null;
+  const detail =
+    value === null
+      ? EMPTY
+      : w.rule === "large_move"
+        ? formatPercent(value, { signed: true })
+        : w.rule === "missing_session" || w.rule === "stale"
+          ? count(value, "séance")
+          : EMPTY;
+  return { symbol: w.symbol, rule: RULE_LABELS[w.rule], period, detail };
 }

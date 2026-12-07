@@ -730,3 +730,12 @@ main {
   align-items: center;
   min-height: 44px;
 }
+
+/* Page Health (R22) : statut d'étape en texte, couleur en renfort (R8). */
+.step {
+  min-width: 14rem;
+}
+
+.step[data-status="failed"] strong {
+  color: var(--down);
+}

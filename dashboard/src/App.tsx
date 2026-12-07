@@ -29,7 +29,7 @@ function Page({ route, manifest }: { route: Route; manifest: ManifestFile }) {
     case "models":
       return <Models manifest={manifest} />;
     case "health":
-      return <Health />;
+      return <Health manifest={manifest} />;
     case "not_found":
       return <NotFound />;
   }

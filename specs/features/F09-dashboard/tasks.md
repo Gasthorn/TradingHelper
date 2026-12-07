@@ -648,13 +648,19 @@
 
 ## Santé
 
-- [ ] **T40** Page Health — R22, R6, R4
+- [x] **T40** Page Health — R22, R6, R4
   - Tests (d'abord) : `e2e/health.spec.ts` (fixture `m3`, horloge figée) : à `S' + 3` jours ouvrés tous les tickers
     frais, à `S' + 4` périmés (mention texte) ; `last_date: null` → « — » ; tableau des runs, une ligne par séance,
     une cellule par étape (`ingest`, `validate`, `paper`) avec statut et compteurs, section absente → « — » ;
     avertissements qualité listés et « 30 avertissements non affichés » ; fixture `empty` → états vides.
   - Fichiers : `src/pages/Health.tsx`, `src/style.css`.
   - Fini quand : e2e vert ; qualité dashboard verte.
+  - Fait (2026-12-07) : trois tableaux (« Fraîcheur par ticker » recalculée à la date de New York, badge texte
+    « Périmé » / « À jour » ; « Derniers runs » avec « Réussi (code 0) » / « Échec (code 1) » et compteurs, « — » si
+    section absente ; « Avertissements qualité » avec la note de troncature) et leurs états vides. Ajout hors liste
+    des fichiers : `warningRow` et `RULE_LABELS` dans `src/lib/health.ts` (libellé de règle, période, valeur signée
+    ou nombre de séances ; 3 tests Vitest), `App.tsx` passe le manifest à `Health`. 7 tests e2e ; Vitest 422, e2e
+    153 (deux passes).
 
 ## Exigences transverses, documentation, vérification
 

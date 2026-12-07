@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { HealthPaper, HealthRun, HealthTicker } from "../types/export_health";
-import { freshnessRows, stepStatus, warningsNote } from "./health";
+import type { HealthPaper, HealthRun, HealthTicker, ValidateWarning } from "../types/export_health";
+import { formatPercent } from "./format";
+import { freshnessRows, stepStatus, warningRow, warningsNote } from "./health";
 
 function ticker(symbol: string, last_date: string | null): HealthTicker {
   // `sessions_behind` et `stale` exportés volontairement faux : le navigateur recalcule (R22, Q2).
@@ -86,5 +87,33 @@ describe("warningsNote (R22)", () => {
     expect(warningsNote(1)).toBe("1 avertissement non affiché");
     expect(warningsNote(30)).toBe("30 avertissements non affichés");
     expect(warningsNote(1234)).toBe("1 234 avertissements non affichés");
+  });
+});
+
+describe("warningRow (R22)", () => {
+  const w = (rule: ValidateWarning["rule"], start: string | null, end: string | null, value?: number | null) =>
+    warningRow({ symbol: "AAPL", rule, start, end, ...(value === undefined ? {} : { value }) });
+
+  it("variation forte : une séance, variation signée en pourcentage", () => {
+    expect(w("large_move", "2026-11-23", "2026-11-23", 0.42)).toEqual({
+      symbol: "AAPL",
+      rule: "Variation forte",
+      period: "23/11/2026",
+      detail: formatPercent(0.42, { signed: true }),
+    });
+  });
+
+  it("plage de séances et nombre de séances", () => {
+    expect(w("missing_session", "2026-11-02", "2026-11-04", 3)).toMatchObject({
+      rule: "Séance manquante",
+      period: "02/11/2026 → 04/11/2026",
+      detail: "3 séances",
+    });
+    expect(w("stale", "2026-11-02", "2026-11-02", 1)).toMatchObject({ rule: "Cours inchangé", detail: "1 séance" });
+  });
+
+  it("sans période ni valeur : « — »", () => {
+    expect(w("missing_file", null, null)).toEqual({ symbol: "AAPL", rule: "Fichier absent", period: "—", detail: "—" });
+    expect(w("zero_volume", "2026-11-02", "2026-11-02", null)).toMatchObject({ rule: "Volume nul", detail: "—" });
   });
 });
