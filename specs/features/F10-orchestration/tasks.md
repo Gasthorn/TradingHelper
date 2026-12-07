@@ -267,7 +267,7 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
     commentaire de `NEEDS_INGEST` renommé si besoin), `tests/orchestration/test_commit_message.py`.
   - Fini quand : tests verts ; `test_commit_message_module_is_pure` vert ; qualité verte.
 
-- [ ] **T18** `th commit-message` sur un rapport à section `paper` seule — R5
+- [x] **T18** `th commit-message` sur un rapport à section `paper` seule — R5
   - Tests (d'abord) : `tests/test_cli_commit_message.py::test_paper_only_report_prints_message` (rapport
     `data/runs/{S}.json` avec seulement une entrée `paper` après `--since` → `data: daily update S`, code 0),
     `::test_paper_entry_before_since_prints_empty_line`.

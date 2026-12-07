@@ -14,8 +14,18 @@ from typer.testing import CliRunner, Result
 
 from fakes import FakeClock
 from tradinghelper import cli
-from tradinghelper.data.storage import run_report_path, update_run_report
-from tradinghelper.schemas import IngestArgs, IngestRun, IngestTickerResult
+from tradinghelper.data.storage import (
+    append_run_report_entry,
+    run_report_path,
+    update_run_report,
+)
+from tradinghelper.schemas import (
+    IngestArgs,
+    IngestRun,
+    IngestTickerResult,
+    PaperRun,
+    PaperStrategyResult,
+)
 
 NOW = datetime(2026, 11, 24, 22, 45, tzinfo=UTC)  # S = 2026-11-24
 SESSION = date(2026, 11, 24)
@@ -45,6 +55,28 @@ def _run(started_at: datetime, symbol: str, *, rewritten: bool) -> IngestRun:
             )
         ],
         warnings=[],
+    )
+
+
+def _paper(started_at: datetime) -> PaperRun:
+    """Exécution `th paper` : un portefeuille créé, signaux de S écrits (F07 R14)."""
+    return PaperRun(
+        started_at=started_at,
+        finished_at=started_at,
+        duration_s=1.0,
+        exit_code=0,
+        signal_date=SESSION,
+        signals_written=True,
+        strategies=[
+            PaperStrategyResult(
+                strategy_id="buy_hold",
+                status="created",
+                sessions=1,
+                as_of=SESSION,
+                model_id=None,
+                error=None,
+            )
+        ],
     )
 
 
@@ -162,3 +194,27 @@ def test_help_lists_options() -> None:
     assert result.exit_code == 0
     assert "--kind" in text
     assert "--since" in text
+
+
+# --- M3 : section `paper` (R5, Q16) ----------------------------------------------------------
+
+
+def test_paper_only_report_prints_message(data: Path) -> None:
+    """Rapport sans `ingest`, une exécution `paper` après T0 → publication de la séance."""
+    started = datetime(2026, 11, 24, 22, 33, 0, tzinfo=UTC)
+    append_run_report_entry(run_report_path(data, SESSION), SESSION, "paper", _paper(started))
+
+    result = _invoke("--kind", "daily", "--since", T0)
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "data: daily update 2026-11-24\n"
+
+
+def test_paper_entry_before_since_prints_empty_line(data: Path) -> None:
+    earlier = datetime(2026, 11, 24, 22, 0, 0, tzinfo=UTC)
+    append_run_report_entry(run_report_path(data, SESSION), SESSION, "paper", _paper(earlier))
+
+    result = _invoke("--kind", "daily", "--since", T0)
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "\n"
