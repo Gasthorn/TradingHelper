@@ -256,7 +256,7 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
 
 ## Message de commit et script de push
 
-- [ ] **T17** `build_commit_message` : une exécution `paper` déclenche la publication — R3, R5
+- [x] **T17** `build_commit_message` : une exécution `paper` déclenche la publication — R3, R5
   - Tests (d'abord) : `tests/orchestration/test_commit_message.py::test_paper_entry_triggers_publication[daily|backfill]`
     (aucune `ingest` depuis `T0`, une `paper` démarrée après `T0` → message `… {D}` non vide),
     `::test_session_from_most_recent_ingest_or_paper` (une `ingest` d'une séance, une `paper` plus récente d'une autre :

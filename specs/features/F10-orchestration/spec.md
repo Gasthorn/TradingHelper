@@ -1,6 +1,6 @@
 # F10 — Orchestration GitHub Actions
 
-- **Statut** : ✔️ Done (M1, 2026-12-02 : 11/11 critères prouvés ; R3, R5, R9 modifiés le 2026-12-02, Q15) — M3 : 🧭 Planned (2026-12-07)
+- **Statut** : ✔️ Done (M1, 2026-12-02 : 11/11 critères prouvés ; R3, R5, R9 modifiés le 2026-12-02, Q15) — M3 : 🚧 In progress (plan validé le 2026-12-07)
 - **Milestone** : M1 (exigences et critères `[M1]` : daily sans signaux, deploy, backfill) puis M3 (`[M3]` : étapes signal/paper du daily, weekly-train)
 - **Dépend de** : F00, F01, F02, F08 (M1) ; F05, F06, F07 pour les éléments `[M3]`
 - **Contrats** : `03-data-contracts.md` §6 (lecture du rapport de run), §7 (`git_sha` du manifest)

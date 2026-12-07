@@ -37,7 +37,7 @@ Pages Portfolios/Health complètes, e2e, Lighthouse, documentation.
 | F07 | Signaux & paper trading | M3 | F04–F06 | ✔️ Done |
 | F08 | Export dashboard (complet) | M3 | F04–F07 (pré-requis de contrat : voir spec F08) | ✅ Approved |
 | F09 | Dashboard (Portfolios, Models, Health) | M3/M4 | F08 (M3) | ✅ Approved (pré-requis de contrat : voir spec F09) |
-| F10 | Orchestration (paper du daily, weekly-train) | M3 | F05–F07 | 🧭 Planned |
+| F10 | Orchestration (paper du daily, weekly-train) | M3 | F05–F07 | 🚧 In progress |
 
 Ordre conseillé : F00 → F01 → F02 → F08(partiel) → F10(daily+deploy) → F09(M1) → F04 → F03 → F05 → F06 → F07 → reste.
 Démarrer le cron quotidien **dès M1** : chaque jour d'historique live accumulé tôt rend le paper trading plus parlant ensuite.

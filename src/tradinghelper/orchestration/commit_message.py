@@ -15,8 +15,9 @@ from tradinghelper.schemas import IngestRun, RunReport
 
 type CommitKind = Literal["daily", "backfill", "model"]
 
-#: Workflows qui ne publient que si `th ingest` a écrit dans un rapport depuis T0 (Q15).
-NEEDS_INGEST: Final[frozenset[CommitKind]] = frozenset({"daily", "backfill"})
+#: Workflows qui ne publient que si `th ingest` ou `th paper` a écrit dans un rapport depuis T0
+#: (Q15, Q16).
+NEEDS_RUN_ENTRY: Final[frozenset[CommitKind]] = frozenset({"daily", "backfill"})
 
 PREFIX: Final[dict[CommitKind, str]] = {
     "daily": "data: daily update",
@@ -34,31 +35,40 @@ def build_commit_message(
 ) -> str:
     """Message `<préfixe> <D>[ (history rewrite: A, B)]`, ou `""` s'il n'y a rien à publier.
 
-    Seules comptent les entrées `ingest` démarrées à `since` (T0, UTC) ou après : celles d'un run
-    antérieur de la même séance sont ignorées. `D` est la séance du rapport contenant l'entrée
-    retenue la plus récente ; sans entrée retenue, `fallback_session`.
+    Seules comptent les entrées `ingest` et `paper` démarrées à `since` (T0, UTC) ou après :
+    celles d'un run antérieur de la même séance sont ignorées. Une entrée `paper` (F07 R14 : un
+    fichier a été écrit ou une stratégie a échoué) déclenche la publication comme une entrée
+    `ingest` (F10 R3, R5, Q16). `D` est la séance du rapport contenant l'entrée retenue la plus
+    récente ; sans entrée retenue, `fallback_session`.
 
-    Pour `daily` et `backfill`, sans entrée retenue, renvoie `""` : aucune ingestion n'a écrit
-    depuis T0 (jour férié, 2e run de la séance), l'éventuelle entrée `th validate` ajoutée au
-    rapport n'est pas à commiter (F10 R3, R5, Q15). `model` (le weekly n'ingère pas) garde le repli.
+    Pour `daily` et `backfill`, sans entrée retenue, renvoie `""` : ni ingestion ni paper trading
+    n'a écrit depuis T0 (jour férié, 2e run de la séance), l'éventuelle entrée `th validate`
+    ajoutée au rapport n'est pas à commiter (F10 R3, R5, Q15). `model` (le weekly n'écrit pas de
+    rapport de run) garde le repli. Le suffixe `history rewrite` ne lit que les entrées `ingest`.
     """
     if kind not in get_args(CommitKind.__value__):
         raise ValueError(f"kind inconnu : {kind!r}")
     if since.utcoffset() != timedelta(0):
         raise ValueError("since doit être un horodatage UTC")
 
-    recent: list[tuple[IngestRun, date]] = [
+    ingest: list[tuple[IngestRun, date]] = [
         (run, report.session_date)
         for report in reports
         for run in report.ingest
         if run.started_at >= since
     ]
-    latest = max(recent, key=lambda item: item[0].started_at, default=None)
-    if latest is None and kind in NEEDS_INGEST:
+    recent: list[tuple[datetime, date]] = [(run.started_at, session) for run, session in ingest] + [
+        (run.started_at, report.session_date)
+        for report in reports
+        for run in report.paper
+        if run.started_at >= since
+    ]
+    latest = max(recent, key=lambda item: item[0], default=None)
+    if latest is None and kind in NEEDS_RUN_ENTRY:
         return ""
     session = latest[1] if latest is not None else fallback_session
     rewritten = sorted(
-        {ticker.symbol for run, _ in recent for ticker in run.tickers if ticker.history_rewritten}
+        {ticker.symbol for run, _ in ingest for ticker in run.tickers if ticker.history_rewritten}
     )
 
     message = f"{PREFIX[kind]} {session.isoformat()}"
