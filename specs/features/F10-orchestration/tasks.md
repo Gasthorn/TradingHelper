@@ -315,7 +315,7 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
 
 ## `weekly-train.yml`
 
-- [ ] **T23** Squelette de `weekly-train.yml` : déclencheurs, permissions, concurrence, jobs `deploy` et `conclude` —
+- [x] **T23** Squelette de `weekly-train.yml` : déclencheurs, permissions, concurrence, jobs `deploy` et `conclude` —
   R1, R2, R4, R9, R11, R12
   - Tests (d'abord) : `tests/test_workflows.py::test_weekly_triggers` (`schedule` `0 12 * * 6` seul ;
     `workflow_dispatch` avec l'input `family` : `type: string`, `required: false`, `default: ""`) ; ajout de

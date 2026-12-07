@@ -71,6 +71,7 @@ def _step_running(name: str, job: str, fragment: str) -> dict[str, Any]:
         ("deploy-pages", PAGES_PERMISSIONS),
         ("daily", {"contents": "read"}),
         ("backfill", {"contents": "read"}),
+        ("weekly-train", {"contents": "read"}),
     ],
 )
 def test_workflow_level_permissions(name: str, expected: dict[str, str]) -> None:
@@ -149,7 +150,7 @@ def test_deploy_pages_deploy_job() -> None:
     _step_using("deploy-pages", "deploy", "actions/deploy-pages")
 
 
-@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill"])
+@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill", "weekly-train"])
 def test_actions_pinned_by_sha(name: str) -> None:
     uses = re.findall(r"^\s*(?:-\s*)?uses:\s*(\S+)", _text(name), re.M)
 
@@ -166,6 +167,7 @@ def test_actions_pinned_by_sha(name: str) -> None:
         ("deploy-pages", {"build": 15, "deploy": 15}),
         ("daily", {"pipeline": 30, "conclude": 5}),
         ("backfill", {"pipeline": 30, "conclude": 5}),
+        ("weekly-train", {"pipeline": 120, "conclude": 5}),
     ],
 )
 def test_job_timeouts(name: str, expected: dict[str, int]) -> None:
@@ -179,14 +181,14 @@ def test_job_timeouts(name: str, expected: dict[str, int]) -> None:
     assert timeouts == expected
 
 
-@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill"])
+@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill", "weekly-train"])
 def test_jobs_run_on_ubuntu_latest(name: str) -> None:
     for job, config in _jobs(name).items():
         if "uses" not in config:
             assert config["runs-on"] == "ubuntu-latest", job
 
 
-@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill"])
+@pytest.mark.parametrize("name", ["deploy-pages", "daily", "backfill", "weekly-train"])
 def test_no_user_input_interpolated_in_run(name: str) -> None:
     """R14 : une valeur fournie par l'utilisateur passe par `env:`, jamais dans un `run:`."""
     for job in _jobs(name):
@@ -200,6 +202,10 @@ def test_no_user_input_interpolated_in_run(name: str) -> None:
 
 DATA_WRITERS = ["daily", "backfill"]
 
+#: Workflows qui commitent puis appellent `deploy-pages` : règles communes (permissions,
+#: concurrence, commit, déploiement, `conclude`). `DATA_WRITERS` garde les tests d'ingestion.
+WRITERS = [*DATA_WRITERS, "weekly-train"]
+
 
 def _step_id(name: str, job: str, step_id: str) -> dict[str, Any]:
     matches = [s for s in _steps(name, job) if s.get("id") == step_id]
@@ -207,12 +213,12 @@ def _step_id(name: str, job: str, step_id: str) -> dict[str, Any]:
     return matches[0]
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_pipeline_job_permissions(name: str) -> None:
     assert _jobs(name)["pipeline"]["permissions"] == {"contents": "write"}
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_data_writers_share_group(name: str) -> None:
     assert _workflow(name)["concurrency"] == {"group": "data-writer", "cancel-in-progress": False}
     for job, config in _jobs(name).items():
@@ -240,7 +246,26 @@ def test_pipeline_step_order(name: str) -> None:
     assert [steps.index(step) for step in order] == sorted(steps.index(step) for step in order)
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+def test_weekly_triggers() -> None:
+    """Q19 : samedi 12:00 UTC ; lancement manuel avec une famille facultative (Q18)."""
+    triggers = _workflow("weekly-train")["on"]
+
+    assert set(triggers) == {"schedule", "workflow_dispatch"}
+    assert triggers["schedule"] == [{"cron": "0 12 * * 6"}]
+    family = triggers["workflow_dispatch"]["inputs"]["family"]
+    assert family["type"] == "string"
+    assert family["required"] is False
+    assert family["default"] == ""
+
+
+def test_weekly_pipeline_outputs() -> None:
+    assert _jobs("weekly-train")["pipeline"]["outputs"] == {
+        "pushed_sha": "${{ steps.commit.outputs.pushed_sha }}",
+        "head_sha": "${{ steps.commit.outputs.head_sha }}",
+    }
+
+
+@pytest.mark.parametrize("name", WRITERS)
 def test_pipeline_checks_out_branch_tip(name: str) -> None:
     """R2 : un run mis en attente par `data-writer` part de la pointe de la branche au démarrage
     du job, pas du SHA de son déclenchement (sinon conflit avec le commit du run précédent)."""
@@ -388,7 +413,7 @@ def test_report_artifact_always_uploaded(name: str) -> None:
 # --- daily.yml : jobs `deploy` et `conclude` (R1, R7, R9) ---------------------------------------
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_caller_job_grants_pages_permissions(name: str) -> None:
     """R1 : le job appelant accorde lui-même les permissions du workflow réutilisable."""
     deploy = _jobs(name)["deploy"]
@@ -397,7 +422,7 @@ def test_caller_job_grants_pages_permissions(name: str) -> None:
     assert deploy["permissions"] == PAGES_PERMISSIONS
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_deploy_condition(name: str) -> None:
     """R9 : déploiement SSI commit poussé, ou lancement manuel sur main."""
     deploy = _jobs(name)["deploy"]
@@ -409,16 +434,12 @@ def test_deploy_condition(name: str) -> None:
     )
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_deploy_ref_is_pushed_or_head_sha(name: str) -> None:
     assert _jobs(name)["deploy"]["with"] == {
         "ref": "${{ needs.pipeline.outputs.pushed_sha || needs.pipeline.outputs.head_sha }}"
     }
 
-
-#: Workflows qui commitent puis appellent `deploy-pages` : règles communes (permissions,
-#: concurrence, commit, déploiement, `conclude`). `weekly-train` s'y ajoute en M3 (T23).
-WRITERS = [*DATA_WRITERS]
 
 CONCLUDE_ENV = {
     "PIPELINE_RESULT": "${{ needs.pipeline.result }}",

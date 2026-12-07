@@ -1,0 +1,94 @@
+# Entraînement hebdomadaire (spec F10 — M3) : modèles ML (walk-forward, F06), baselines et random
+# traders (F05), promotion, commit du registre. Samedi midi UTC (après le daily du vendredi malgré
+# les retards du cron, Q19) ; relançable à la main pour une seule famille.
+name: weekly-train
+
+on:
+  schedule:
+    - cron: "0 12 * * 6"
+  workflow_dispatch:
+    inputs:
+      family:
+        description: "Famille ML à entraîner (vide : toutes les familles actives)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# Partagé par tous les workflows qui commitent des données (R2).
+concurrency:
+  group: data-writer
+  cancel-in-progress: false
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    outputs:
+      pushed_sha: ${{ steps.commit.outputs.pushed_sha }}
+      head_sha: ${{ steps.commit.outputs.head_sha }}
+    steps:
+      # Pointe de la branche au démarrage du job (R2), comme le daily.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Installation
+        run: uv sync --locked
+      - name: Début du run (T0)
+        id: t0
+        run: echo "value=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+  # R9 : déploiement SSI un commit a été poussé, ou lancement manuel sur main (R1 : le job appelant
+  # accorde les permissions du workflow réutilisable).
+  deploy:
+    needs: pipeline
+    if: needs.pipeline.outputs.pushed_sha != '' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy-pages.yml
+    with:
+      ref: ${{ needs.pipeline.outputs.pushed_sha || needs.pipeline.outputs.head_sha }}
+
+  # R7 : issue du run, comme daily.
+  conclude:
+    needs: [pipeline, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    # Script commun à daily, backfill et weekly-train (Q20, copies identiques vérifiées par
+    # tests/test_workflows.py). Une output que le job `pipeline` ne déclare pas vaut "".
+    env:
+      PIPELINE_RESULT: ${{ needs.pipeline.result }}
+      DEPLOY_RESULT: ${{ needs.deploy.result }}
+      INGEST_EXIT_CODE: ${{ needs.pipeline.outputs.ingest_exit_code }}
+      PAPER_EXIT_CODE: ${{ needs.pipeline.outputs.paper_exit_code }}
+    steps:
+      - name: Issue du run
+        run: |
+          if [ "$PIPELINE_RESULT" != "success" ]; then
+            echo "::error::Job pipeline : $PIPELINE_RESULT (voir l'artefact du run)."
+            exit 1
+          fi
+          if [ "$DEPLOY_RESULT" != "success" ] && [ "$DEPLOY_RESULT" != "skipped" ]; then
+            echo "::error::Déploiement : $DEPLOY_RESULT."
+            exit 1
+          fi
+          if [ "$INGEST_EXIT_CODE" = "1" ]; then
+            echo "::error::th ingest : tous les tickers tentés ont échoué (rapport commité et publié)."
+            exit 1
+          fi
+          if [ "$PAPER_EXIT_CODE" = "1" ]; then
+            echo "::error::th paper : au moins une stratégie en échec (le reste est commité et publié, voir le rapport)."
+            exit 1
+          fi
+          echo "Run réussi."
