@@ -416,21 +416,37 @@ def test_deploy_ref_is_pushed_or_head_sha(name: str) -> None:
     }
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+#: Workflows qui commitent puis appellent `deploy-pages` : règles communes (permissions,
+#: concurrence, commit, déploiement, `conclude`). `weekly-train` s'y ajoute en M3 (T23).
+WRITERS = [*DATA_WRITERS]
+
+CONCLUDE_ENV = {
+    "PIPELINE_RESULT": "${{ needs.pipeline.result }}",
+    "DEPLOY_RESULT": "${{ needs.deploy.result }}",
+    "INGEST_EXIT_CODE": "${{ needs.pipeline.outputs.ingest_exit_code }}",
+    "PAPER_EXIT_CODE": "${{ needs.pipeline.outputs.paper_exit_code }}",
+}
+
+
+@pytest.mark.parametrize("name", WRITERS)
 def test_conclude_runs_always(name: str) -> None:
     conclude = _jobs(name)["conclude"]
 
     assert conclude["needs"] == ["pipeline", "deploy"]
     assert conclude["if"] == "always()"
     assert conclude["permissions"] == {}
-    assert conclude["env"] == {
-        "PIPELINE_RESULT": "${{ needs.pipeline.result }}",
-        "DEPLOY_RESULT": "${{ needs.deploy.result }}",
-        "INGEST_EXIT_CODE": "${{ needs.pipeline.outputs.ingest_exit_code }}",
-    }
+    assert conclude["env"] == CONCLUDE_ENV
 
 
-def _run_conclude(name: str, pipeline: str, deploy: str, ingest: str) -> int:
+def test_conclude_identical_across_workflows() -> None:
+    """Q20 : une seule règle d'issue du run, recopiée à l'identique dans chaque workflow (une
+    output non déclarée par le job `pipeline` vaut la chaîne vide)."""
+    reference = _jobs(WRITERS[0])["conclude"]
+    for name in WRITERS[1:]:
+        assert _jobs(name)["conclude"] == reference, name
+
+
+def _run_conclude(name: str, pipeline: str, deploy: str, ingest: str, paper: str = "") -> int:
     """Exécute le script du job `conclude` comme GitHub Actions ; renvoie son code."""
     bash = find_bash()
     if bash is None:
@@ -443,6 +459,7 @@ def _run_conclude(name: str, pipeline: str, deploy: str, ingest: str) -> int:
             "PIPELINE_RESULT": pipeline,
             "DEPLOY_RESULT": deploy,
             "INGEST_EXIT_CODE": ingest,
+            "PAPER_EXIT_CODE": paper,
         },
         capture_output=True,
         text=True,
@@ -451,23 +468,29 @@ def _run_conclude(name: str, pipeline: str, deploy: str, ingest: str) -> int:
     return result.returncode
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 @pytest.mark.parametrize(
-    ("pipeline", "deploy", "ingest", "ok"),
+    ("pipeline", "deploy", "ingest", "paper", "ok"),
     [
-        ("success", "success", "0", True),
-        ("success", "skipped", "0", True),  # jour férié : rien à commiter, pas de deploy
-        ("success", "success", "1", False),  # R7 : ingestion en échec, publiée puis rouge
-        ("success", "skipped", "1", False),
-        ("failure", "skipped", "0", False),  # ex. th validate en code 1
-        ("failure", "skipped", "", False),  # ex. th ingest en code 2
-        ("cancelled", "skipped", "", False),
-        ("success", "failure", "0", False),
-        ("success", "cancelled", "0", False),
+        ("success", "success", "0", "0", True),
+        ("success", "skipped", "0", "0", True),  # jour férié : rien à commiter, pas de deploy
+        ("success", "success", "0", "", True),  # backfill : pas d'étape paper
+        ("success", "success", "", "", True),  # weekly : ni ingest ni paper
+        ("success", "success", "1", "0", False),  # R7 : ingestion en échec, publiée puis rouge
+        ("success", "skipped", "1", "", False),
+        ("success", "success", "0", "1", False),  # R7 [M3] : stratégie en échec, publiée puis rouge
+        ("success", "skipped", "1", "1", False),
+        ("failure", "skipped", "0", "", False),  # ex. th validate en code 1
+        ("failure", "skipped", "", "", False),  # ex. th ingest ou th paper en code 2
+        ("cancelled", "skipped", "", "", False),
+        ("success", "failure", "0", "0", False),
+        ("success", "cancelled", "0", "0", False),
     ],
 )
-def test_conclude_outcome(name: str, pipeline: str, deploy: str, ingest: str, ok: bool) -> None:
-    code = _run_conclude(name, pipeline, deploy, ingest)
+def test_conclude_outcome(
+    name: str, pipeline: str, deploy: str, ingest: str, paper: str, ok: bool
+) -> None:
+    code = _run_conclude(name, pipeline, deploy, ingest, paper)
 
     assert (code == 0) is ok
 

@@ -304,7 +304,7 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
     du commentaire `# [M3] …`), `tests/test_workflows.py`.
   - Fini quand : tests verts ; tous les tests M1 de `test_workflows.py` restent verts ; qualité verte.
 
-- [ ] **T22** Job `conclude` commun (`PAPER_EXIT_CODE`) dans `daily` et `backfill` — R7
+- [x] **T22** Job `conclude` commun (`PAPER_EXIT_CODE`) dans `daily` et `backfill` — R7
   - Tests (d'abord) : `tests/test_workflows.py::test_conclude_runs_always[daily|backfill]` étendu (`env` contient
     `PAPER_EXIT_CODE: ${{ needs.pipeline.outputs.paper_exit_code }}`), `::test_conclude_outcome` étendu
     (`PAPER_EXIT_CODE` = `1` → échec avec pipeline et deploy en succès ; `""` ou `0` → ignoré ; combinaisons avec
