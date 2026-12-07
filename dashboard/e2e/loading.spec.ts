@@ -48,6 +48,29 @@ test("le module du graphique n'est chargé que sur la page Ticker", async ({ pag
   expect(scripts.filter((p) => p.includes("priceChart"))).toHaveLength(1);
 });
 
+test("le module des courbes n'est chargé que sur Portfolios (R2, ADR 0006)", async ({ page }) => {
+  const scripts: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "script") scripts.push(new URL(request.url()).pathname);
+  });
+  await useFixture(page, "m3");
+  for (const [hash, title] of [
+    ["#/", "Vue d'ensemble"],
+    ["#/models", "Modèles"],
+    ["#/health", "Santé"],
+  ] as const) {
+    await gotoRoute(page, hash);
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  }
+  const before = [...scripts];
+
+  await gotoRoute(page, "#/portfolios");
+  await expect(page.getByTestId("equity-chart")).toHaveAttribute("data-series", /\w/);
+
+  expect(before.filter((p) => p.includes("lineChart"))).toEqual([]);
+  expect(scripts.filter((p) => p.includes("lineChart"))).toHaveLength(1);
+});
+
 test("chaque fichier hors manifest porte ?v= égal à son empreinte dans le manifest", async ({ page }) => {
   const requests = dataRequests(page);
   await useFixture(page, "m1");

@@ -25,6 +25,13 @@
   --sma200: #7c3aed;
   --bollinger: #6b7280;
   --rsi: #0e7490;
+  /* Courbes d'equity (R19) : 6 couleurs distinctes, contraste ≥ 3:1 sur le fond. */
+  --series-1: #1d4ed8;
+  --series-2: #b45309;
+  --series-3: #7c3aed;
+  --series-4: #0e7490;
+  --series-5: #be185d;
+  --series-6: #4d7c0f;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
 }
@@ -50,6 +57,12 @@
   --sma200: #c4a1ff;
   --bollinger: #9aa0a6;
   --rsi: #4dd0e1;
+  --series-1: #7aa2ff;
+  --series-2: #f5a524;
+  --series-3: #c4a1ff;
+  --series-4: #4dd0e1;
+  --series-5: #f472b6;
+  --series-6: #a3e635;
 }
 
 body {
@@ -371,6 +384,11 @@ main {
 .price-chart {
   width: 100%;
   height: 440px;
+}
+
+.line-chart {
+  width: 100%;
+  height: 460px;
 }
 
 .check--disabled {

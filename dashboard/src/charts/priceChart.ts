@@ -1,7 +1,7 @@
 /**
- * Graphique de prix de la fiche ticker (spec F09 — R8, R15, R16, R17). Seul module qui importe
- * `lightweight-charts` ; chargé par `import()` dynamique depuis `pages/Ticker.tsx` pour rester
- * hors du bundle initial (R2, R26).
+ * Graphique de prix de la fiche ticker (spec F09 — R8, R15, R16, R17). Avec `lineChart.ts`
+ * (courbes d'equity, ADR 0006), seul module qui importe `lightweight-charts` ; chargé par
+ * `import()` dynamique depuis `pages/Ticker.tsx` pour rester hors du bundle initial (R2, R26).
  *
  * - panneau 0 : chandeliers (haussiers creux, baissiers pleins), volume sur une échelle à part,
  *   overlays SMA20/50/200 et Bollinger ;

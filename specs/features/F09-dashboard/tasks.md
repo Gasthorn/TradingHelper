@@ -570,7 +570,7 @@
 
 ## Portefeuilles
 
-- [ ] **T35** Graphique de courbes `lineChart.ts` — R19, R20, R7, R2
+- [x] **T35** Graphique de courbes `lineChart.ts` — R19, R20, R7, R2
   - Tests (d'abord) : `e2e/portfolios.spec.ts` (squelette, fixture `m3`) : le conteneur du graphique expose
     `data-series` (ids), `data-first-values`, `data-styles` (`dashed` pour les baselines), `data-lower-series`
     (drawdown) ; changement de thème sans recréation (`data-theme` du graphique mis à jour, même nœud canvas) ;
@@ -580,6 +580,12 @@
     marqueurs `setSwitches`, `setTheme`, `destroy`), `src/pages/Portfolios.tsx` (montage par `import()` dynamique).
   - Fini quand : e2e vert ; `npm run build` produit un chunk `lineChart-*` distinct du bundle initial ; qualité
     dashboard verte.
+  - Fait (2026-12-07) : pas de `setTheme` : comme `priceChart.ts`, le graphique observe `data-theme` (même
+    `data-chart-id` après bascule, testé). `setSeries` recrée les séries (`removeSeries`) ; `data-panes` exposé.
+    Montage par `components/LineChartView.tsx` (réutilisé par T37) ; chargement des portefeuilles par `useFiles`
+    (`data/useData.ts`, un état par fichier). Palette `--series-1` … `--series-6` dans les deux thèmes. Build :
+    `lineChart-*.js` 2,6 Ko, `lightweight-charts` dans un chunk partagé (57,6 Ko gzip) ; bundle initial inchangé.
+    Rendu vérifié par capture. Vitest 416 ; e2e 123.
 
 - [ ] **T36** Page Portfolios — R19, R3, R4, P3, P7
   - Tests (d'abord) : `e2e/portfolios.spec.ts` : une courbe par stratégie ayant une séance, toutes à 100 au premier
