@@ -61,3 +61,18 @@ test("les cases d'indicateurs se cochent au clavier", async ({ page }) => {
   await page.keyboard.press("Space");
   await expect(page.getByTestId("price-chart")).toHaveAttribute("data-overlays", /bollinger/);
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  for (const hash of ["#/portfolios", "#/portfolio/lgbm_dir5", "#/models", "#/health"]) {
+    test(`aucune violation de contraste sur ${hash} (m3) en thème ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await useFixture(page, "m3");
+      await gotoRoute(page, hash);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.locator("main [aria-busy=true], main .loading")).toHaveCount(0);
+
+      const results = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
+      expect(results.violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(" ")} : ${n.failureSummary ?? ""}`))).toEqual([]);
+    });
+  }
+}

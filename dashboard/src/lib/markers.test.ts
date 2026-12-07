@@ -57,6 +57,7 @@ describe("visibleMarkers (R17, P8)", () => {
       action: "BUY",
       confidence: 0.67,
       modelId: "lgbm_dir5_20261122_ab12cd",
+      model: "lgbm_dir5_20261122_ab12cd",
       sharpeOos: 1.1,
       known: true,
     });
@@ -64,7 +65,17 @@ describe("visibleMarkers (R17, P8)", () => {
 
   it("signale une stratégie absente du manifest, valeurs à null", () => {
     const [view] = visibleMarkers(MARKERS, "sma_cross", DATES, STRATEGIES);
-    expect(view).toMatchObject({ strategy_id: "sma_cross", modelId: null, sharpeOos: null, known: false });
+    expect(view).toMatchObject({ strategy_id: "sma_cross", modelId: null, model: "—", sharpeOos: null, known: false });
+  });
+
+  it("libellé du modèle selon le kind quand model_id est nul (Q17)", () => {
+    const strategies: ManifestStrategy[] = [
+      { id: "lgbm_dir5_v3", kind: "model", model_id: null, sharpe_oos: null },
+      { id: "sma_cross", kind: "baseline", model_id: null, sharpe_oos: 0.5 },
+    ];
+    const views = visibleMarkers(MARKERS, null, DATES, strategies);
+    expect(views.find((m) => m.strategy_id === "lgbm_dir5_v3")?.model).toBe("aucun champion");
+    expect(views.find((m) => m.strategy_id === "sma_cross")?.model).toBe("baseline");
   });
 
   it("renvoie une liste vide pour une stratégie sans marqueur", () => {

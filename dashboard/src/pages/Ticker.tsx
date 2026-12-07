@@ -2,7 +2,8 @@
  * Fiche d'un symbole (spec F09 — R14–R18) : résolution du symbole, chargement de
  * `tickers/{SYMBOL}.json`, sélecteurs de période, d'indicateurs et de stratégie, graphique
  * (`charts/priceChart.ts`, chargé par `import()` dynamique : hors du bundle initial, R2),
- * fiche « Signal du jour » (vide en M1).
+ * fiche « Signal du jour » lue dans `overview.latest_signals` (R18, Q4 ; `overview.json` n'est chargé
+ * que si le manifest suit des stratégies).
  */
 import { useEffect, useRef, useState } from "preact/hooks";
 
@@ -10,13 +11,16 @@ import type { Overlays, PriceChart } from "../charts/priceChart";
 
 import { EmptyState } from "../components/EmptyState";
 import { ErrorPanel } from "../components/ErrorPanel";
+import { Explanation } from "../components/Explanation";
 import { Loading } from "../components/Loading";
 import { useFile } from "../data/useData";
 import { PERIODS, type Period } from "../lib/dates";
-import { formatConfidence, formatDate, formatDecimal } from "../lib/format";
+import { EMPTY, formatConfidence, formatDate, formatDecimal, formatPercent } from "../lib/format";
 import { type MarkerView, strategyOptions, visibleMarkers } from "../lib/markers";
 import { isAllNull, periodWindow } from "../lib/series";
+import { modelLabel, signalsForSymbol, type StrategyKind, strategyKind } from "../lib/signals";
 import type { ManifestFile, ManifestStrategy, ManifestTicker } from "../types/export_manifest";
+import type { ExportSignal, OverviewFile } from "../types/export_overview";
 import type { ExportMarker, TickerFile, TickerSeries } from "../types/export_ticker";
 
 /** Premier affichage (décision Q10). */
@@ -77,9 +81,65 @@ function TickerContent({ manifest, ticker }: { manifest: ManifestFile; ticker: M
       )}
       <section aria-labelledby="signal-title">
         <h2 id="signal-title">Signal du jour</h2>
-        <EmptyState>Aucun signal pour l'instant.</EmptyState>
+        {manifest.strategies.length === 0 ? (
+          <EmptyState>Aucun signal pour l'instant.</EmptyState>
+        ) : (
+          <SignalOfTheDay manifest={manifest} symbol={ticker.symbol} />
+        )}
       </section>
     </>
+  );
+}
+
+/** Signaux du symbole dans `overview.json` (déjà en cache après une visite de l'Overview). */
+function SignalOfTheDay({ manifest, symbol }: { manifest: ManifestFile; symbol: string }) {
+  const overview = useFile<OverviewFile>(manifest, "overview.json");
+  if (overview.status === "loading") return <Loading />;
+  if (overview.status === "error") return <ErrorPanel error={overview.error} />;
+  const signals = signalsForSymbol(overview.data.latest_signals, symbol);
+  if (signals.length === 0) return <EmptyState>Aucun signal pour l'instant.</EmptyState>;
+  return (
+    <div class="signal-cards">
+      {signals.map((s) => (
+        <SignalCard key={s.strategy_id} signal={s} kind={strategyKind(manifest, s.strategy_id)} />
+      ))}
+    </div>
+  );
+}
+
+function SignalCard({ signal: s, kind }: { signal: ExportSignal; kind: StrategyKind | undefined }) {
+  const titleId = `signal-${s.strategy_id}`;
+  return (
+    <article class="signal-card" aria-labelledby={titleId}>
+      <h3 id={titleId}>{s.strategy_id}</h3>
+      <p class="signal-card__action">
+        <span class="action" data-action={s.action}>
+          {s.action}
+        </span>
+      </p>
+      <dl class="signal-card__fields">
+        <div>
+          <dt>Confiance</dt> <dd>{formatConfidence(s.confidence)}</dd>
+        </div>
+        <div>
+          <dt>Horizon</dt> <dd>{s.horizon_days === null ? EMPTY : `${String(s.horizon_days)} séances`}</dd>
+        </div>
+        <div>
+          <dt>Poids cible</dt> <dd>{formatPercent(s.target_weight)}</dd>
+        </div>
+        <div>
+          <dt>Modèle</dt> <dd class="model-id">{modelLabel(s.model_id, kind)}</dd>
+        </div>
+        <div>
+          <dt>Sharpe OOS</dt> <dd>{formatDecimal(s.sharpe_oos)}</dd>
+        </div>
+      </dl>
+      {s.explanation != null && s.explanation.length > 0 ? (
+        <Explanation contributions={s.explanation} />
+      ) : (
+        <p class="empty-state">Pas d'explication disponible</p>
+      )}
+    </article>
   );
 }
 
@@ -185,7 +245,7 @@ function MarkerLegend({ markers }: { markers: readonly MarkerView[] }) {
       {markers.map((m) => (
         <li key={`${m.date}-${m.strategy_id}`} data-action={m.action}>
           <strong class="marker-legend__action">{m.action === "BUY" ? "▲ BUY" : "▼ SELL"}</strong> · {formatDate(m.date)} ·{" "}
-          {m.strategy_id} · confiance {formatConfidence(m.confidence)} · modèle {m.modelId ?? "—"} · Sharpe OOS{" "}
+          {m.strategy_id} · confiance {formatConfidence(m.confidence)} · modèle {m.model} · Sharpe OOS{" "}
           {formatDecimal(m.sharpeOos)}
         </li>
       ))}

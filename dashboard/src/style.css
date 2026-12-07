@@ -25,6 +25,13 @@
   --sma200: #7c3aed;
   --bollinger: #6b7280;
   --rsi: #0e7490;
+  /* Courbes d'equity (R19) : 6 couleurs distinctes, contraste ≥ 3:1 sur le fond. */
+  --series-1: #1d4ed8;
+  --series-2: #b45309;
+  --series-3: #7c3aed;
+  --series-4: #0e7490;
+  --series-5: #be185d;
+  --series-6: #4d7c0f;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
 }
@@ -50,6 +57,12 @@
   --sma200: #c4a1ff;
   --bollinger: #9aa0a6;
   --rsi: #4dd0e1;
+  --series-1: #7aa2ff;
+  --series-2: #f5a524;
+  --series-3: #c4a1ff;
+  --series-4: #4dd0e1;
+  --series-5: #f472b6;
+  --series-6: #a3e635;
 }
 
 body {
@@ -102,6 +115,52 @@ main {
   font-size: 1.125rem;
   color: inherit;
   text-decoration: none;
+}
+
+/* Navigation principale (R1, Q15) : retour à la ligne sous 600 px, tous les liens visibles à 375 px (R9). */
+.site-nav {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.site-nav ul {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border-bottom: 2px solid transparent;
+  color: var(--link);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.site-nav a:hover {
+  text-decoration: underline;
+}
+
+.site-nav a[aria-current="page"] {
+  border-bottom-color: currentColor;
+  color: var(--fg);
+  font-weight: 700;
+}
+
+@media (max-width: 599px) {
+  .site-nav {
+    order: 10;
+    flex-basis: 100%;
+  }
+
+  .site-nav ul {
+    flex-wrap: wrap;
+  }
 }
 
 .error-panel {
@@ -190,6 +249,81 @@ main {
   color: var(--link);
 }
 
+/* Badge du type de stratégie (P3, R8 : texte, bordure pleine pour un modèle, pointillée sinon). */
+.badge {
+  display: inline-block;
+  padding: 0 0.375rem;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.badge[data-kind="baseline"] {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+/* Indicateurs clés (R13). */
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.kpi {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.kpi dt {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.kpi dd {
+  margin: 0.25rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Filtres des signaux (R13, R9 : cibles de 44 px). */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.filter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.filter select {
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+}
+
+.model-id {
+  font-family: ui-monospace, monospace;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
 .tag {
   margin-left: 0.5rem;
   padding: 0 0.375rem;
@@ -256,6 +390,221 @@ main {
   height: 440px;
 }
 
+.line-chart {
+  width: 100%;
+  height: 460px;
+}
+
+/* Fiche d'un portefeuille (R20). */
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.allocation-bar {
+  display: flex;
+  height: 1rem;
+  margin-bottom: 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.note {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* Boîtes à moustaches (R21) : SVG, couleurs du thème ; modèles en disques, baselines en carrés. */
+.boxplot {
+  margin: 0 0 1rem;
+}
+
+.boxplot figcaption {
+  font-size: 0.875rem;
+}
+
+.boxplot__summary {
+  color: var(--muted);
+}
+
+.boxplot svg {
+  display: block;
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+}
+
+.boxplot__box {
+  fill: var(--surface);
+  stroke: var(--fg);
+}
+
+.boxplot__whisker,
+.boxplot__median {
+  stroke: var(--fg);
+}
+
+.boxplot__median {
+  stroke-width: 2;
+}
+
+.boxplot__point[data-kind="model"] circle {
+  fill: var(--series-1);
+  stroke: var(--fg);
+}
+
+.boxplot__point[data-kind="baseline"] rect {
+  fill: none;
+  stroke: var(--series-2);
+  stroke-width: 2;
+}
+
+/* Model cards et calibration (R21). */
+.model-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: 1rem;
+}
+
+.model-card {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.model-card h4 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.model-card__status {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+.model-card__fields {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+}
+
+.model-card__fields dt {
+  color: var(--muted);
+}
+
+.model-card__fields dd {
+  margin: 0;
+}
+
+.model-card__hashes {
+  font-family: ui-monospace, monospace;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.model-card details {
+  margin-top: 0.5rem;
+}
+
+.model-card summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.model-card__features {
+  columns: 2;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8125rem;
+}
+
+.calibration {
+  margin: 0;
+}
+
+.calibration figcaption {
+  font-size: 0.875rem;
+}
+
+.calibration svg {
+  display: block;
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+}
+
+.calibration__frame {
+  fill: none;
+  stroke: var(--border);
+}
+
+.calibration__diagonal {
+  stroke: var(--muted);
+  stroke-dasharray: 4 3;
+}
+
+.calibration__curve {
+  fill: none;
+  stroke: var(--series-1);
+  stroke-width: 2;
+}
+
+.calibration__point {
+  fill: var(--series-1);
+}
+
+.calibration__tick text {
+  fill: var(--fg);
+  font-size: 11px;
+}
+
+/* Légende des courbes (R19, R8 : style de trait écrit, pas seulement dessiné). */
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.chart-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.chart-legend__swatch {
+  display: inline-block;
+  width: 1.5rem;
+  border-top: 3px solid;
+}
+
+.chart-legend__item[data-kind="baseline"] .chart-legend__swatch {
+  border-top-style: dashed;
+}
+
+.chart-legend__item--empty {
+  color: var(--muted);
+  font-style: italic;
+}
+
 .check--disabled {
   color: var(--muted);
   cursor: not-allowed;
@@ -279,9 +628,118 @@ main {
   color: var(--down);
 }
 
+/* Fiche « Signal du jour » (R18). */
+.signal-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.75rem;
+}
+
+.signal-card {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.signal-card h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.signal-card__action {
+  margin: 0.25rem 0;
+  font-weight: 700;
+}
+
+.signal-card__fields {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+.signal-card__fields div {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.signal-card__fields dt {
+  color: var(--muted);
+}
+
+.signal-card__fields dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.action[data-action="BUY"] {
+  color: var(--up);
+}
+
+.action[data-action="SELL"] {
+  color: var(--down);
+}
+
+/* Contributions de l'explication : barres signées autour d'un axe central (R18, R8). */
+.explanation {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+}
+
+.explanation__row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) 2fr auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.explanation__feature {
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+.explanation__track {
+  position: relative;
+  height: 0.75rem;
+  border-left: 1px solid transparent;
+  background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat;
+}
+
+.explanation__bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.explanation__row[data-sign="positive"] .explanation__bar {
+  background: var(--up);
+}
+
+.explanation__row[data-sign="negative"] .explanation__bar {
+  background: var(--down);
+}
+
+.explanation__value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 /* Lien autonome (hors texte courant) : cible tactile de 44 px (R9). */
 .action-link {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+}
+
+/* Page Health (R22) : statut d'étape en texte, couleur en renfort (R8). */
+.step {
+  min-width: 14rem;
+}
+
+.step[data-status="failed"] strong {
+  color: var(--down);
 }

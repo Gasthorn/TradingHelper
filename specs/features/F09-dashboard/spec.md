@@ -1,6 +1,6 @@
 # F09 — Dashboard GitHub Pages
 
-- **Statut** : ✔️ Done (M1, 2026-11-26) — M3 : ✅ Approved, plan à compléter
+- **Statut** : ✔️ Done (M1, 2026-11-26) — M3 : ✔️ Done (2026-12-07, validé ; amendement Q17 : libellé du modèle)
 - **Milestone** : M1 (exigences et critères `[M1]` : socle, Overview, Ticker) puis M3/M4 (`[M3]` : Portfolios,
   Portfolio, Models, Health, contenus dépendant des signaux et portefeuilles)
 - **Dépend de** : F08 (M1 pour `[M1]`, M3 pour `[M3]`) ; F00 R14 (`base` Vite configurable)
@@ -47,6 +47,10 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
   2026-11-19, BUY le 2026-11-20, SELL le 2026-11-23, comme la fixture F08 R9), puis `m3` (portefeuilles, signaux,
   registre).
 - **Base 100** : courbe divisée par sa première valeur et multipliée par 100.
+- **Libellé du modèle** (Q17) : partout où le dashboard affiche le modèle d'un signal ou d'une stratégie, le `model_id`
+  s'il est renseigné ; sinon, selon le `kind` de la stratégie dans `manifest.strategies` : « baseline » (`baseline`),
+  « aucun champion » (`model` : famille ML sans modèle promu, portefeuille en cash) ; « — » si la stratégie n'y figure
+  pas.
 
 ## Exigences
 
@@ -59,7 +63,8 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
   - tout autre fichier DOIT être chargé à la demande, à l'URL `<BASE_URL>data/<path>?v=<sha256>` où `sha256` vient de
     l'entrée `files` du manifest (cache-busting, F08 R11), et au plus une fois par visite (cache mémoire) ;
   - l'Overview NE DOIT charger que `manifest.json` et `overview.json` (aucun `tickers/*`) ;
-  - `lightweight-charts` DOIT être chargé par import dynamique depuis la page Ticker uniquement (absent du bundle initial).
+  - `lightweight-charts` DOIT être chargé par import dynamique depuis les pages à graphique uniquement : Ticker en M1,
+    Ticker, Portfolios et Portfolio en M3 (absent du bundle initial ; amendement M3, ADR 0006).
 - **R3** `[M1]` SI `manifest.json` ou un fichier requis est absent (statut HTTP ≠ 200), n'est pas du JSON, ou porte un
   `schema_version` différent de celui des types générés, ALORS la page DOIT afficher un message d'erreur nommant le
   fichier, en conservant bandeau et navigation, sans exception non interceptée ni erreur console non gérée.
@@ -100,7 +105,7 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
   - les KPIs : `best_strategy_30d` et l'equity de chaque stratégie (lignes du `leaderboard`) ;
   - le `leaderboard`, baselines comprises et distinguées des modèles (P3) ;
   - les derniers signaux (`latest_signals`), filtrables par stratégie, action et symbole ; chaque signal affiche action,
-    confiance, `strategy_id`, `model_id` (« baseline » si `null`) et `sharpe_oos` (P8).
+    confiance, `strategy_id`, le libellé du modèle (Définitions, Q17) et `sharpe_oos` (P8).
 
   En M1, ces sections existent et sont en état vide (R4).
 
@@ -119,11 +124,11 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 - **R17** `[M1]` Les `markers` du fichier DOIVENT être placés sur la bougie de même date, filtrés par un sélecteur de
   stratégie (options : les `strategy_id` présents dans `markers`, triés ; masqué s'il n'y en a aucun). Un marqueur dont la
   date est absente de la série n'est pas tracé et ne provoque aucune erreur. Le détail d'un marqueur (info-bulle ou
-  légende) DOIT afficher date, action, confiance, stratégie, ainsi que `model_id` et `sharpe_oos` lus dans
-  `manifest.strategies` (« — » si la stratégie n'y figure pas) (P8).
+  légende) DOIT afficher date, action, confiance, stratégie, ainsi que le libellé du modèle (Définitions, Q17) et
+  `sharpe_oos` lus dans `manifest.strategies` (« — » si la stratégie n'y figure pas) (P8).
 - **R18** `[M3]` La fiche « signal du jour » DOIT lister les signaux du symbole dans `overview.latest_signals`
-  (`overview.json` chargé en plus du fichier ticker, Q4) : action, confiance, horizon, poids cible, stratégie, `model_id`,
-  `sharpe_oos` (P8) et, si `explanation` est présente, ses contributions (feature et contribution signée, en barres
+  (`overview.json` chargé en plus du fichier ticker, Q4) : action, confiance, horizon, poids cible, stratégie, libellé du
+  modèle (Définitions, Q17), `sharpe_oos` (P8) et, si `explanation` est présente, ses contributions (feature et contribution signée, en barres
   horizontales) ; sinon « Pas d'explication disponible ». En M1, la fiche est en état vide (R4).
 
 ### Portfolios, Models, Health
@@ -197,19 +202,20 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 - [x] `npm run lighthouse` : performance ≥ 90 (médiane de 3) sur l'Overview mobile, moins de 5 Mo transférés. (R26) — Preuve : `npm run lighthouse` → scores 100 / 100 / 100 (médiane 100), LCP 0,75 s, 17,3 Ko transférés (T24, relancé à la vérification).
 
 ### M3
-- [ ] Fixture `m3` : KPIs renseignés, leaderboard contenant toutes les baselines présentes, signaux filtrables par
-  stratégie, action et symbole, chacun avec confiance, modèle et `sharpe_oos`. (R13)
-- [ ] Fixture `m3` : fiche signal du jour avec contributions de l'explication ; sans `explanation` → « Pas d'explication
-  disponible ». Le détail d'un marqueur affiche `model_id` et `sharpe_oos`. (R17, R18)
-- [ ] `#/portfolios` : une courbe par stratégie, première valeur à 100 chacune, baselines distinguées ; métriques
-  identiques au fichier exporté. (R19, R23)
-- [ ] `#/portfolio/<id>` : événement `model_switch` annoté à sa date, répartition sommant à 100 %, trades triés ;
-  `#/portfolio/inconnu` → « Page introuvable ». (R20)
-- [ ] `#/models` : boîtes à moustaches par métrique avec la position de chaque stratégie, model cards, calibration avec
-  diagonale. (R21)
-- [ ] `#/health` : ticker à `S' − 4` jours ouvrés → périmé (horloge injectée) ; section absente → « — » ; mention des
-  avertissements tronqués. (R22)
-- [ ] `npm run test:e2e` passe sur la fixture `m3` pour toutes les routes, à 375 px compris. (R9, R25)
+- [x] Fixture `m3` : KPIs renseignés, leaderboard contenant toutes les baselines présentes, signaux filtrables par
+  stratégie, action et symbole, chacun avec confiance, modèle et `sharpe_oos` ; une stratégie `model` sans champion
+  affiche « aucun champion », jamais « baseline ». (R13, Q17) — Preuve : `e2e/overview-m3.spec.ts` (indicateurs, classement modèles puis 4 baselines marquées, chaque signal avec confiance / modèle / Sharpe OOS, filtres seuls et combinés, clavier), `e2e/model-label.spec.ts` (« aucun champion » sur Derniers signaux, « baseline » pour les baselines), `signals.test.ts`, `leaderboard.test.ts`.
+- [x] Fixture `m3` : fiche signal du jour avec contributions de l'explication ; sans `explanation` → « Pas d'explication
+  disponible ». Le détail d'un marqueur affiche `model_id` et `sharpe_oos`. (R17, R18) — Preuve : `e2e/ticker-m3.spec.ts` (AAPL : un signal par stratégie avec les champs P8, 5 contributions signées en barres ; NVDA sans explication → « Pas d'explication disponible » ; marqueurs avec `model_id` du champion et Sharpe OOS), `e2e/model-label.spec.ts` (carte et marqueurs « aucun champion »), `markers.test.ts`.
+- [x] `#/portfolios` : une courbe par stratégie, première valeur à 100 chacune, baselines distinguées ; métriques
+  identiques au fichier exporté. (R19, R23) — Preuve : `e2e/portfolios.spec.ts` (une courbe par stratégie à 100 au premier point via `data-first-values`, baselines en tirets et modèles en trait plein, drawdown en second panneau, métriques égales au fichier formaté, légende textuelle), `base100.test.ts`, `noMetrics.test.ts` (P2).
+- [x] `#/portfolio/<id>` : événement `model_switch` annoté à sa date, répartition sommant à 100 %, trades triés ;
+  `#/portfolio/inconnu` → « Page introuvable ». (R20) — Preuve : `e2e/portfolio.spec.ts` (`model_switch` annoté à sa date via `data-switches`, répartition positions puis cash à 100 %, trades par date décroissante avec troncature annoncée, ordres en attente, id inconnu → « Page introuvable » sans requête), `portfolio.test.ts`.
+- [x] `#/models` : boîtes à moustaches par métrique avec la position de chaque stratégie, model cards, calibration avec
+  diagonale. (R21) — Preuve : `e2e/models.spec.ts` (classement OOS avec statut et période, une boîte par métrique avec 5 repères, position de chaque stratégie en formes distinctes, card par modèle non supprimé, `<details>` segments et features, calibration avec diagonale et un point par classe, « Pas de champion »), `models.test.ts`.
+- [x] `#/health` : ticker à `S' − 4` jours ouvrés → périmé (horloge injectée) ; section absente → « — » ; mention des
+  avertissements tronqués. (R22) — Preuve : `e2e/health.spec.ts` (horloge figée : 3 séances → « À jour », 4 séances → « Périmé » ; run du 20/11 sans `validate` ni `paper` → « — » ; « 30 avertissements non affichés » ; « Échec (code 1) » ; fixture `empty`), `health.test.ts`.
+- [x] `npm run test:e2e` passe sur la fixture `m3` pour toutes les routes, à 375 px compris. (R9, R25) — Preuve : `npm run test:e2e` → 183 passed (desktop 156, mobile 19, base 8) : `mobile.spec.ts` (4 routes M3 sans débordement à 375 px, cibles ≥ 44 px, navigation dans 375 px), `a11y.spec.ts` (contraste, 4 routes, 2 thèmes), `base.spec.ts`, `loading.spec.ts`, `empty.spec.ts`, `disclaimer.spec.ts` ; e2e exécutés en CI (`ci.yml`).
 
 ## Hors périmètre
 - Calcul d'indicateurs, de métriques ou de signaux côté client : tout vient de l'export (F08).
@@ -220,8 +226,9 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 - Déploiement Pages et workflows (F10).
 
 ## Dépendances introduites (à justifier dans `plan.md`)
-- `lightweight-charts` (dépendance, M1) : chandeliers, volume, overlays, marqueurs.
-- `uplot` (dépendance, M3) : courbes d'equity, drawdown, calibration.
+- `lightweight-charts` (dépendance, M1) : chandeliers, volume, overlays, marqueurs ; en M3, courbes d'equity et de
+  drawdown (ADR 0006).
+- Pas de `uplot` (prévu à l'origine pour M3) : boîtes à moustaches et calibration en SVG inline (ADR 0006).
 - `vitest` (devDependency) : tests unitaires de `lib/`.
 - `@playwright/test` et `@axe-core/playwright` (devDependencies) : e2e, contraste.
 - `lighthouse` (devDependency) : mesure R26 à la vérification.
@@ -250,6 +257,23 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 - **Q8** Locale `fr-FR`, dates `JJ/MM/AAAA`, devise affichée en `$`.
 - **Q9** Thème à trois états (clair, sombre, système par défaut), mémorisé dans `localStorage`.
 - **Q10** Ticker : période par défaut 6M ; SMA20 et SMA50 actives, SMA200 et Bollinger inactives ; panneau RSI affiché.
+
+## Décisions M3 (validées le 2026-12-07, plan M3)
+- **Q11** Graphiques M3 : `lightweight-charts` pour l'equity et le drawdown, SVG inline pour les boîtes à moustaches et
+  la calibration ; `uplot` n'est pas ajouté (ADR 0006, amendement de R2).
+- **Q12** Leaderboard OOS de Models : baselines de `reference` et tous les modèles non supprimés, avec leur statut.
+- **Q13** Une boîte à moustaches par métrique dont les cinq percentiles sont non nuls, dans l'ordre du contrat.
+- **Q14** Fixture `m3` du dashboard construite sur les prix de `m1-signals`, portefeuilles simulés par le moteur.
+- **Q15** Navigation Vue d'ensemble / Portefeuilles / Modèles / Santé dans l'en-tête.
+- **Q16** Répartition : poids du cash = `cash / equity`, positions dans l'ordre du fichier puis cash.
+
+## Amendement M3 (validé le 2026-12-07, smoke test T43)
+- **Q17** Libellé du modèle (Définitions) : `model_id` nul n'est plus toujours « baseline » (R13 initial). Constat T43
+  sur les données réelles : `lgbm_dir5` sans champion affichait « Modèle : baseline » (Overview, signal du jour) alors
+  que c'est une stratégie de type modèle, et « modèle — » dans les marqueurs Ticker (R17) pour la même valeur. Une seule
+  règle, fondée sur `manifest.strategies[].kind`, s'applique à R13, R17, R18 et au modèle courant de `#/portfolio/:id`
+  (R20). Effet sur M1 (R17) : une stratégie connue sans `model_id` affiche « baseline » ou « aucun champion » au lieu
+  de « — ».
 
 ## Questions ouvertes
 Aucune.

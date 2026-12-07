@@ -8,11 +8,18 @@ prix synthétiques seedés, rapports de run et signaux de `tests/fixtures/export
 - `m1` : AAPL (300 séances, dates des signaux incluses), BRK.B (150 séances : `sma200`
   entièrement nulle, symbole à point), NVDA (cours sous 1 $), SPY (benchmark), rapports de run ;
 - `m1-signals` : `m1` + signaux (BUY le 2026-11-20 et SELL le 2026-11-23 sur AAPL ; BUY de la
-  baseline `sma_cross` à confiance `null` sur NVDA le 2026-11-23, F07 R17).
+  baseline `sma_cross` à confiance `null` sur NVDA le 2026-11-23, F07 R17) ;
+- `m3` (F09 T27) : prix de `m1`, stratégies de `export_m3_fixture.STRATEGIES` et toutes les
+  sources M3 : portefeuilles simulés par le moteur F04 (`buy_hold_spy` sans séance, `lgbm_dir5`
+  avec un `model_switch` vers le champion et plus de 250 trades), registre (modèle supprimé,
+  champion, candidat ; cards à 10 classes de calibration), `baselines.json`, signaux des
+  2026-11-20 et 2026-11-23 (signal ML AAPL expliqué par 5 contributions, signal ML NVDA et
+  baselines sans explication), rapports de run (section `paper` sur le plus récent, 130
+  avertissements qualité).
 
-Aucun jeu ne contient de source M3 (F08) : `models.json` vide (`reference: null`,
+Les jeux M1 ne contiennent aucune source M3 : `models.json` vide (`reference: null`,
 `families: []`), `leaderboard` et `strategies` vides, `runs[].paper` à `null`, aucun
-`portfolios/`. Le jeu `m3` (portefeuilles, registre) relève de F09.
+`portfolios/`.
 
 Régénération : `uv run python tests/dashboard_fixtures.py` (`--check` : code 1 si périmé).
 """
@@ -29,16 +36,32 @@ from typing import Final
 
 import numpy as np
 
-from synthetic import NO_BACKTEST, NO_STRATEGIES, synthetic_prices
-from tradinghelper.config import UniverseConfig
+from export_m3_fixture import STRATEGIES as M3_STRATEGIES
+from export_m3_fixture import baselines as m3_baselines
+from synthetic import (
+    NO_BACKTEST,
+    NO_STRATEGIES,
+    simulate_portfolio,
+    synthetic_model_card,
+    synthetic_portfolio,
+    synthetic_prices,
+)
+from tradinghelper.config import StrategiesConfig, UniverseConfig
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.export.dashboard import Sources, render_files, replace_dir
-from tradinghelper.schemas import PricesFile, RunReport, SignalsFile
+from tradinghelper.schemas import (
+    PortfolioFile,
+    PricesFile,
+    Registry,
+    RunReport,
+    SignalsFile,
+)
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[1]
 FIXTURES_DIR: Final = REPO_ROOT / "dashboard" / "tests" / "fixtures"
 SOURCES_DIR: Final = Path(__file__).resolve().parent / "fixtures" / "export"
-FIXTURE_NAMES: Final = ("empty", "m1", "m1-signals")
+M1_FIXTURE_NAMES: Final = ("empty", "m1", "m1-signals")
+FIXTURE_NAMES: Final = (*M1_FIXTURE_NAMES, "m3")
 REGENERATE: Final = "régénérer avec `uv run python tests/dashboard_fixtures.py`"
 
 FROZEN_NOW: Final = datetime(2026, 11, 23, 22, 50, tzinfo=UTC)  # après la clôture : S = 2026-11-23
@@ -97,20 +120,182 @@ def _signals() -> list[SignalsFile]:
     return sorted(files, key=lambda file: file.date)
 
 
+# --- Jeu `m3` (F09 T27) --------------------------------------------------------------------------
+
+FAMILY: Final = "lgbm_dir5"
+DELETED_SESSION: Final = date(2026, 10, 2)
+SWITCH_DATE: Final = date(2026, 10, 30)  # promotion du champion
+CANDIDATE_SESSION: Final = date(2026, 11, 20)
+CHAMPION_CARD: Final = synthetic_model_card(FAMILY, SWITCH_DATE, h6="ab12cd")
+CANDIDATE_CARD: Final = synthetic_model_card(FAMILY, CANDIDATE_SESSION, h6="0f0f0f")
+DELETED_ID: Final = f"{FAMILY}_{DELETED_SESSION:%Y%m%d}_000001"
+QUALITY_WARNINGS: Final = 130  # > MAX_QUALITY_WARNINGS (100) : 30 non affichés
+EXPLANATION: Final = (
+    ("rsi_14", 0.0812), ("ret_20d", -0.0541), ("sma_ratio_50", 0.0377),
+    ("volume_z_20", -0.0215), ("bb_width_20", 0.0098),
+)  # fmt: skip
+
+
+def _m3_portfolios(prices: dict[str, PricesFile]) -> dict[str, PortfolioFile]:
+    """Portefeuilles des stratégies de la config M3, simulés par le moteur sur les prix du jeu
+    (ordre de la config) ; `lgbm_dir5` figuré par un random trader renommé, avec un
+    `model_switch` (modèle supprimé → champion)."""
+    entries = {entry.id: entry for entry in M3_STRATEGIES.strategies}
+    ml = synthetic_portfolio(prices, seed=7, p_trade=0.6, strategy_id=FAMILY)
+    switch = {"date": SWITCH_DATE.isoformat(), "type": "model_switch", "symbol": None,
+              "value": None, "from_model_id": DELETED_ID,
+              "to_model_id": CHAMPION_CARD.model_id}  # fmt: skip
+    data = ml.model_dump(mode="json")
+    data["events"] = sorted([*data["events"], switch], key=lambda event: event["date"])
+    pending = PortfolioFile.model_validate(
+        {"schema_version": 1, "strategy_id": "buy_hold_spy", "inception": "2026-11-24",
+         "initial_capital": 10000.0, "seed": None, "as_of": None, "cash": 10000.0,
+         "positions": [], "equity_curve": [], "trades": [], "pending_orders": [], "events": []}
+    )  # fmt: skip
+    return {
+        "buy_hold": simulate_portfolio(entries["buy_hold"], prices),
+        "buy_hold_spy": pending,
+        "random_s42": simulate_portfolio(entries["random_s42"], prices),
+        "sma_cross": simulate_portfolio(entries["sma_cross"], prices),
+        FAMILY: PortfolioFile.model_validate(data),
+    }
+
+
+def _promotion(evaluated_on: date, *, promoted: bool, percentile: float) -> dict[str, object]:
+    return {"evaluated_on": evaluated_on.isoformat(), "promoted": promoted,
+            "random_percentile": percentile, "common_period": None, "sharpe_common": None,
+            "champion_sharpe_common": None, "refresh": False,
+            "failed": [] if promoted else ["beats_champion"]}  # fmt: skip
+
+
+def _m3_registry() -> Registry:
+    champion, candidate = CHAMPION_CARD.model_id, CANDIDATE_CARD.model_id
+    models = [
+        {"model_id": DELETED_ID, "session": DELETED_SESSION.isoformat(), "status": "retired",
+         "deleted": True,
+         "promotion": _promotion(DELETED_SESSION, promoted=True, percentile=0.8)},
+        {"model_id": champion, "session": SWITCH_DATE.isoformat(), "status": "champion",
+         "deleted": False,
+         "promotion": _promotion(SWITCH_DATE, promoted=True, percentile=0.93)},
+        {"model_id": candidate, "session": CANDIDATE_SESSION.isoformat(),
+         "status": "candidate", "deleted": False,
+         "promotion": _promotion(CANDIDATE_SESSION, promoted=False, percentile=0.61)},
+    ]  # fmt: skip
+    history = [
+        {"session": DELETED_SESSION.isoformat(), "family": FAMILY, "from_model_id": None,
+         "to_model_id": DELETED_ID},
+        {"session": SWITCH_DATE.isoformat(), "family": FAMILY, "from_model_id": DELETED_ID,
+         "to_model_id": champion},
+    ]  # fmt: skip
+    return Registry.model_validate(
+        {"schema_version": 1, "families": {FAMILY: {"champion": champion, "models": models}},
+         "history": history}
+    )  # fmt: skip
+
+
+def _signal(
+    strategy_id: str,
+    symbol: str,
+    action: str,
+    *,
+    weight: float,
+    confidence: float | None = None,
+    explain: bool = False,
+) -> dict[str, object]:
+    ml = strategy_id == FAMILY
+    return {
+        "strategy_id": strategy_id, "symbol": symbol, "action": action,
+        "confidence": confidence, "target_weight": weight, "horizon_days": 5 if ml else None,
+        "model_id": CHAMPION_CARD.model_id if ml else None,
+        "explanation": [{"feature": f, "contribution": c} for f, c in EXPLANATION]
+        if explain else None,
+    }  # fmt: skip
+
+
+def _m3_signals() -> list[SignalsFile]:
+    """Signaux des stratégies de la config M3, triés par `(strategy_id, symbol)` (F07 R11)."""
+    days = {
+        date(2026, 11, 20): [
+            _signal("lgbm_dir5", "AAPL", "BUY", weight=0.15, confidence=0.61),
+            _signal("sma_cross", "NVDA", "BUY", weight=0.5),
+        ],
+        LAST_SESSION: [
+            _signal("buy_hold", "AAPL", "HOLD", weight=0.3333),
+            _signal("buy_hold", "BRK.B", "HOLD", weight=0.3333),
+            _signal("buy_hold", "NVDA", "HOLD", weight=0.3333),
+            _signal("lgbm_dir5", "AAPL", "BUY", weight=0.15, confidence=0.64, explain=True),
+            _signal("lgbm_dir5", "BRK.B", "HOLD", weight=0.0, confidence=0.52),
+            _signal("lgbm_dir5", "NVDA", "SELL", weight=0.0, confidence=0.71),
+            _signal("random_s42", "NVDA", "BUY", weight=0.5),
+            _signal("sma_cross", "AAPL", "HOLD", weight=0.0),
+        ],
+    }
+    files = []
+    for day, rows in days.items():
+        stamp = f"{day.isoformat()}T22:45:00Z"
+        data = {"schema_version": 1, "date": day.isoformat(), "generated_at": stamp}
+        files.append(SignalsFile.model_validate({**data, "signals": rows}))
+    return files
+
+
+def _m3_reports() -> list[RunReport]:
+    """Rapports de `m1` ; le plus récent gagne une section `paper` et 130 avertissements."""
+    latest, *older = _reports()
+    data = latest.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    symbols = ("AAPL", "BRK.B", "NVDA")
+    sessions = NyseCalendar().sessions(date(2026, 1, 2), LAST_SESSION)
+    data["validate"][-1]["warnings"] = [
+        {"symbol": symbols[i % 3], "rule": "large_move", "start": sessions[i].isoformat(),
+         "end": sessions[i].isoformat(), "value": round(0.2 + 0.001 * i, 4)}
+        for i in range(QUALITY_WARNINGS)
+    ]  # fmt: skip
+    results = [
+        {"strategy_id": sid, "status": "pending_inception" if sid == "buy_hold_spy"
+         else "advanced", "sessions": 0 if sid == "buy_hold_spy" else 1,
+         "as_of": None if sid == "buy_hold_spy" else LAST_SESSION.isoformat(),
+         "model_id": CHAMPION_CARD.model_id if sid == FAMILY else None, "error": None}
+        for sid in sorted(entry.id for entry in M3_STRATEGIES.strategies)
+    ]  # fmt: skip
+    data["paper"] = [
+        {"started_at": "2026-11-23T22:40:00Z", "finished_at": "2026-11-23T22:41:30Z",
+         "duration_s": 90.0, "exit_code": 0, "signal_date": LAST_SESSION.isoformat(),
+         "signals_written": True, "strategies": results}
+    ]  # fmt: skip
+    return [RunReport.model_validate(data), *older]
+
+
+def _m3_sources(calendar: NyseCalendar) -> Sources:
+    prices = _prices(calendar)
+    signals = _m3_signals()
+    return Sources(
+        prices=prices,
+        reports=_m3_reports(),
+        signals=signals,
+        portfolios=_m3_portfolios(prices),
+        latest_signals=signals[-1],
+        baselines=m3_baselines(),
+        registry=_m3_registry(),
+        cards={card.model_id: card for card in (CHAMPION_CARD, CANDIDATE_CARD)},
+    )
+
+
 def render_fixture(name: str) -> dict[str, bytes]:
     """Fichiers d'export du jeu `name`, rendus en mémoire."""
     calendar = NyseCalendar()
+    strategies: StrategiesConfig = NO_STRATEGIES
     if name == "empty":
         sources = Sources(prices={}, reports=[], signals=[])
     elif name == "m1":
         sources = Sources(prices=_prices(calendar), reports=_reports(), signals=[])
     elif name == "m1-signals":
         sources = Sources(prices=_prices(calendar), reports=_reports(), signals=_signals())
+    elif name == "m3":
+        sources, strategies = _m3_sources(calendar), M3_STRATEGIES
     else:
         raise ValueError(f"fixture inconnue : {name}")
     return render_files(
         fixture_universe(),
-        NO_STRATEGIES,
+        strategies,
         NO_BACKTEST,
         sources,
         calendar=calendar,

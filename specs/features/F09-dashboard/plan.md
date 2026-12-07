@@ -1,9 +1,9 @@
 # Plan — F09 Dashboard GitHub Pages
 
 > Généré par `/spec-plan`. À relire et valider avant `/spec-tasks`.
-> **Portée** : ce plan détaille les exigences `[M1]` (R1–R12, R14–R17, R23–R26). Les exigences `[M3]` (R13, R18–R22)
-> ne sont qu'esquissées : leur conception dépend des pré-requis de contrat listés dans la spec (formats
-> `portfolios/*` et `models.json`, extension de `health.runs`). Le plan sera complété avant le découpage des tâches M3.
+> **Portée** : les sections jusqu'à « Questions pour l'humain » détaillent les exigences `[M1]` (R1–R12, R14–R17,
+> R23–R26). Les exigences `[M3]` (R13, R18–R22) sont détaillées dans la section **Plan M3** en fin de fichier
+> (2026-12-07), une fois les pré-requis de contrat réglés par F08 M3.
 
 ## Résumé de l'approche
 F09 remplace la page « Hello » de F00 par une application Preact monopage qui lit **uniquement** les fichiers de
@@ -269,3 +269,266 @@ Le routeur maison et l'absence de bibliothèque d'état sont des choix locaux, r
 
 ## Questions pour l'humain
 Aucune pour M1.
+
+---
+
+# Plan M3 — pages Portfolios, Portfolio, Models, Health et sections M3 (R13, R18–R22)
+
+> Rédigé le 2026-12-07 après F08 M3 (✔️ Done, PR #31) : les pré-requis de contrat de la spec sont réglés (contrat §7 :
+> `portfolios/{strategy_id}.json`, `models.json`, `overview.leaderboard` / `latest_signals` / `kpis`,
+> `manifest.strategies`, `health.runs[].paper`). Les types TS correspondants existent déjà (`src/types/export_*.ts`).
+> Ce plan complète les esquisses M1 ; les décisions M1 restent valables.
+
+## Résumé de l'approche M3
+Même découpage qu'en M1 : logique dans `src/lib/` (pur, Vitest), rendu dans `src/pages/` et `src/components/`,
+graphiques dans `src/charts/` chargés par `import()` dynamique. Aucun calcul de métrique côté client (P2, Hors
+périmètre) : les seules transformations sont des mises en forme d'affichage prévues par la spec (base 100, poids du cash,
+tri, filtres, géométrie des boîtes à moustaches).
+
+1. **Routes** : `parseHash` reconnaît `#/portfolios`, `#/portfolio/:id`, `#/models`, `#/health` ; l'en-tête gagne une
+   navigation (Vue d'ensemble, Portefeuilles, Modèles, Santé) avec `aria-current="page"`. Un `id` absent de
+   `manifest.strategies` → « Page introuvable » (R20).
+2. **Overview (R13)** : KPIs (meilleure stratégie sur 30 jours, equity de chaque stratégie), leaderboard (baselines et
+   modèles distingués par un badge et l'ordre : modèles puis baselines, P3), derniers signaux filtrables par stratégie,
+   action et symbole (`lib/signals.ts`). Chaque ligne du leaderboard mène à `#/portfolio/:id`. Toujours aucun
+   `tickers/*` chargé (R2).
+3. **Ticker (R18)** : la fiche « Signal du jour » lit `overview.latest_signals` (Q4, `overview.json` déjà en cache si
+   l'Overview a été visitée) ; contributions de l'explication en barres horizontales HTML/CSS (signe + valeur, pas
+   seulement la couleur, R8).
+4. **Portfolios (R19)** : charge les `portfolios/*.json` de toutes les stratégies du manifest. Graphique : equity base 100
+   (une ligne par stratégie, baselines en tirets, modèles en trait plein, P3) et, dans un second panneau, le drawdown
+   exporté. Tableau des métriques live (`metrics` du fichier, formatées, aucune recalculée). Une stratégie sans séance
+   (`as_of: null`) figure dans la légende et le tableau avec « Pas encore de séance ».
+5. **Portfolio (R20)** : equity (montants) avec les `model_switch` en marqueurs annotés (« ancien → nouveau modèle »)
+   et listés dans un tableau accessible ; répartition actuelle (positions `weight` + cash = `cash / equity`) en tableau et
+   barre empilée ; journal des trades par date décroissante, avec « 250 derniers trades sur N » si `trades_total` dépasse
+   le nombre exporté ; ordres en attente s'il y en a.
+6. **Models (R21)** : leaderboard OOS (Sharpe, CAGR, MaxDD, percentile random) des baselines (`reference.baselines`) et
+   des modèles non supprimés (`card.metrics_oos.financial`, `promotion.random_percentile`), avec statut ; boîtes à
+   moustaches SVG (P5–P95, P25–P75, médiane) par métrique avec la position de chaque stratégie ; model cards ; courbe de
+   calibration SVG avec diagonale. Périodes affichées (référence : `reference.period` ; modèle : `oos_period`), car elles
+   diffèrent (risque F08).
+7. **Health (R22)** : fraîcheur par ticker recalculée dans le navigateur (`sessionsBehind`, comme R6), tableau des runs
+   (une ligne par séance, une cellule par étape `ingest` / `validate` / `paper` : code de sortie + compteurs, « — » si
+   `null`), avertissements qualité avec « N avertissements non affichés ».
+8. **Fixture `m3`** (`tests/dashboard_fixtures.py`) : jeu `m1-signals` + portefeuilles simulés par le moteur F04 sur les
+   prix de la fixture (`simulate_portfolio`, F08 T38), registre (champion avec `model_switch`, candidat, modèle
+   supprimé), `baselines.json`, `latest.json` avec explication, rapports de run avec section `paper` et plus de 100
+   avertissements. Validée par `pytest` comme les autres jeux (R24).
+
+### Graphiques : lightweight-charts pour les séries temporelles, SVG pour le reste (Q11, ADR 0006)
+La spec et `02-architecture.md` prévoyaient `uPlot` pour les courbes. Décision : **ne pas l'ajouter** :
+
+- les courbes d'equity et de drawdown sont des séries **datées** (jours de séance), exactement ce que
+  `lightweight-charts` (déjà dépendance, déjà thémé, déjà testé par attributs `data-*`) sait tracer : plusieurs
+  `LineSeries` avec `LineStyle.Dashed` pour les baselines, second panneau pour le drawdown, marqueurs natifs pour les
+  `model_switch` ; dates en chaînes `YYYY-MM-DD` comme en M1, sans fuseau ;
+- la calibration (≤ 10 points, axe `p` non temporel) et les boîtes à moustaches (5 percentiles) sont des dessins
+  statiques minuscules : SVG inline comme les sparklines (Q7), accessibles (`<title>`, `aria-label`) et testables dans le
+  DOM, là où un canvas ne l'est pas.
+
+Gain : aucune dépendance ajoutée, un seul moteur de graphique à thémer et tester, Models et Health sans graphique canvas.
+Conséquences : ADR 0006 (dérogation à `02-architecture.md`), amendement de la spec (« Dépendances introduites » : `uplot`
+retiré ; R2 : `lightweight-charts` chargé par import dynamique « depuis les pages à graphique (Ticker, Portfolios,
+Portfolio) », toujours absent du bundle initial). Le chunk `priceChart-*` reste propre au Ticker ; Vite place
+`lightweight-charts` dans un chunk partagé, chargé seulement par ces pages.
+
+Alternative rejetée : `uplot` (≈ 20 Ko gzip) pour equity, drawdown et calibration, chargé à la demande ; mêmes
+pages, même découpage, attributs `data-*` exposés de la même façon.
+
+## Vérification constitution (M3)
+| Principe | Impact | Comment il est respecté |
+|---|---|---|
+| P1 | Faible | Aucun signal ni indicateur calculé : signaux, explications, equity et drawdown affichés tels qu'exportés. |
+| P2 | Moyen | Aucune métrique recalculée : `metrics`, `metrics_oos`, percentiles, `random_percentile` et drawdown viennent des fichiers. Seules transformations d'affichage : base 100 (exigée par R19), poids du cash `cash / equity` (part de la répartition, R20), géométrie des boîtes. Revue : aucun `Math.std`/moyenne/max cumulatif dans `lib/` (test de structure `lib/noMetrics.test.ts` sur les sources M3). |
+| P3 | **Fort** | Baselines présentes et distinguées : badge « baseline » et ordre dans le leaderboard de l'Overview et de Models, tirets sur Portfolios, points de couleur et forme distinctes sur les boîtes. Tests e2e sur `m3` : chaque baseline de la fixture apparaît sur `#/`, `#/portfolios`, `#/models`. |
+| P4 | Moyen | Fixture `m3` déterministe (moteur F04 sur prix seedés, horloge et `git_sha` figés), vérifiée par `--check` en `pytest`. Aucune dépendance ajoutée (Q11, ADR 0006). |
+| P5 | Moyen | Types générés depuis `schemas/` ; fixture `m3` validée par `jsonschema` ; `dashboard/public/data/` non commité. |
+| P6 | Faible | Portfolios charge un fichier par stratégie (≤ 200 Ko chacun, F08 R19), à la demande ; Overview inchangée côté bundle (graphiques hors bundle initial), Lighthouse remesuré sur `m3` à la vérification. CI : quelques specs e2e de plus (< 1 min). |
+| P7 | Moyen | Fichier de portefeuille absent ou invalide → `ErrorPanel` nommant le fichier sur la page concernée, les autres pages restent utilisables ; stratégie sans séance, famille sans champion, `reference: null`, percentile `null` → états vides ou « — », jamais d'exception. |
+| P8 | **Fort** | Chaque signal (Overview, fiche Ticker) affiche confiance, `model_id` (« baseline » si `null`) et `sharpe_oos` ; bandeau statique sur les 4 nouvelles routes (`e2e/disclaimer.spec.ts` étendu). |
+| P9 | **Fort** | TypeScript strict, ESLint `strictTypeChecked`, nouveaux modules `lib/` testés par Vitest, e2e sur la fixture `m3` (desktop, mobile 375 px, base `/TradingHelper/`). |
+
+## Fichiers (M3)
+| Fichier | Action | Rôle |
+|---|---|---|
+| `dashboard/src/lib/routes.ts` | modifier | Routes `portfolios`, `portfolio` (`id` décodé, comparé tel quel), `models`, `health` ; `portfolioHash(id)`, `NAV_ITEMS` (R1, R20). |
+| `dashboard/src/lib/signals.ts` | créer | Options des filtres (stratégies, actions, symboles triés, uniques), filtrage combiné, signaux d'un symbole, libellé modèle (« baseline » si `null`) (R13, R18). |
+| `dashboard/src/lib/leaderboard.ts` | créer | Ordre d'affichage (modèles puis baselines, puis `strategy_id`), lignes KPI (R13, P3). |
+| `dashboard/src/lib/base100.ts` | créer | Base 100 d'une colonne d'equity (`null` si vide ou première valeur ≤ 0) (R19, R23). |
+| `dashboard/src/lib/portfolio.ts` | créer | Répartition positions + cash (`cash / equity`), trades par date décroissante (ordre stable), annotations `model_switch`, mention de troncature (R20). |
+| `dashboard/src/lib/models.ts` | créer | Lignes du leaderboard OOS (baselines + modèles non supprimés), métriques à boîte (percentiles complets), positions des stratégies, échelle et géométrie d'une boîte, points de calibration (R21). |
+| `dashboard/src/lib/health.ts` | créer | Lignes de fraîcheur (retard calculé, `last_date: null` → « — »), statut par étape d'un run (`ok` / `échec` / absent), libellé des avertissements tronqués (R22). |
+| `dashboard/src/lib/format.ts` | modifier | `formatRatio` (Sharpe, bêta : 2 décimales signées si besoin), `formatCount`, libellés de métriques (`METRIC_LABELS`) (R11). |
+| `dashboard/src/lib/*.test.ts` | créer / modifier | Tests Vitest des modules ci-dessus ; `routes.test.ts` : les routes M3 ne sont plus introuvables (R23). |
+| `dashboard/src/components/Header.tsx` | modifier | Navigation (4 liens, `aria-current`), tient sur 375 px (R1, R8, R9). |
+| `dashboard/src/components/Badge.tsx` | créer | Badge « baseline » / « modèle » / statut (texte, pas seulement couleur, R8, P3). |
+| `dashboard/src/components/SignalsTable.tsx` | créer | Tableau de signaux + filtres (sélecteurs masqués sans option, R4) (R13). |
+| `dashboard/src/components/Explanation.tsx` | créer | Barres de contributions signées (R18). |
+| `dashboard/src/components/BoxPlot.tsx`, `CalibrationChart.tsx` | créer | SVG inline avec `<title>` et `aria-label`, couleurs des variables CSS (R21). |
+| `dashboard/src/pages/Overview.tsx` | modifier | KPIs, leaderboard, signaux (R13). |
+| `dashboard/src/pages/Ticker.tsx` | modifier | Fiche « Signal du jour » depuis `overview.json` (R18). |
+| `dashboard/src/pages/Portfolios.tsx`, `Portfolio.tsx`, `Models.tsx`, `Health.tsx` | créer | Pages M3 (R19–R22). |
+| `dashboard/src/charts/lineChart.ts` | créer | Enveloppe `lightweight-charts` des séries d'equity / drawdown : lignes multiples, tirets pour les baselines, marqueurs `model_switch`, thème ; état en `data-*` (`data-series`, `data-first-values`, `data-styles`, `data-switches`). Importé dynamiquement. |
+| `dashboard/src/App.tsx` | modifier | Aiguillage des 4 routes. |
+| `dashboard/src/style.css` | modifier | Navigation, badges, barres d'explication et de répartition, SVG ; palette de séries (≥ 6 couleurs AA sur les deux fonds). |
+| `dashboard/e2e/support.ts` | modifier | `FixtureName` + `"m3"`. |
+| `dashboard/e2e/{portfolios,portfolio,models,health}.spec.ts` | créer | Critères M3 (R19–R22). |
+| `dashboard/e2e/{overview,ticker,routing,disclaimer,mobile,a11y,loading,base}.spec.ts` | modifier | `m3` : R13, R18 ; routes M3 livrées (plus « introuvables ») ; P8, 375 px, contraste, chargement à la demande et base sur les nouvelles routes. |
+| `tests/dashboard_fixtures.py` | modifier | Jeu `m3` (point 4) ; docstring. |
+| `tests/test_dashboard_fixtures.py` | modifier | `test_m3_sections_empty` limité aux jeux M1 ; `test_m3_fixture_content` (baselines, champion, `model_switch`, explication, `paper`, avertissements tronqués). |
+| `dashboard/tests/fixtures/m3/` | générer | Jeu commité (R24). |
+| `specs/adr/0006-graphiques-m3-sans-uplot.md` | créer | Dérogation à `02-architecture.md`. |
+| `specs/02-architecture.md`, `specs/features/F09-dashboard/spec.md` | modifié (2026-12-07) | `uPlot` retiré ; R2, « Dépendances introduites » et décisions Q11–Q16 amendés. |
+| `README.md`, `CLAUDE.md` | modifier | Pages du dashboard ; jeu `m3`. |
+
+## Interfaces / signatures (M3)
+```ts
+// src/lib/routes.ts
+export type Route =
+  | { page: "overview" } | { page: "ticker"; symbol: string }
+  | { page: "portfolios" } | { page: "portfolio"; id: string }   // id décodé, sans changement de casse
+  | { page: "models" } | { page: "health" } | { page: "not_found" };
+export function portfolioHash(id: string): string;               // `#/portfolio/${encodeURIComponent(id)}`
+export const NAV_ITEMS: readonly { page: "overview" | "portfolios" | "models" | "health"; hash: string; label: string }[];
+
+// src/lib/signals.ts
+export interface SignalFilters { strategy: string | null; action: "BUY" | "HOLD" | "SELL" | null; symbol: string | null }
+export function signalOptions(signals: readonly ExportSignal[]): { strategies: string[]; actions: string[]; symbols: string[] };
+export function filterSignals(signals: readonly ExportSignal[], f: SignalFilters): ExportSignal[];
+export function signalsForSymbol(signals: readonly ExportSignal[], symbol: string): ExportSignal[];
+export function modelLabel(modelId: string | null): string;      // « baseline » si null
+
+// src/lib/leaderboard.ts
+export function orderRows<T extends { strategy_id: string; kind: "baseline" | "model" }>(rows: readonly T[]): T[];
+
+// src/lib/base100.ts
+export function base100(equity: readonly number[]): number[] | null;   // equity[i] / equity[0] * 100
+
+// src/lib/portfolio.ts
+export interface AllocationRow { label: string; symbol: string | null; value: number; weight: number }  // cash : symbol null
+export function allocation(p: PortfolioExportFile): AllocationRow[];   // positions (ordre du fichier) puis cash
+export function tradesNewestFirst(trades: readonly PortfolioTrade[]): PortfolioTrade[];
+export function modelSwitches(events: readonly PortfolioEvent[]): { date: CivilDate; from: string | null; to: string }[];
+export function truncationNote(shown: number, total: number): string | null;   // « 250 derniers trades sur 7 257 »
+
+// src/lib/models.ts
+export interface OosRow { strategyId: string; kind: "baseline" | "model"; status: string | null;
+  sharpe: number | null; cagr: number | null; maxDrawdown: number | null; randomPercentile: number | null;
+  period: [CivilDate, CivilDate] }
+export function oosRows(models: ModelsFile): OosRow[];             // baselines + modèles non supprimés (P3)
+export function boxMetrics(models: ModelsFile): MetricName[];      // métriques aux 5 percentiles non nuls, ordre du contrat
+export interface Box { p5: number; p25: number; p50: number; p75: number; p95: number }
+export function boxScale(box: Box, points: readonly number[]): { min: number; max: number };  // inclut les points hors boîte
+export function toX(value: number, scale: { min: number; max: number }, width: number): number;
+
+// src/lib/health.ts
+export interface FreshnessRow { symbol: string; lastDate: CivilDate | null; behind: number | null; stale: boolean }
+export function freshnessRows(tickers: readonly HealthTicker[], today: CivilDate): FreshnessRow[];
+export type StepStatus = { kind: "absent" } | { kind: "ok" | "failed"; exitCode: 0 | 1; summary: string };
+export function stepStatus(run: HealthRun, step: "ingest" | "validate" | "paper"): StepStatus;
+
+// src/charts/lineChart.ts   (importé dynamiquement par Portfolios et Portfolio)
+export interface LineSeriesInput { id: string; kind: "baseline" | "model"; dates: readonly CivilDate[]; values: readonly number[] }
+export interface LineChart {
+  setSeries(main: readonly LineSeriesInput[], lower?: readonly LineSeriesInput[]): void;  // lower : panneau drawdown
+  setSwitches(switches: readonly { date: CivilDate; label: string }[]): void;
+  setTheme(theme: "light" | "dark"): void;
+  destroy(): void;
+}
+export function createLineChart(container: HTMLElement, opts: { valueFormat: "base100" | "amount" }): LineChart;
+```
+```python
+# tests/dashboard_fixtures.py
+FIXTURE_NAMES = ("empty", "m1", "m1-signals", "m3")
+# m3 : sources de m1-signals + M3_STRATEGIES (buy_hold, buy_hold_spy inactif sans séance, random_s42, sma_cross,
+# lgbm_dir5) ; portefeuilles simulate_portfolio / synthetic_portfolio sur _prices() ; lgbm_dir5 avec model_switch ;
+# registre : modèle supprimé, champion, candidat (synthetic_model_card, calibration 10 classes) ; baselines_data ;
+# latest.json du 2026-11-23 (signal ML AAPL avec 5 contributions, signaux de baselines sans explication) ;
+# rapports de run : section paper sur le plus récent, absente sur l'autre, 130 avertissements qualité (30 tronqués).
+```
+
+## Traçabilité exigences M3 → design → tests
+| Exigence | Élément de design | Test(s) prévu(s) |
+|---|---|---|
+| R1 (M3) | `routes.ts`, `NAV_ITEMS`, `Header.tsx`, `App.tsx` | `routes.test.ts::parseHash` (4 routes M3, `portfolio/<id>` décodé, id vide → introuvable) ; `e2e/routing.spec.ts` (liens profonds M3 rechargés ; `#/portfolio/inconnu` → « Page introuvable » ; navigation) |
+| R2 (M3) | Chargement à la demande, import dynamique de `lineChart` | `e2e/loading.spec.ts` (Overview `m3` sans `tickers/*` ni `portfolios/*` ; Models et Health sans chunk `lightweight-charts` ; `?v=` sur `portfolios/*`) |
+| R4 (M3) | États vides (sans séance, sans champion, `reference: null`, sans avertissement) | `models.test.ts`, `health.test.ts` ; `e2e/empty.spec.ts` (`m1` : routes M3 en états vides, sans erreur) |
+| R5, R9 (M3) | Bandeau statique, CSS mobile | `e2e/disclaimer.spec.ts` et `e2e/mobile.spec.ts` étendus aux 4 routes sur `m3` (`scrollWidth <= 375`, cibles 44 px) |
+| R8 (M3) | Badges texte, tirets, barres signées, focus | `e2e/a11y.spec.ts` (contraste axe sur les 4 routes, deux thèmes ; filtres au clavier) |
+| R11 (M3) | `formatRatio`, `METRIC_LABELS` | `format.test.ts` (Sharpe `1,17`, `−0,42`, `null` → `—`) |
+| R13 | `Overview.tsx`, `SignalsTable.tsx`, `lib/signals.ts`, `lib/leaderboard.ts` | `signals.test.ts` (options, filtres combinés, `modelLabel`), `leaderboard.test.ts` ; `e2e/overview.spec.ts` (`m3` : KPIs, 4 baselines + modèle, filtres stratégie/action/symbole, confiance, modèle, `sharpe_oos`) |
+| R17 (M3) | inchangé (détail du marqueur depuis `manifest.strategies`) | `e2e/ticker.spec.ts` (`m3` : `model_id` du champion et `sharpe_oos` dans le détail) |
+| R18 | `Ticker.tsx`, `Explanation.tsx`, `signalsForSymbol` | `signals.test.ts::signalsForSymbol` ; `e2e/ticker.spec.ts` (`m3` : AAPL avec 5 contributions signées ; symbole à signal sans explication → « Pas d'explication disponible ») |
+| R19 | `Portfolios.tsx`, `base100.ts`, `lineChart.ts` | `base100.test.ts` (première valeur 100, vide → `null`) ; `e2e/portfolios.spec.ts` (`data-series` = stratégies avec séance, `data-first-values` tous à 100, `data-styles` tirets pour les baselines, métriques du tableau égales au fichier formaté, stratégie sans séance signalée) |
+| R20 | `Portfolio.tsx`, `lib/portfolio.ts`, `lineChart.ts` | `portfolio.test.ts` (répartition sommant à 1 à 1e-3 près, cash en dernier, trades décroissants et stables, `model_switch`, troncature) ; `e2e/portfolio.spec.ts` (`data-switches="1"` et ligne du tableau à la date, total des poids affiché 100 %, trades triés, `#/portfolio/inconnu` → introuvable) |
+| R21 | `Models.tsx`, `lib/models.ts`, `BoxPlot.tsx`, `CalibrationChart.tsx` | `models.test.ts` (lignes OOS baselines + modèles non supprimés, métriques à boîte, échelle incluant les points, `toX`) ; `e2e/models.spec.ts` (boîtes par métrique avec un point par stratégie, cards du champion et du candidat, calibration avec diagonale et 10 points) |
+| R22 | `Health.tsx`, `lib/health.ts` | `health.test.ts` (retard, `null` → « — », statut par étape, avertissements tronqués) ; `e2e/health.spec.ts` (horloge `S' + 4` → tickers périmés, `+ 3` → frais ; section absente → « — » ; « 30 avertissements non affichés ») |
+| R23 (M3) | Nouveaux modules `lib/` | `npm test` (deux fuseaux) |
+| R24 (M3) | Jeu `m3` | `test_dashboard_fixtures.py::test_fixtures_up_to_date[m3]`, `::test_fixtures_match_json_schemas[m3]`, `::test_m3_fixture_content` |
+| R25 (M3) | Specs e2e sur `m3` | `npm run test:e2e` (desktop, mobile, base) en CI |
+| R26 (M3) | Overview sans graphique ni portefeuille | `npm run lighthouse` relancé à la vérification (fixture `m1`, comme M1 ; mesure complémentaire sur `m3` notée) |
+
+## Dépendances ajoutées (M3)
+Aucune (`lightweight-charts` déjà présent, SVG inline). `uplot`, prévu par la spec d'origine, n'est pas ajouté (Q11).
+
+## Risques & mitigations (M3)
+- **Canvas non inspectable** : comme en M1, l'état tracé est exposé en `data-*` (`lineChart.ts`) et la logique est dans
+  `lib/`. Boîtes et calibration en SVG : vérifiables directement dans le DOM.
+- **Périodes différentes** (référence des baselines vs OOS des modèles, risque F08) : chaque ligne du leaderboard OOS
+  affiche sa période ; une note explique que les métriques ne sont pas sur la même fenêtre.
+- **Échelle des boîtes** : un point très éloigné écrase la boîte. `boxScale` englobe boîte et points ; testé avec des
+  valeurs extrêmes.
+- **Poids arrondis** : `weight` exporté à 4 décimales ; la somme affichée peut valoir 99,99 %. Le total affiché est la
+  somme des valeurs affichées, testée à 1e-3 près ; pas de « correction » de l'arrondi.
+- **Fichiers de portefeuilles multiples sur Portfolios** (5 × ≤ 200 Ko) : chargés en parallèle après le manifest ; un
+  échec sur l'un affiche `ErrorPanel` pour ce fichier et le reste de la page (P7).
+- **Navigation sur mobile** : 4 liens + titre + date + thème dans 375 px ; la navigation passe sur sa propre ligne
+  défilante si besoin, vérifiée par `e2e/mobile.spec.ts`.
+- **Tests M1 « introuvable »** : `routing.spec.ts` et `routes.test.ts` listaient `#/portfolios`, `#/models`, `#/health`,
+  `#/portfolio/buy_hold` comme introuvables ; ils sont réécrits dans la tâche des routes (comportement attendu par R1 :
+  « route `[M3]` non encore livrée »).
+
+## ADR (M3)
+**ADR 0006 — Graphiques M3 avec lightweight-charts et SVG, sans uPlot** : contexte
+(`02-architecture.md` prévoit uPlot), décision, conséquences (une dépendance de moins, R2 amendé), alternative rejetée. Rédigée : `specs/adr/0006-graphiques-m3-sans-uplot.md`.
+
+## Points validés (M3, 2026-12-07 ; décisions Q11–Q16 de la spec)
+1. **Graphiques** : `lightweight-charts` pour equity et drawdown, SVG inline pour boîtes à moustaches et calibration,
+   **sans `uplot`** (ADR 0006, amendement de R2 et de « Dépendances introduites »). Sinon, `uplot` comme prévu.
+2. **Leaderboard OOS de Models** : baselines de `reference` + **tous les modèles non supprimés** (≤ 6 par famille, avec
+   statut), et pas seulement les champions : sans champion (cas actuel du dépôt), la table ne montrerait aucun modèle.
+3. **Boîtes à moustaches** : une par métrique dont les 5 percentiles sont non nuls (jusqu'à 14), dans l'ordre du
+   contrat, avec la position des baselines et des modèles non supprimés ; pas seulement Sharpe, CAGR et MaxDD.
+4. **Fixture `m3` du dashboard** construite sur les prix de `m1-signals` (AAPL, BRK.B, NVDA, SPY, 300 séances) avec
+   des portefeuilles simulés par le moteur, et non copiée de `tests/fixtures/export/m3/` (prix différents, 38 séances,
+   pas d'explication ni de section `paper`).
+5. **Navigation** : liens Vue d'ensemble / Portefeuilles / Modèles / Santé dans l'en-tête de chaque page.
+6. **Répartition** : poids du cash affiché `cash / equity` (seule division faite côté client hors base 100), positions
+   dans l'ordre du fichier puis cash.
+
+## Amendement M3 : libellé du modèle (Q17, 2026-12-07)
+Constat du smoke test T43 : `modelLabel(null)` rendait « baseline » pour `lgbm_dir5` sans champion, et les marqueurs
+Ticker affichaient « — » pour la même valeur. Correction :
+
+```ts
+// src/lib/signals.ts — remplace modelLabel(modelId)
+export function modelLabel(modelId: string | null, kind: "baseline" | "model" | undefined): string;
+// modelId renseigné → modelId ; sinon kind "baseline" → « baseline », "model" → « aucun champion », undefined → « — »
+// src/lib/signals.ts — kind d'une stratégie du manifest (undefined si absente)
+export function strategyKind(manifest: ManifestFile, strategyId: string): "baseline" | "model" | undefined;
+```
+
+| Fichier | Action | Usage |
+|---|---|---|
+| `dashboard/src/lib/signals.ts` (+ test) | modifier | `modelLabel(modelId, kind)`, `strategyKind` (R13, R17, R18, Q17). |
+| `dashboard/src/components/SignalsTable.tsx`, `src/pages/Overview.tsx` | modifier | La table reçoit le manifest (ou une fonction `kindOf`) pour le libellé (R13). |
+| `dashboard/src/pages/Ticker.tsx` | modifier | Signal du jour (R18) et détail des marqueurs (R17) : même libellé. |
+| `dashboard/src/pages/Portfolio.tsx` | modifier | « Modèle » du portefeuille : même libellé (R20, Q17). |
+| `tests/dashboard_fixtures.py`, `dashboard/tests/fixtures/m3/` | modifier si besoin | Une stratégie `model` sans `model_id` dans `m3` pour l'e2e (sinon surcharge de route dans le test). |
+
+Tests : `signals.test.ts` (4 cas : id, baseline, aucun champion, inconnue) ; e2e `overview-m3.spec.ts`,
+`ticker-m3.spec.ts` (carte et marqueur), `portfolio.spec.ts` : stratégie `model` sans champion → « aucun champion »,
+jamais « baseline ». Constitution : P8 renforcé (le modèle affiché ne trompe plus sur la nature de la recommandation),
+P2 inchangé (aucun calcul, simple choix de libellé). Aucune dépendance.
+

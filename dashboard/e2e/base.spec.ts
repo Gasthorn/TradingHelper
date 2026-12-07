@@ -60,3 +60,25 @@ test("aucune requête de même origine hors de /TradingHelper/", async ({ page }
   expect(paths.filter((p) => !p.startsWith(BASE_PATH))).toEqual([]);
   expect(new URL(page.url()).pathname).toBe(BASE_PATH);
 });
+
+for (const [hash, title] of [
+  ["#/portfolios", "Portefeuilles"],
+  ["#/portfolio/lgbm_dir5", "lgbm_dir5"],
+  ["#/models", "Modèles"],
+  ["#/health", "Santé"],
+] as const) {
+  test(`${hash} (m3) se charge sous la base, sans requête hors de /TradingHelper/`, async ({ page }) => {
+    await useFixture(page, "m3");
+    const paths = sameOriginRequests(page);
+    await gotoRoute(page, hash);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    if (hash.startsWith("#/portfolio")) {
+      const chart = hash === "#/portfolios" ? "equity-chart" : "portfolio-chart";
+      await expect(page.getByTestId(chart)).toHaveAttribute("data-series", /\w/);
+    }
+
+    expect(paths.filter((p) => p.includes("/data/")).length).toBeGreaterThan(1);
+    expect(paths.filter((p) => !p.startsWith(BASE_PATH))).toEqual([]);
+  });
+}

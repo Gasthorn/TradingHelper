@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseHash, tickerHash } from "./routes";
+import { NAV_ITEMS, navPageOf, parseHash, portfolioHash, tickerHash } from "./routes";
 
 describe("tickerHash", () => {
   it.each(["AAPL", "BRK.B", "BRK-B"])("fait l'aller-retour avec parseHash pour %s", (symbol) => {
@@ -44,8 +44,69 @@ describe("parseHash — Ticker (R1, R14)", () => {
   });
 });
 
-describe("parseHash — routes inconnues ou non livrées en M1 (R1)", () => {
-  it.each(["#/inconnu", "#/portfolios", "#/portfolio/buy_hold", "#/models", "#/health", "#ticker/AAPL", "#/TICKER/AAPL"])(
+describe("parseHash — pages M3 (R1)", () => {
+  it.each([
+    ["#/portfolios", "portfolios"],
+    ["#/portfolios/", "portfolios"],
+    ["#/models", "models"],
+    ["#/health", "health"],
+  ] as const)("%j → %s", (hash, page) => {
+    expect(parseHash(hash)).toEqual({ page });
+  });
+
+  it("lit l'identifiant d'un portefeuille sans changer sa casse (R20)", () => {
+    expect(parseHash("#/portfolio/buy_hold")).toEqual({ page: "portfolio", id: "buy_hold" });
+    expect(parseHash("#/portfolio/Buy_Hold")).toEqual({ page: "portfolio", id: "Buy_Hold" });
+    expect(parseHash("#/portfolio/lgbm_dir5/")).toEqual({ page: "portfolio", id: "lgbm_dir5" });
+  });
+
+  it("décode un identifiant encodé", () => {
+    expect(parseHash("#/portfolio/a%20b")).toEqual({ page: "portfolio", id: "a b" });
+  });
+
+  it("refuse un identifiant vide, mal encodé ou un segment de trop", () => {
+    for (const hash of ["#/portfolio", "#/portfolio/", "#/portfolio/%20", "#/portfolio/%E0%A4%A", "#/portfolio/a/b"]) {
+      expect(parseHash(hash)).toEqual({ page: "not_found" });
+    }
+  });
+
+  it("refuse un segment de trop sur les pages sans paramètre", () => {
+    for (const hash of ["#/portfolios/buy_hold", "#/models/x", "#/health/x"]) {
+      expect(parseHash(hash)).toEqual({ page: "not_found" });
+    }
+  });
+});
+
+describe("portfolioHash", () => {
+  it.each(["buy_hold", "lgbm_dir5", "a b", "x/y"])("fait l'aller-retour avec parseHash pour %j", (id) => {
+    expect(parseHash(portfolioHash(id))).toEqual({ page: "portfolio", id });
+  });
+});
+
+describe("NAV_ITEMS (R1)", () => {
+  it("liste les quatre pages principales dans l'ordre, chaque hash menant à sa page", () => {
+    expect(NAV_ITEMS.map((item) => [item.page, item.label])).toEqual([
+      ["overview", "Vue d'ensemble"],
+      ["portfolios", "Portefeuilles"],
+      ["models", "Modèles"],
+      ["health", "Santé"],
+    ]);
+    for (const item of NAV_ITEMS) expect(parseHash(item.hash)).toEqual({ page: item.page });
+  });
+});
+
+describe("navPageOf", () => {
+  it("marque Portefeuilles sur la page d'un portefeuille, rien sur un ticker ou une page introuvable", () => {
+    expect(navPageOf({ page: "overview" })).toBe("overview");
+    expect(navPageOf({ page: "health" })).toBe("health");
+    expect(navPageOf({ page: "portfolio", id: "buy_hold" })).toBe("portfolios");
+    expect(navPageOf({ page: "ticker", symbol: "AAPL" })).toBeNull();
+    expect(navPageOf({ page: "not_found" })).toBeNull();
+  });
+});
+
+describe("parseHash — routes inconnues (R1)", () => {
+  it.each(["#/inconnu", "#/portfolio", "#/model", "#ticker/AAPL", "#/TICKER/AAPL", "#/Portfolios", "#portfolios"])(
     "%j → not_found",
     (hash) => {
       expect(parseHash(hash)).toEqual({ page: "not_found" });

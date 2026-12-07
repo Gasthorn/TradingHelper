@@ -39,7 +39,7 @@
 | Tests | `pytest`, `hypothesis`, `pytest-socket` | Propriétés (ex. invariants de portefeuille) ; réseau bloqué dans les tests |
 | Qualité | `ruff`, `mypy --strict` | P9 |
 | Dashboard | Vite + TypeScript + Preact | Statique, léger (~4 Ko), composants pour F09 — décidé en F00 (Q1) |
-| Graphiques | `lightweight-charts` (TradingView, Apache-2.0) pour chandeliers ; `uPlot` pour courbes | Performants, petits |
+| Graphiques | `lightweight-charts` (TradingView, Apache-2.0) pour chandeliers et courbes datées (equity, drawdown) ; SVG inline pour les petits graphiques non temporels (ADR 0006) | Performants, petits, une seule bibliothèque |
 | Hébergement | GitHub Pages via `actions/deploy-pages` | Gratuit |
 
 ## Arborescence cible
@@ -84,7 +84,7 @@ TradingHelper/
 │   │   ├── lib/                 # pur : formats, dates de séance, routes, séries, marqueurs, thème (Vitest)
 │   │   ├── data/                # loader.ts (seul `fetch`, cache, erreurs typées), hooks de chargement
 │   │   ├── pages/, components/, hooks/
-│   │   ├── charts/              # priceChart.ts (lightweight-charts, chargé à la demande)
+│   │   ├── charts/              # priceChart.ts, lineChart.ts (lightweight-charts, chargés à la demande)
 │   │   └── types/               # générés depuis schemas/ (`npm run gen:types`)
 │   ├── e2e/                     # tests Playwright (desktop, mobile, base /TradingHelper/)
 │   ├── tests/fixtures/          # ✅ commité : jeux d'export figés (tests/dashboard_fixtures.py)

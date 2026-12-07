@@ -73,10 +73,86 @@ export function formatDecimal(x: number | null): string {
   return formatNumber(x, 2, false);
 }
 
+/** Nombre toujours signé (contribution d'une feature, R18) ; zéro sans signe. */
+export function formatSigned(x: number | null, decimals = 4): string {
+  if (!isNumber(x)) return EMPTY;
+  return formatNumber(x, decimals, true);
+}
+
 /** Confiance (dans [0, 1]) en pourcentage entier. */
 export function formatConfidence(x: number | null): string {
   if (!isNumber(x)) return EMPTY;
   return `${formatNumber(x * 100, 0, false)}${NBSP}%`;
+}
+
+/** Entier (nombre de trades, d'avertissements…) avec séparateur de milliers. */
+export function formatCount(x: number | null): string {
+  if (!isNumber(x)) return EMPTY;
+  return formatNumber(x, 0, false);
+}
+
+/** Métriques de performance du contrat (`Metrics`, F04 R18), dans son ordre. */
+export const METRIC_NAMES = [
+  "total_return",
+  "cagr",
+  "volatility",
+  "sharpe",
+  "sortino",
+  "max_drawdown",
+  "max_drawdown_duration",
+  "calmar",
+  "hit_rate",
+  "turnover",
+  "exposure",
+  "beta",
+  "alpha",
+  "excess_vs_buy_hold",
+] as const;
+
+export type MetricName = (typeof METRIC_NAMES)[number];
+
+/** Libellés courts des métriques (en-têtes de tableaux, boîtes à moustaches). */
+export const METRIC_LABELS: Readonly<Record<MetricName, string>> = {
+  total_return: "Rendement total",
+  cagr: "CAGR",
+  volatility: "Volatilité",
+  sharpe: "Sharpe",
+  sortino: "Sortino",
+  max_drawdown: "Drawdown max",
+  max_drawdown_duration: "Durée du drawdown max",
+  calmar: "Calmar",
+  hit_rate: "Taux de réussite",
+  turnover: "Rotation",
+  exposure: "Exposition",
+  beta: "Bêta",
+  alpha: "Alpha",
+  excess_vs_buy_hold: "Excès vs buy & hold",
+};
+
+/** Métriques exprimées en ratio de rendement ou de part, affichées en pourcentage. */
+const PERCENT_METRICS: ReadonlySet<MetricName> = new Set([
+  "total_return",
+  "cagr",
+  "volatility",
+  "max_drawdown",
+  "hit_rate",
+  "exposure",
+  "alpha",
+  "excess_vs_buy_hold",
+]);
+
+/** Valeur d'une métrique selon son unité : %, nombre de séances ou ratio à 2 décimales. */
+export function formatMetric(
+  name: MetricName,
+  x: number | null | undefined,
+): string {
+  const value = x ?? null;
+  if (!isNumber(value)) return EMPTY;
+  if (name === "max_drawdown_duration")
+    return `${formatCount(value)} séance${value > 1 ? "s" : ""}`;
+  return PERCENT_METRICS.has(name)
+    ? formatPercent(value)
+    : formatDecimal(value);
 }
 
 const SESSION_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
