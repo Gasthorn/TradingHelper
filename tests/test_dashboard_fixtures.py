@@ -9,7 +9,13 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
-from dashboard_fixtures import FIXTURE_NAMES, FIXTURES_DIR, REGENERATE, build_fixture
+from dashboard_fixtures import (
+    FIXTURE_NAMES,
+    FIXTURES_DIR,
+    M1_FIXTURE_NAMES,
+    REGENERATE,
+    build_fixture,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,6 +31,8 @@ def _files(root: Path) -> dict[str, bytes]:
 def _schema_for(path: str) -> str:
     if path.startswith("tickers/"):
         return "export_ticker.schema.json"
+    if path.startswith("portfolios/"):
+        return "export_portfolio.schema.json"
     return f"export_{path.removesuffix('.json')}.schema.json"
 
 
@@ -99,7 +107,7 @@ def test_m1_signals_markers() -> None:
         assert _load("m1-signals", f"tickers/{symbol}.json")["markers"] == []
 
 
-@pytest.mark.parametrize("name", FIXTURE_NAMES)
+@pytest.mark.parametrize("name", M1_FIXTURE_NAMES)
 def test_m3_sections_empty(name: str) -> None:
     """F08 M3 : `models.json` toujours présent et vide, résumé `paper` nul, aucun portefeuille."""
     assert _load(name, "models.json") == {
@@ -108,3 +116,65 @@ def test_m3_sections_empty(name: str) -> None:
     assert all(run["paper"] is None for run in _load(name, "health.json")["runs"])
     assert not (FIXTURES_DIR / name / "portfolios").exists()
     assert _load(name, "overview.json")["leaderboard"] == []
+
+
+def test_m3_fixture_content() -> None:
+    """Jeu `m3` (F09 T27) : chaque cas des pages M3 est présent dans les données."""
+    files = _files(FIXTURES_DIR / "m3")
+    manifest = _load("m3", "manifest.json")
+    strategies = {s["id"]: s for s in manifest["strategies"]}
+    assert sorted(strategies) == [
+        "buy_hold", "buy_hold_spy", "lgbm_dir5", "random_s42", "sma_cross",
+    ]  # fmt: skip
+    assert [s["kind"] for s in strategies.values()].count("baseline") == 4
+    champion = strategies["lgbm_dir5"]["model_id"]
+    assert champion is not None
+    assert {f"portfolios/{sid}.json" for sid in strategies} <= set(files)
+
+    # R19 : une stratégie sans séance ; les autres ont une courbe.
+    assert _load("m3", "portfolios/buy_hold_spy.json")["as_of"] is None
+    for sid in ("buy_hold", "random_s42", "sma_cross", "lgbm_dir5"):
+        assert len(_load("m3", f"portfolios/{sid}.json")["equity"]["date"]) > 100
+
+    # R20 : un changement de modèle vers le champion.
+    switches = [
+        e for e in _load("m3", "portfolios/lgbm_dir5.json")["events"] if e["type"] == "model_switch"
+    ]
+    assert [e["to_model_id"] for e in switches] == [champion]
+    ml = _load("m3", "portfolios/lgbm_dir5.json")
+    assert ml["trades_total"] > len(ml["trades"]) == 250  # journal tronqué
+
+    # R21 : référence des baselines, champion, candidat ; modèle supprimé absent.
+    models = _load("m3", "models.json")
+    assert models["reference"] is not None
+    assert {b["strategy_id"] for b in models["reference"]["baselines"]} == {
+        "buy_hold", "buy_hold_spy", "random_s42", "sma_cross",
+    }  # fmt: skip
+    (family,) = models["families"]
+    assert family["champion"] == champion
+    assert sorted(m["status"] for m in family["models"]) == ["candidate", "champion"]
+    assert all(len(m["card"]["metrics_oos"]["calibration"]) == 10 for m in family["models"])
+
+    # R13, R18 : leaderboard complet ; signal ML expliqué, signaux sans explication.
+    overview = _load("m3", "overview.json")
+    assert {row["strategy_id"] for row in overview["leaderboard"]} == set(strategies)
+    assert overview["kpis"]["best_strategy_30d"] is not None
+    signals = overview["latest_signals"]
+    explained = [s for s in signals if s.get("explanation")]
+    assert [(s["strategy_id"], s["symbol"], len(s["explanation"])) for s in explained] == [
+        ("lgbm_dir5", "AAPL", 5)
+    ]
+    assert any(s["symbol"] == "NVDA" and s["model_id"] == champion and not s.get("explanation")
+               for s in signals)  # fmt: skip
+    assert any(s["model_id"] is None and s["confidence"] is None for s in signals)
+
+    # R17 : marqueurs de stratégies du manifest.
+    markers = _load("m3", "tickers/AAPL.json")["markers"]
+    assert {m["strategy_id"] for m in markers} <= set(strategies)
+    assert any(m["strategy_id"] == "lgbm_dir5" for m in markers)
+
+    # R22 : un run avec section `paper`, un sans ; avertissements tronqués.
+    health = _load("m3", "health.json")
+    assert [run["paper"] is None for run in health["runs"]] == [False, True]
+    assert len(health["quality_warnings"]) == 100
+    assert health["quality_warnings_truncated"] == 30

@@ -445,7 +445,7 @@
 
 ## Fixture
 
-- [ ] **T27** Fixture `m3` — R24, R19, R20, R21, R22
+- [x] **T27** Fixture `m3` — R24, R19, R20, R21, R22
   - Tests (d'abord) : `tests/test_dashboard_fixtures.py` : `test_fixtures_up_to_date[m3]` et
     `test_fixtures_match_json_schemas[m3]` (paramétrage existant étendu) ; `test_m3_sections_empty` limité aux jeux M1 ;
     nouveau `test_m3_fixture_content` : manifest à 5 stratégies dont 4 baselines ; `buy_hold_spy` sans séance
@@ -459,6 +459,10 @@
     (généré), `dashboard/e2e/support.ts` (`FixtureName` + `"m3"`).
   - Fini quand : `uv run python tests/dashboard_fixtures.py --check` sort en 0 ; qualité verte ; qualité dashboard
     verte ; e2e vert (aucun spec existant ne change de comportement).
+  - Fait (2026-12-07) : 13 fichiers, 281 Ko. Le manifest trie les stratégies par id et le leaderboard inclut
+    `buy_hold_spy` sans séance (equity `null`). `lgbm_dir5` simulé avec `p_trade` 0,6 : 323 trades, dont 250 exportés,
+    pour exercer la mention de troncature (T37). Signaux propres au jeu (stratégies de la config) plutôt que ceux de
+    `m1-signals` (`lgbm_dir5_v3` absent du manifest). `pytest` 2 484 passés ; Vitest 276 ; e2e 94.
 
 ## Logique pure (`dashboard/src/lib/`, Vitest)
 

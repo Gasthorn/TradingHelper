@@ -17,7 +17,7 @@ export const DISCLAIMER = "Outil expérimental et éducatif. Ceci n'est pas un c
 
 export const FIXTURES_DIR = "tests/fixtures";
 
-export type FixtureName = "empty" | "m1" | "m1-signals";
+export type FixtureName = "empty" | "m1" | "m1-signals" | "m3";
 
 /** Collecte des erreurs de la page ; `allow` tolère des messages attendus (ex. HTTP 404 voulu). */
 export interface ConsoleErrors {
