@@ -73,6 +73,12 @@ export function formatDecimal(x: number | null): string {
   return formatNumber(x, 2, false);
 }
 
+/** Nombre toujours signé (contribution d'une feature, R18) ; zéro sans signe. */
+export function formatSigned(x: number | null, decimals = 4): string {
+  if (!isNumber(x)) return EMPTY;
+  return formatNumber(x, decimals, true);
+}
+
 /** Confiance (dans [0, 1]) en pourcentage entier. */
 export function formatConfidence(x: number | null): string {
   if (!isNumber(x)) return EMPTY;

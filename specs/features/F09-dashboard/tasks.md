@@ -554,7 +554,7 @@
     entier ; filtres `<select>` étiquetés (« Toutes » / « Tous »), « Aucun signal pour ces filtres. » si rien ne
     correspond. Vitest 414 ; e2e 112.
 
-- [ ] **T34** Ticker : signal du jour et explication — R18, R17, R8
+- [x] **T34** Ticker : signal du jour et explication — R18, R17, R8
   - Tests (d'abord) : `e2e/ticker.spec.ts` (fixture `m3`) : `#/ticker/AAPL` liste les signaux d'AAPL avec action,
     confiance, horizon, poids cible, stratégie, modèle, `sharpe_oos` et 5 barres de contribution (feature, valeur
     signée, signe lisible sans la couleur) ; un symbole dont le signal n'a pas d'explication → « Pas d'explication
@@ -562,6 +562,11 @@
     `sharpe_oos` (R17).
   - Fichiers : `src/pages/Ticker.tsx`, `src/components/Explanation.tsx`, `src/style.css`.
   - Fini quand : e2e vert ; qualité dashboard verte.
+  - Fait (2026-12-07) : tests dans un nouveau `e2e/ticker-m3.spec.ts` (6 tests). `overview.json` n'est chargé que si
+    `manifest.strategies` est non vide : sans stratégie, aucune requête de plus (le test M1 « charge le fichier du
+    symbole et lui seul » reste valable). Une carte `<article>` par stratégie ; barres de part et d'autre d'un axe
+    central, largeur relative à la plus forte contribution, valeur écrite par `formatSigned` (ajouté à `format.ts`,
+    4 décimales, signe toujours écrit). Rendu vérifié par capture (desktop et 375 px). Vitest 416 ; e2e 118.
 
 ## Portefeuilles
 

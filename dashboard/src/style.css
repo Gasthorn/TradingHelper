@@ -396,6 +396,106 @@ main {
   color: var(--down);
 }
 
+/* Fiche « Signal du jour » (R18). */
+.signal-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.75rem;
+}
+
+.signal-card {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.signal-card h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.signal-card__action {
+  margin: 0.25rem 0;
+  font-weight: 700;
+}
+
+.signal-card__fields {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+.signal-card__fields div {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.signal-card__fields dt {
+  color: var(--muted);
+}
+
+.signal-card__fields dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.action[data-action="BUY"] {
+  color: var(--up);
+}
+
+.action[data-action="SELL"] {
+  color: var(--down);
+}
+
+/* Contributions de l'explication : barres signées autour d'un axe central (R18, R8). */
+.explanation {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+}
+
+.explanation__row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) 2fr auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.explanation__feature {
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+.explanation__track {
+  position: relative;
+  height: 0.75rem;
+  border-left: 1px solid transparent;
+  background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat;
+}
+
+.explanation__bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.explanation__row[data-sign="positive"] .explanation__bar {
+  background: var(--up);
+}
+
+.explanation__row[data-sign="negative"] .explanation__bar {
+  background: var(--down);
+}
+
+.explanation__value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 /* Lien autonome (hors texte courant) : cible tactile de 44 px (R9). */
 .action-link {
   display: inline-flex;

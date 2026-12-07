@@ -13,6 +13,7 @@ import {
   formatMetric,
   formatPercent,
   formatPrice,
+  formatSigned,
 } from "./format";
 
 /** Séparateurs attendus, explicites pour ne pas dépendre de la version d'ICU (R11). */
@@ -186,5 +187,15 @@ describe("METRIC_NAMES, METRIC_LABELS et formatMetric (R11, R19, R21)", () => {
   it("affiche « — » pour une métrique nulle ou absente", () => {
     expect(formatMetric("sharpe", null)).toBe("—");
     expect(formatMetric("sharpe", undefined)).toBe("—");
+  });
+});
+
+describe("formatSigned (R18, R8)", () => {
+  it("écrit toujours le signe, 4 décimales par défaut", () => {
+    expect(formatSigned(0.0812)).toBe("+0,0812");
+    expect(formatSigned(-0.0541)).toBe("−0,0541");
+    expect(formatSigned(1.5, 2)).toBe("+1,50");
+    expect(formatSigned(0)).toBe("0,0000");
+    expect(formatSigned(null)).toBe("—");
   });
 });
