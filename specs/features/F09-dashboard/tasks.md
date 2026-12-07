@@ -508,13 +508,18 @@
     110,00000000000001). `allocation` ne renvoie aucune ligne sans séance ou si la dernière equity n'est pas positive
     (la page affichera un état vide). `modelSwitches` ignore un `model_switch` sans modèle d'arrivée. Vitest 366.
 
-- [ ] **T31** [P] Modèles : leaderboard OOS et géométrie — R21, R23
+- [x] **T31** [P] Modèles : leaderboard OOS et géométrie — R21, R23
   - Tests (d'abord) : `src/lib/models.test.ts` : `oosRows` (baselines de `reference` + modèles non supprimés avec
     statut, `reference: null` → modèles seuls, période de chaque ligne) ; `boxMetrics` (métriques aux 5 percentiles
     non nuls, ordre du contrat, `reference: null` → aucune) ; `boxScale` (englobe boîte et points, valeurs extrêmes,
     boîte plate) ; `toX` (bornes, milieu) ; points de calibration (`p_mean`, `observed`, `n`) bornés dans [0, 1].
   - Fichiers : `src/lib/models.ts`.
   - Fini quand : `npm test` vert ; qualité dashboard verte.
+  - Fait (2026-12-07) : `OosRow.id` = `strategy_id` d'une baseline ou `model_id` d'un modèle ; ordre de `orderRows`
+    (modèles puis baselines, comme l'Overview). Ajouts : `boxOf`, `boxPoints` (valeur de chaque ligne OOS pour une
+    métrique), `calibrationPoints` ; `boxScale` élargit une échelle plate de 10 % (1 si nulle). À noter pour T38 : dans
+    la fixture `m3`, les percentiles (`baselines_data`) valent tous 0,1 hors Sharpe : boîtes plates, à enrichir si
+    l'e2e en a besoin. Vitest 384.
 
 - [ ] **T32** [P] Santé et garde-fou P2 — R22, R23
   - Tests (d'abord) : `src/lib/health.test.ts` : `freshnessRows` (retard calculé par `sessionsBehind` avec l'horloge
