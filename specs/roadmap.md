@@ -36,7 +36,7 @@ Pages Portfolios/Health complètes, e2e, Lighthouse, documentation.
 | F06 | Modèles IA & registre | M3 | F03, F04, F05 | ✔️ Done |
 | F07 | Signaux & paper trading | M3 | F04–F06 | ✔️ Done |
 | F08 | Export dashboard (complet) | M3 | F04–F07 | ✔️ Done |
-| F09 | Dashboard (Portfolios, Models, Health) | M3/M4 | F08 (M3) | ✅ Approved (pré-requis de contrat : voir spec F09) |
+| F09 | Dashboard (Portfolios, Models, Health) | M3/M4 | F08 (M3) | 🧭 Planned |
 | F10 | Orchestration (paper du daily, weekly-train) | M3 | F05–F07 | ✔️ Done |
 
 Ordre conseillé : F00 → F01 → F02 → F08(partiel) → F10(daily+deploy) → F09(M1) → F04 → F03 → F05 → F06 → F07 → reste.

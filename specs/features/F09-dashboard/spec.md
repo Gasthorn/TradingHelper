@@ -1,6 +1,6 @@
 # F09 — Dashboard GitHub Pages
 
-- **Statut** : ✔️ Done (M1, 2026-11-26) — M3 : ✅ Approved, plan à compléter
+- **Statut** : ✔️ Done (M1, 2026-11-26) — M3 : 🧭 Planned (2026-12-07)
 - **Milestone** : M1 (exigences et critères `[M1]` : socle, Overview, Ticker) puis M3/M4 (`[M3]` : Portfolios,
   Portfolio, Models, Health, contenus dépendant des signaux et portefeuilles)
 - **Dépend de** : F08 (M1 pour `[M1]`, M3 pour `[M3]`) ; F00 R14 (`base` Vite configurable)
@@ -59,7 +59,8 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
   - tout autre fichier DOIT être chargé à la demande, à l'URL `<BASE_URL>data/<path>?v=<sha256>` où `sha256` vient de
     l'entrée `files` du manifest (cache-busting, F08 R11), et au plus une fois par visite (cache mémoire) ;
   - l'Overview NE DOIT charger que `manifest.json` et `overview.json` (aucun `tickers/*`) ;
-  - `lightweight-charts` DOIT être chargé par import dynamique depuis la page Ticker uniquement (absent du bundle initial).
+  - `lightweight-charts` DOIT être chargé par import dynamique depuis les pages à graphique uniquement : Ticker en M1,
+    Ticker, Portfolios et Portfolio en M3 (absent du bundle initial ; amendement M3, ADR 0006).
 - **R3** `[M1]` SI `manifest.json` ou un fichier requis est absent (statut HTTP ≠ 200), n'est pas du JSON, ou porte un
   `schema_version` différent de celui des types générés, ALORS la page DOIT afficher un message d'erreur nommant le
   fichier, en conservant bandeau et navigation, sans exception non interceptée ni erreur console non gérée.
@@ -220,8 +221,9 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 - Déploiement Pages et workflows (F10).
 
 ## Dépendances introduites (à justifier dans `plan.md`)
-- `lightweight-charts` (dépendance, M1) : chandeliers, volume, overlays, marqueurs.
-- `uplot` (dépendance, M3) : courbes d'equity, drawdown, calibration.
+- `lightweight-charts` (dépendance, M1) : chandeliers, volume, overlays, marqueurs ; en M3, courbes d'equity et de
+  drawdown (ADR 0006).
+- Pas de `uplot` (prévu à l'origine pour M3) : boîtes à moustaches et calibration en SVG inline (ADR 0006).
 - `vitest` (devDependency) : tests unitaires de `lib/`.
 - `@playwright/test` et `@axe-core/playwright` (devDependencies) : e2e, contraste.
 - `lighthouse` (devDependency) : mesure R26 à la vérification.
@@ -250,6 +252,15 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 - **Q8** Locale `fr-FR`, dates `JJ/MM/AAAA`, devise affichée en `$`.
 - **Q9** Thème à trois états (clair, sombre, système par défaut), mémorisé dans `localStorage`.
 - **Q10** Ticker : période par défaut 6M ; SMA20 et SMA50 actives, SMA200 et Bollinger inactives ; panneau RSI affiché.
+
+## Décisions M3 (validées le 2026-12-07, plan M3)
+- **Q11** Graphiques M3 : `lightweight-charts` pour l'equity et le drawdown, SVG inline pour les boîtes à moustaches et
+  la calibration ; `uplot` n'est pas ajouté (ADR 0006, amendement de R2).
+- **Q12** Leaderboard OOS de Models : baselines de `reference` et tous les modèles non supprimés, avec leur statut.
+- **Q13** Une boîte à moustaches par métrique dont les cinq percentiles sont non nuls, dans l'ordre du contrat.
+- **Q14** Fixture `m3` du dashboard construite sur les prix de `m1-signals`, portefeuilles simulés par le moteur.
+- **Q15** Navigation Vue d'ensemble / Portefeuilles / Modèles / Santé dans l'en-tête.
+- **Q16** Répartition : poids du cash = `cash / equity`, positions dans l'ordre du fichier puis cash.
 
 ## Questions ouvertes
 Aucune.
