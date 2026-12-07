@@ -1,6 +1,6 @@
 # F09 — Dashboard GitHub Pages
 
-- **Statut** : ✔️ Done (M1, 2026-11-26) — M3 : 🔍 Verifying (2026-12-07 ; amendement Q17 : libellé du modèle)
+- **Statut** : ✔️ Done (M1, 2026-11-26) — M3 : ✔️ Done (2026-12-07, validé ; amendement Q17 : libellé du modèle)
 - **Milestone** : M1 (exigences et critères `[M1]` : socle, Overview, Ticker) puis M3/M4 (`[M3]` : Portfolios,
   Portfolio, Models, Health, contenus dépendant des signaux et portefeuilles)
 - **Dépend de** : F08 (M1 pour `[M1]`, M3 pour `[M3]`) ; F00 R14 (`base` Vite configurable)

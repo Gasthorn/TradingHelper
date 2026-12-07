@@ -749,7 +749,7 @@
     Suite complète : `ruff check`, `ruff format --check` (132 fichiers), `mypy --strict` (52 fichiers), `pytest` 2475
     passed / 9 skipped, couverture 99,04 % (seuil 90) ; dashboard : `gen:types` sans écart, lint, typecheck, Vitest
     430, build, `check:dist`, e2e 183 (desktop 156, mobile 19, base 8), `npm run lighthouse` médiane 99, 26,7 Ko.
-    Statut M3 : 🔍 Verifying, en attente de validation humaine pour ✔️ Done.
+    Statut M3 : ✔️ Done (validé le 2026-12-07).
 
 ## Couverture exigences M3 → tâches
 | Exigence | Tâches M3 |
