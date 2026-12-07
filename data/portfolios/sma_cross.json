@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "strategy_id": "sma_cross",
+  "inception": "2026-12-04",
+  "initial_capital": 10000.0,
+  "seed": null,
+  "as_of": "2026-12-04",
+  "cash": 10000.0,
+  "positions": [],
+  "equity_curve": [
+    ["2026-12-04", 10000.0, 10000.0]
+  ],
+  "trades": [],
+  "pending_orders": [
+    {"decided_on": "2026-12-04", "symbol": "AAPL", "side": "BUY", "qty": 1, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "AMZN", "side": "BUY", "qty": 2, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "CVX", "side": "BUY", "qty": 3, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "JNJ", "side": "BUY", "qty": 2, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "JPM", "side": "BUY", "qty": 2, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "KO", "side": "BUY", "qty": 6, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "LIN", "side": "BUY", "qty": 1, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "META", "side": "BUY", "qty": 1, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "MSFT", "side": "BUY", "qty": 1, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "PG", "side": "BUY", "qty": 3, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "UNH", "side": "BUY", "qty": 1, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "V", "side": "BUY", "qty": 1, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "WMT", "side": "BUY", "qty": 5, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-04", "symbol": "XOM", "side": "BUY", "qty": 4, "reason": "sma50>sma200"}
+  ],
+  "events": []
+}

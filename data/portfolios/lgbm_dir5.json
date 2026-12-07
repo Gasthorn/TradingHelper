@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "strategy_id": "lgbm_dir5",
+  "inception": "2026-12-04",
+  "initial_capital": 10000.0,
+  "seed": 42,
+  "as_of": "2026-12-04",
+  "cash": 10000.0,
+  "positions": [],
+  "equity_curve": [
+    ["2026-12-04", 10000.0, 10000.0]
+  ],
+  "trades": [],
+  "pending_orders": [],
+  "events": []
+}

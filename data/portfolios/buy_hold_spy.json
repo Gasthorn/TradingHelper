@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "strategy_id": "buy_hold_spy",
+  "inception": "2026-12-04",
+  "initial_capital": 10000.0,
+  "seed": null,
+  "as_of": "2026-12-04",
+  "cash": 10000.0,
+  "positions": [],
+  "equity_curve": [
+    ["2026-12-04", 10000.0, 10000.0]
+  ],
+  "trades": [],
+  "pending_orders": [
+    {"decided_on": "2026-12-04", "symbol": "SPY", "side": "BUY", "qty": 13, "reason": "buy_hold"}
+  ],
+  "events": []
+}
