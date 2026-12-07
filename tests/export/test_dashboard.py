@@ -17,7 +17,7 @@ import pytest
 from model_fixtures import StoredModel, baselines_data, card_data, write_registry
 from paper_fixtures import entry as strategy_entry
 from synthetic import write_synthetic_prices
-from tradinghelper.config import StrategiesConfig, UniverseConfig
+from tradinghelper.config import BacktestConfig, StrategiesConfig, UniverseConfig
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.storage import baselines_path, portfolio_path
 from tradinghelper.export import dashboard
@@ -33,7 +33,14 @@ from tradinghelper.export.dashboard import (
     resolve_git_sha,
 )
 from tradinghelper.models.registry import CARD_FILE
-from tradinghelper.schemas import HealthFile, ManifestFile, OverviewFile, TickerFile
+from tradinghelper.schemas import (
+    HealthFile,
+    ManifestFile,
+    ModelsFile,
+    OverviewFile,
+    PortfolioExportFile,
+    TickerFile,
+)
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "export"
 CAL = NyseCalendar()
@@ -78,6 +85,11 @@ STRATEGIES = StrategiesConfig(
         strategy_entry("buy_hold", active=False),
         strategy_entry("ml_classifier", id="lgbm_dir5", params={"family": "lgbm_dir5"}),
     ]
+)
+
+
+BACKTEST = BacktestConfig(
+    initial_capital=10000.0, commission_fixed=1.0, commission_pct=0.0, slippage_bps=5.0
 )
 
 
@@ -621,6 +633,7 @@ def _export(paths: dict[str, Path], git_sha: str | None = SHA) -> ExportOutcome:
     return export(
         _universe(),
         STRATEGIES,
+        BACKTEST,
         data_root=paths["data"],
         models_root=_models_root(paths["data"]),
         out=paths["out"],
@@ -643,11 +656,12 @@ def test_prices_only_repo_exports_m1_files(tmp_path: Path) -> None:
 
     out = paths["out"]
     assert sorted(_tree(out)) == [
-        "health.json", "manifest.json", "overview.json",
+        "health.json", "manifest.json", "models.json", "overview.json",
         "tickers/AAPL.json", "tickers/MSFT.json", "tickers/SPY.json",
     ]  # fmt: skip
     assert not (out / "portfolios").exists()
-    assert not (out / "models.json").exists()
+    models = ModelsFile.model_validate(_json(out / "models.json"))
+    assert (models.reference, models.families) == (None, [])  # toujours produit (Q13)
     assert outcome.out == out
     assert outcome.sizes == {name: len(content) for name, content in _tree(out).items()}
     assert outcome.data_as_of == SESSIONS[-1]
@@ -663,6 +677,46 @@ def test_prices_only_repo_exports_m1_files(tmp_path: Path) -> None:
     health = HealthFile.model_validate(_json(out / "health.json"))
     assert health.last_session == date(2026, 11, 24)
     assert [run.session_date for run in health.runs] == [date(2026, 11, 23), date(2026, 11, 20)]
+
+
+def test_m3_files_rendered(tmp_path: Path) -> None:
+    """Un `portfolios/{id}.json` par stratégie exportée (inactive comprise, orphelin exclu),
+    `models.json` avec le registre, tous dans le manifest (R16 à R18)."""
+    paths = _repo(tmp_path, signals=True)
+    data = paths["data"]
+    for strategy_id in ("sma_cross", "buy_hold", "lgbm_dir5", "old_strategy"):
+        _write_portfolio(data, strategy_id)
+    _write_baselines(data)
+    _write_models(data)
+
+    outcome = _export(paths)
+
+    out = paths["out"]
+    tree = _tree(out)
+    assert [name for name in tree if name.startswith("portfolios/")] == [
+        "portfolios/buy_hold.json", "portfolios/lgbm_dir5.json", "portfolios/sma_cross.json",
+    ]  # fmt: skip
+    assert outcome.sizes == {name: len(content) for name, content in tree.items()}
+    manifest = ManifestFile.model_validate(_json(out / "manifest.json"))
+    assert [entry.path for entry in manifest.files] == sorted(set(tree) - {"manifest.json"})
+    assert [(s.id, s.kind, s.model_id) for s in manifest.strategies] == [
+        ("buy_hold", "baseline", None),
+        ("lgbm_dir5", "model", CHAMPION_CARD["model_id"]),
+        ("sma_cross", "baseline", None),
+    ]
+    model = PortfolioExportFile.model_validate(_json(out / "portfolios" / "lgbm_dir5.json"))
+    assert (model.kind, model.model_id) == ("model", CHAMPION_CARD["model_id"])
+    models = ModelsFile.model_validate(_json(out / "models.json"))
+    assert models.reference is not None
+    assert [family.family for family in models.families] == ["lgbm_dir5"]
+    assert [m.card.model_id for m in models.families[0].models] == [
+        CANDIDATE_CARD["model_id"], CHAMPION_CARD["model_id"],
+    ]  # fmt: skip
+    overview = OverviewFile.model_validate(_json(out / "overview.json"))
+    assert {row.strategy_id for row in overview.leaderboard} == {
+        "buy_hold", "lgbm_dir5", "sma_cross",
+    }  # fmt: skip
+    assert overview.latest_signals  # `latest.json` des fixtures, enrichi
 
 
 def test_generated_at_is_utc_without_microseconds(tmp_path: Path) -> None:
@@ -837,6 +891,7 @@ SIZE_TARGETS = {
     "manifest.json": 10 * 1024,
     "overview.json": 100 * 1024,
     "health.json": 20 * 1024,
+    "models.json": 200 * 1024,  # R19 (M3)
     "tickers/": 500 * 1024,
 }
 MAX_EXPORT_SECONDS = 30.0
@@ -878,6 +933,7 @@ def test_20_tickers_15_years_sizes_and_duration(tmp_path: Path) -> None:
     outcome = export(
         universe,
         STRATEGIES,
+        BACKTEST,
         data_root=data,
         models_root=_models_root(data),
         out=out,
@@ -889,7 +945,7 @@ def test_20_tickers_15_years_sizes_and_duration(tmp_path: Path) -> None:
     elapsed = time.perf_counter() - started
 
     assert len(sessions) > 3_700
-    assert len(outcome.sizes) == 21 + 3
+    assert len(outcome.sizes) == 21 + 4  # tickers + overview, health, models, manifest
     over = {path: size for path, size in outcome.sizes.items() if size >= _target_for(path)}
     assert over == {}, f"tailles cibles dépassées : {over}"
     assert elapsed < MAX_EXPORT_SECONDS, f"{elapsed:.1f} s"

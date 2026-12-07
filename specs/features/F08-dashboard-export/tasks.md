@@ -402,13 +402,18 @@
     `::test_invalid_registry_skips_cards` ; `export()` reçoit déjà `strategies` et `models_root` (passés par
     `th export` : `config.strategies`, `models_dir()`) pour appeler `read_sources` ; le rendu M3 reste à T36.
 
-- [ ] **T36** `render_files`, `export()` et `th export` en M3 — R1, R3, R13, R16–R18
+- [x] **T36** `render_files`, `export()` et `th export` en M3 — R1, R3, R13, R16–R18
   - Tests : `test_dashboard.py::test_m3_files_rendered` (`portfolios/{id}.json` par stratégie exportée, `models.json`, tous
     dans le manifest), `::test_prices_only_repo_exports_m1_files` adapté (7 fichiers : `models.json` vide, pas de `portfolios/`) ;
     `tests/test_cli_export.py::test_models_dir_env_respected`, `::test_invalid_registry_exits_1`, `::test_strategies_config_error_exits_2`.
   - Fichiers : `export/dashboard.py` (`render_files`, `export`), `src/tradinghelper/cli.py` (`config.strategies`, `config.backtest`,
     `models_dir()`, docstring), tests.
   - Fini quand : tests verts ; `uv run th export --out <tmp>` sur le dépôt réel sort en 0 ; qualité verte.
+  - Note : `render_files(universe, strategies, backtest, sources, …)` ; `reference` = portefeuille `buy_hold`
+    (`REFERENCE_ID`) s'il est exporté. Ajout de `models.json` : jeux `dashboard/tests/fixtures/{empty,m1,m1-signals}`
+    régénérés dès cette tâche (`models.json` + manifest, sinon `test_dashboard_fixtures` rouge) ; T39 garde la
+    vérification F09. `test_export_outputs_match_json_schemas` couvre `models.json`. Contrôle réel : code 0, 30 fichiers
+    (5 `portfolios/`, `models.json` 10,5 Ko), 7 s.
 
 ## Fixtures et scénarios
 

@@ -25,7 +25,7 @@ from typing import Final
 
 import numpy as np
 
-from synthetic import synthetic_prices
+from synthetic import NO_BACKTEST, NO_STRATEGIES, synthetic_prices
 from tradinghelper.config import UniverseConfig
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.export.dashboard import Sources, render_files, replace_dir
@@ -105,7 +105,13 @@ def render_fixture(name: str) -> dict[str, bytes]:
     else:
         raise ValueError(f"fixture inconnue : {name}")
     return render_files(
-        fixture_universe(), sources, calendar=calendar, now=FROZEN_NOW, git_sha=FROZEN_SHA
+        fixture_universe(),
+        NO_STRATEGIES,
+        NO_BACKTEST,
+        sources,
+        calendar=calendar,
+        now=FROZEN_NOW,
+        git_sha=FROZEN_SHA,
     )
 
 

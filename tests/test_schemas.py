@@ -1595,6 +1595,8 @@ def test_models_file_reference_baselines_sorted() -> None:
 def _schema_for(path: str) -> str:
     if path.startswith("tickers/"):
         return "export_ticker.schema.json"
+    if path.startswith("portfolios/"):
+        return "export_portfolio.schema.json"
     return f"export_{path.removesuffix('.json')}.schema.json"
 
 
@@ -1604,7 +1606,7 @@ def test_export_outputs_match_json_schemas() -> None:
     files = sample_export_files()
 
     assert sorted({_schema_for(path) for path in files}) == [
-        "export_health.schema.json", "export_manifest.schema.json",
+        "export_health.schema.json", "export_manifest.schema.json", "export_models.schema.json",
         "export_overview.schema.json", "export_ticker.schema.json",
     ]  # fmt: skip
     for path, content in files.items():

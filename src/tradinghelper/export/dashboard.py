@@ -20,7 +20,13 @@ from typing import Final
 
 from pydantic import BaseModel, ValidationError
 
-from tradinghelper.config import StrategiesConfig, UniverseConfig, universe_targets
+from tradinghelper.backtest.reference import REFERENCE_ID
+from tradinghelper.config import (
+    BacktestConfig,
+    StrategiesConfig,
+    UniverseConfig,
+    universe_targets,
+)
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.storage import (
     PricesFileError,
@@ -35,11 +41,15 @@ from tradinghelper.data.storage import (
 from tradinghelper.export.build import (
     build_health,
     build_manifest,
+    build_models,
     build_overview,
+    build_portfolio,
     build_ticker,
     collect_markers,
     compute_data_as_of,
+    enrich_signals,
     render,
+    strategy_infos,
 )
 from tradinghelper.models.registry import CARD_FILE, REGISTRY_FILE
 from tradinghelper.schemas import (
@@ -341,14 +351,20 @@ def resolve_git_sha(environ: Mapping[str, str], repo_root: Path) -> str | None:
 
 def render_files(
     universe: UniverseConfig,
+    strategies: StrategiesConfig,
+    backtest: BacktestConfig,
     sources: Sources,
     *,
     calendar: NyseCalendar,
     now: datetime,
     git_sha: str | None,
 ) -> dict[str, bytes]:
-    """Tous les fichiers de l'export M1, rendus en octets ; le manifest en dernier, à partir des
-    octets des autres fichiers (empreintes exactes, R11). Déterministe à entrées égales (R15)."""
+    """Tous les fichiers de l'export, rendus en octets ; le manifest en dernier, à partir des
+    octets des autres fichiers (empreintes exactes, R11). Déterministe à entrées égales (R15).
+
+    M3 : un `portfolios/{id}.json` par stratégie exportée (config et portefeuille, Q15), avec
+    `benchmark` = `adj_close` du benchmark, `reference` = portefeuille `buy_hold` s'il est
+    exporté et `rf` = `backtest.risk_free_rate` (R17) ; `models.json` toujours produit (Q13)."""
     prices = sources.prices
     last_dates = {symbol: file.bars[-1][0] for symbol, file in prices.items()}
     data_as_of = compute_data_as_of(last_dates)
@@ -357,7 +373,31 @@ def render_files(
         f"tickers/{symbol}.json": render(build_ticker(file, markers[symbol]))
         for symbol, file in prices.items()
     }
-    files["overview.json"] = render(build_overview(prices, data_as_of))
+    infos = strategy_infos(
+        strategies.strategies, sources.portfolios, sources.registry, sources.cards,
+        sources.baselines,
+    )  # fmt: skip
+    benchmark_file = prices.get(universe.benchmark)
+    benchmark = {bar[0]: bar[5] for bar in benchmark_file.bars} if benchmark_file else {}
+    reference_file = sources.portfolios.get(REFERENCE_ID)
+    reference = reference_file.equity_curve if reference_file is not None else None
+    for info in infos:
+        files[f"portfolios/{info.strategy_id}.json"] = render(
+            build_portfolio(
+                sources.portfolios[info.strategy_id],
+                info,
+                benchmark=benchmark,
+                reference=reference,
+                rf=backtest.risk_free_rate,
+            )
+        )
+    files["models.json"] = render(build_models(sources.registry, sources.cards, sources.baselines))
+    signals = enrich_signals(sources.latest_signals, sources.cards, sources.baselines)
+    files["overview.json"] = render(
+        build_overview(
+            prices, data_as_of, infos=infos, portfolios=sources.portfolios, signals=signals
+        )
+    )
     files["health.json"] = render(
         build_health(
             [symbol for symbol, _start in universe_targets(universe)],
@@ -374,6 +414,7 @@ def render_files(
         generated_at=now.astimezone(UTC).replace(microsecond=0),
         git_sha=git_sha,
         data_as_of=data_as_of,
+        strategies=infos,
     )
     files[MANIFEST_NAME] = render(manifest)
     return files
@@ -391,6 +432,7 @@ class ExportOutcome:
 def export(
     universe: UniverseConfig,
     strategies: StrategiesConfig,
+    backtest: BacktestConfig,
     *,
     data_root: Path,
     models_root: Path,
@@ -404,7 +446,9 @@ def export(
     rien n'est écrit), rend tous les fichiers en mémoire puis remplace `out` (R1, R2, R13)."""
     check_target(out, data_root=data_root, repo_root=repo_root)
     sources = read_sources(universe, strategies, data_root, models_root)
-    files = render_files(universe, sources, calendar=calendar, now=now(), git_sha=git_sha)
+    files = render_files(
+        universe, strategies, backtest, sources, calendar=calendar, now=now(), git_sha=git_sha
+    )
     replace_dir(out, files)
     last_dates = {symbol: file.bars[-1][0] for symbol, file in sources.prices.items()}
     return ExportOutcome(

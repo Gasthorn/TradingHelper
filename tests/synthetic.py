@@ -13,11 +13,17 @@ from pathlib import Path
 
 import numpy as np
 
-from tradinghelper.config import UniverseConfig
+from tradinghelper.config import BacktestConfig, StrategiesConfig, UniverseConfig
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.storage import dumps_prices
 from tradinghelper.export.dashboard import Sources, render_files
 from tradinghelper.schemas import PRICE_COLUMNS, Bar, PricesFile, RunReport, SignalsFile
+
+#: Exports sans stratégie configurée (jeux M1) : sections M3 vides, `models.json` vide.
+NO_STRATEGIES = StrategiesConfig(strategies=[])
+NO_BACKTEST = BacktestConfig(
+    initial_capital=10000.0, commission_fixed=1.0, commission_pct=0.0, slippage_bps=5.0
+)
 
 LAST_UPDATED = datetime(2026, 11, 24, 22, 41, 5, tzinfo=UTC)
 
@@ -130,5 +136,11 @@ def sample_export_files() -> dict[str, bytes]:
     )
     sources = Sources(prices=prices, reports=reports, signals=signals)
     return render_files(
-        sample_universe(), sources, calendar=calendar, now=SAMPLE_NOW, git_sha=SAMPLE_SHA
+        sample_universe(),
+        NO_STRATEGIES,
+        NO_BACKTEST,
+        sources,
+        calendar=calendar,
+        now=SAMPLE_NOW,
+        git_sha=SAMPLE_SHA,
     )
