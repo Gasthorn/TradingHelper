@@ -240,6 +240,140 @@
       "title": "IngestWarning",
       "type": "object"
     },
+    "PaperRun": {
+      "additionalProperties": false,
+      "description": "Une exécution de `th paper` (F07 R14).\n\n`signal_date` (`D`) à `null` si les données sont inutilisables (`MarketDataError`) : code 1,\naucun signal écrit. `exit_code` vaut 1 si et seulement si `signal_date` est nul ou qu'au\nmoins une stratégie est en échec. `strategies` trié par `strategy_id`, sans doublon.",
+      "properties": {
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "finished_at": {
+          "format": "date-time",
+          "title": "Finished At",
+          "type": "string"
+        },
+        "duration_s": {
+          "minimum": 0,
+          "title": "Duration S",
+          "type": "number"
+        },
+        "exit_code": {
+          "enum": [
+            0,
+            1
+          ],
+          "title": "Exit Code",
+          "type": "integer"
+        },
+        "signal_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Signal Date"
+        },
+        "signals_written": {
+          "title": "Signals Written",
+          "type": "boolean"
+        },
+        "strategies": {
+          "items": {
+            "$ref": "#/$defs/PaperStrategyResult"
+          },
+          "title": "Strategies",
+          "type": "array"
+        }
+      },
+      "required": [
+        "started_at",
+        "finished_at",
+        "duration_s",
+        "exit_code",
+        "signal_date",
+        "signals_written",
+        "strategies"
+      ],
+      "title": "PaperRun",
+      "type": "object"
+    },
+    "PaperStrategyResult": {
+      "additionalProperties": false,
+      "description": "Résultat d'une stratégie suivie dans une exécution de `th paper` (F07 R14).\n\n`sessions` : séances simulées dans l'exécution (≥ 1 pour `created` et `advanced`, 0 sinon) ;\n`as_of` après l'exécution (`null` si non démarré, toujours pour `pending_inception`) ;\n`model_id` : champion utilisé (stratégie ML) ; `error` renseigné si et seulement si `failed`.",
+      "properties": {
+        "strategy_id": {
+          "title": "Strategy Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "created",
+            "advanced",
+            "unchanged",
+            "pending_inception",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "sessions": {
+          "minimum": 0,
+          "title": "Sessions",
+          "type": "integer"
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "As Of"
+        },
+        "model_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Id"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error"
+        }
+      },
+      "required": [
+        "strategy_id",
+        "status",
+        "sessions",
+        "as_of",
+        "model_id",
+        "error"
+      ],
+      "title": "PaperStrategyResult",
+      "type": "object"
+    },
     "ValidateArgs": {
       "additionalProperties": false,
       "description": "Arguments de `th validate` journalisés (P4).",
@@ -453,7 +587,7 @@
     }
   },
   "additionalProperties": true,
-  "description": "Rapport de run d'une séance. Chaque commande met à jour sa seule section ;\nles sections des features suivantes (ex. `signal`) sont conservées telles quelles.\n\nSérialiser avec `by_alias=True` (clé JSON `validate`) et `exclude_unset=True` (une section\nabsente du fichier n'y est pas ajoutée vide).",
+  "description": "Rapport de run d'une séance. Chaque commande met à jour sa seule section ;\nles sections d'autres étapes éventuelles sont conservées telles quelles.\n\nSérialiser avec `by_alias=True` (clé JSON `validate`) et `exclude_unset=True` (une section\nabsente du fichier n'y est pas ajoutée vide).",
   "properties": {
     "schema_version": {
       "const": 1,
@@ -477,6 +611,13 @@
         "$ref": "#/$defs/ValidateRun"
       },
       "title": "Validate",
+      "type": "array"
+    },
+    "paper": {
+      "items": {
+        "$ref": "#/$defs/PaperRun"
+      },
+      "title": "Paper",
       "type": "array"
     }
   },

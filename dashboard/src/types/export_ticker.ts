@@ -30,10 +30,12 @@ export interface TickerSeries {
 }
 /**
  * Signal BUY/SELL affiché sur le graphique d'un ticker (R9) ; les HOLD ne sont pas exportés.
+ *
+ * `confidence` recopiée du signal, `null` pour une baseline (§7, F07 R17).
  */
 export interface ExportMarker {
   date: string;
   strategy_id: string;
   action: "BUY" | "SELL";
-  confidence: number;
+  confidence: number | null;
 }

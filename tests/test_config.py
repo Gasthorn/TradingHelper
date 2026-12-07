@@ -371,6 +371,40 @@ def test_strategy_entry_defaults(write_config: WriteConfig) -> None:
     assert entry.params == {}
 
 
+def test_strategy_inception_optional_date(write_config: WriteConfig) -> None:
+    """F07 R3 : clé facultative `inception` de premier niveau, date YAML, tout type de stratégie."""
+    strategies = {
+        "strategies": [
+            {"id": "buy_hold", "type": "buy_hold"},
+            {"id": "sma_cross", "type": "sma_cross", "inception": date(2026, 12, 8)},
+        ]
+    }
+    config_dir = write_config(strategies=strategies)
+
+    default, dated = load_config(config_dir, today=TODAY).strategies.strategies
+
+    assert default.inception is None
+    assert dated.inception == date(2026, 12, 8)
+    assert dated.params == {}
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["2026-12-08", "demain", 20261208, True],
+    ids=["chaine_iso", "texte", "entier", "booleen"],
+)
+def test_strategy_inception_must_be_yaml_date(write_config: WriteConfig, value: object) -> None:
+    """Une date YAML non quotée seulement (comme `start` d'un ticker, sans conversion implicite)."""
+    strategies = {"strategies": [{"id": "x", "type": "buy_hold", "inception": value}]}
+    config_dir = write_config(strategies=strategies)
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(config_dir, today=TODAY)
+
+    assert excinfo.value.file == config_dir / "strategies.yaml"
+    assert excinfo.value.field == "strategies[0].inception"
+
+
 def test_duplicate_strategy_id(write_config: WriteConfig) -> None:
     strategies = {
         "strategies": [

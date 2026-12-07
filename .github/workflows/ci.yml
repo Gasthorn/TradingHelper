@@ -36,7 +36,7 @@ jobs:
       - name: Typage
         run: uv run mypy --strict src/
       - name: Tests
-        run: uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90
+        run: uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov=tradinghelper.portfolio --cov-fail-under=90
       # Budgets de performance (F04 R21, F05 R11) mesurés sans l'instrumentation de la couverture,
       # qui les saute (plan F05, décision 8).
       - name: Performance

@@ -3,7 +3,7 @@
   "$defs": {
     "ExportSignal": {
       "additionalProperties": false,
-      "description": "Signal du §4 enrichi du modèle qui l'a produit et de sa performance historique (M3, P8).",
+      "description": "Signal du §4 enrichi de la performance historique du modèle qui l'a produit (M3, P8).\n\n`model_id` vient du signal lui-même (§4, F07) ; il est ici obligatoire (présent, `null` pour\nune baseline).",
       "properties": {
         "strategy_id": {
           "title": "Strategy Id",
@@ -24,10 +24,17 @@
           "type": "string"
         },
         "confidence": {
-          "maximum": 1,
-          "minimum": 0,
-          "title": "Confidence",
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confidence"
         },
         "target_weight": {
           "maximum": 1,
@@ -36,9 +43,27 @@
           "type": "number"
         },
         "horizon_days": {
-          "exclusiveMinimum": 0,
-          "title": "Horizon Days",
-          "type": "integer"
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Horizon Days"
+        },
+        "model_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Id"
         },
         "explanation": {
           "anyOf": [
@@ -55,17 +80,6 @@
           ],
           "default": null,
           "title": "Explanation"
-        },
-        "model_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Model Id"
         },
         "sharpe_oos": {
           "anyOf": [

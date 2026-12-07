@@ -23,7 +23,7 @@
     },
     "Signal": {
       "additionalProperties": false,
-      "description": "Signal d'une stratégie pour un symbole à une séance.",
+      "description": "Signal d'une stratégie pour un symbole à une séance (F07 R10).\n\n`confidence`, `horizon_days` et `explanation` valent `null` pour une baseline (ou un symbole\nsans prédiction) ; `model_id` = modèle qui a décidé (stratégie ML), `null` sinon (P8).\n`confidence` et `horizon_days` sont toujours présents ; `model_id` absent vaut `null`\n(fichiers antérieurs à F07).",
       "properties": {
         "strategy_id": {
           "title": "Strategy Id",
@@ -44,10 +44,17 @@
           "type": "string"
         },
         "confidence": {
-          "maximum": 1,
-          "minimum": 0,
-          "title": "Confidence",
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confidence"
         },
         "target_weight": {
           "maximum": 1,
@@ -56,9 +63,29 @@
           "type": "number"
         },
         "horizon_days": {
-          "exclusiveMinimum": 0,
-          "title": "Horizon Days",
-          "type": "integer"
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Horizon Days"
+        },
+        "model_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*_[0-9]{8}_[0-9a-f]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Id"
         },
         "explanation": {
           "anyOf": [
@@ -90,7 +117,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Signaux de toutes les stratégies actives pour une séance.",
+  "description": "Signaux des stratégies avancées à la séance `date`, triés par `(strategy_id, symbol)`\nsans doublon (F07 R11).",
   "properties": {
     "schema_version": {
       "const": 1,

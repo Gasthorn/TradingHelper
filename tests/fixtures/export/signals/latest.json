@@ -15,9 +15,19 @@
       "strategy_id": "sma_cross",
       "symbol": "MSFT",
       "action": "BUY",
-      "confidence": 1.0,
+      "confidence": null,
       "target_weight": 0.5,
-      "horizon_days": 5
+      "horizon_days": null,
+      "model_id": null
+    },
+    {
+      "strategy_id": "sma_cross",
+      "symbol": "NVDA",
+      "action": "BUY",
+      "confidence": null,
+      "target_weight": 0.5,
+      "horizon_days": null,
+      "model_id": null
     }
   ]
 }

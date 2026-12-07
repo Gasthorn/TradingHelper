@@ -25,7 +25,7 @@ from tradinghelper.features.builder import FEATURE_COLUMNS
 from tradinghelper.features.labels import DirectionArrays, direction_arrays
 from tradinghelper.models.dataset import FeatureCache, temporal_split, training_rows
 from tradinghelper.strategies._common import candidates, held
-from tradinghelper.strategies.base import TargetWeights
+from tradinghelper.strategies.base import SignalAnnotation, TargetWeights
 
 if TYPE_CHECKING:
     from tradinghelper.data.market import FloatArray, MarketDataView, PriceHistory
@@ -86,7 +86,10 @@ class MlClassifier:
     - mode production (`production=True`, F07) : construite avec le modèle champion chargé, ou
       sans modèle s'il n'y a pas de champion (`decide` renvoie alors `None`) ; `fit` sans effet.
 
-    `recorder` reçoit l'instance à chaque `fit` (ordre des segments, `th train`).
+    `recorder` reçoit l'instance à chaque `fit` (ordre des segments, `th train`). `model_id` :
+    identifiant du champion chargé (mode production), `None` sinon.
+
+    Implémente `SignalAnnotator` (F06 A1) : `model_id`, `horizon_days`, `annotate`.
     """
 
     def __init__(
@@ -101,6 +104,7 @@ class MlClassifier:
         production: bool = False,
         label_fn: LabelFn | None = None,
         recorder: list[MlClassifier] | None = None,
+        model_id: str | None = None,
     ) -> None:
         self._id = id
         self.params = params
@@ -111,6 +115,7 @@ class MlClassifier:
         self._loaded = production or model is not None
         self._label_fn = label_fn
         self._recorder = recorder
+        self._model_id = model_id
 
     @property
     def id(self) -> str:
@@ -125,6 +130,16 @@ class MlClassifier:
     def model(self) -> FittedModel | None:
         """Modèle entraîné ou chargé ; `None` avant le premier `fit` en mode walk-forward."""
         return self._model
+
+    @property
+    def model_id(self) -> str | None:
+        """`model_id` du champion chargé (mode production) ; `None` sinon (F06 A1)."""
+        return self._model_id
+
+    @property
+    def horizon_days(self) -> int:
+        """Horizon du label, `params.h` (F06 A1, contrat §4)."""
+        return self.params.h
 
     def fit(self, history: MarketDataView, until: date) -> None:
         """Entraîne la famille sur la fenêtre `[history.since, until]` (R2, R3).
@@ -196,6 +211,15 @@ class MlClassifier:
                 explanation=() if contributions is None else _top_contributions(contributions[i]),
             )
         return result
+
+    def annotate(self, ctx: DecisionContext) -> dict[str, SignalAnnotation]:
+        """Annotation de chaque candidat ayant une ligne de features à `ctx.date` (F06 A1) :
+        mêmes `p` que `decide` (mêmes lignes, même modèle), confiance et 5 contributions. Vide
+        sans modèle. Ne lit que `rows_on(ctx.date)` (P1)."""
+        return {
+            symbol: SignalAnnotation(prediction.confidence, prediction.explanation)
+            for symbol, prediction in self.predictions(ctx, explain=True).items()
+        }
 
     def _status(self, p: float) -> Status:
         if p > self.params.buy_threshold:

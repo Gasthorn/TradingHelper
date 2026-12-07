@@ -30,7 +30,7 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
 - Déclencheurs : `schedule: '30 22 * * 1-5'`, `workflow_dispatch`.
 - `concurrency: { group: data-writer, cancel-in-progress: false }` au niveau du workflow.
 - Job `pipeline` (`contents: write`) : checkout → setup uv (cache) → `th ingest` → `th validate` →
-  `[M3]` `th signal` → `th paper` → commit & push (R3, R4) → output `pushed_sha`.
+  `[M3]` `th paper` (portefeuilles et signaux, F07 R1) → commit & push (R3, R4) → output `pushed_sha`.
 - Job `deploy` (`contents: read`, `pages: write`, `id-token: write`) : `needs: pipeline`, appelle
   `./.github/workflows/deploy-pages.yml` avec `ref: <pushed_sha>`, sous la condition de R9.
 
@@ -85,7 +85,8 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
   pas vide (fichiers modifiés **ou non suivis**) **et**, pour `daily` et `backfill`, si une exécution `th ingest`
   démarrée à `T0` ou après figure dans un rapport de run (F01 R15 : un fichier de prix a changé ou un ticker a échoué).
   Sans elle, rien n'est commité, même si `th validate` a ajouté une entrée au rapport existant (F02 R7 : jour férié,
-  2e run de la séance) ; cette entrée reste dans l'artefact du run. Le commit n'ajoute que ces chemins : `data/` pour `daily` et `backfill`,
+  2e run de la séance) ; cette entrée reste dans l'artefact du run. `[M3]` Une exécution `paper` démarrée à `T0` ou
+  après (F07 R14 : un fichier a été écrit ou une stratégie a échoué) déclenche aussi le commit (amendement du 2026-12-06). Le commit n'ajoute que ces chemins : `data/` pour `daily` et `backfill`,
   `models/registry/` et le chemin F05 pour `weekly-train`. Il NE DOIT jamais inclure `dashboard/public/data/`.
 - **R4** `[M1]` Le push DOIT faire `git pull --rebase` avant, avec 3 tentatives au plus. Il DOIT être exécuté seulement
   si `github.ref == 'refs/heads/main'` ; sur une autre branche, le job s'arrête avant le commit sans échouer.
@@ -95,8 +96,8 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
   - suivi de ` (history rewrite: A, B)` QUAND au moins une entrée `ingest` démarrée à `T0` ou après contient un ticker
     avec `history_rewritten: true` (symboles triés, dédoublonnés). C'est la journalisation explicite exigée par P5 (F01 R4).
 
-  `D` = `session_date` des rapports `data/runs/*.json` ayant une entrée `ingest` démarrée à `T0` ou après (la plus
-  récente) ; à défaut, `S` calculée à l'exécution. Seules les entrées démarrées à `T0` ou après sont prises en compte,
+  `D` = `session_date` des rapports `data/runs/*.json` ayant une entrée `ingest` (`[M3]` ou `paper`) démarrée à `T0` ou
+  après (la plus récente) ; à défaut, `S` calculée à l'exécution. Seules les entrées démarrées à `T0` ou après sont prises en compte,
   pour ne pas reprendre les réécritures d'un run antérieur de la même séance.
 
   QUAND `--kind` vaut `daily` ou `backfill` et qu'aucune entrée `ingest` n'a démarré à `T0` ou après, la commande DOIT
@@ -112,7 +113,12 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
     rapport est commité et déployé (pour que la page Health montre la panne), puis le job **finit en échec** ;
   - `th ingest` code **0** avec des tickers `failed` (échec partiel) → le workflow reste vert ; l'échec est visible dans
     le rapport et la page Health ;
-  - `th validate` code **1** ou **2** (F02 R6) → les étapes suivantes, le commit et le déploiement NE DOIVENT PAS être exécutés.
+  - `th validate` code **1** ou **2** (F02 R6) → les étapes suivantes, le commit et le déploiement NE DOIVENT PAS être exécutés ;
+  - `[M3]` `th paper` est exécuté après un `th validate` en code 0, y compris après un `th ingest` en code 1 (il ne fait
+    alors rien de nouveau, F07 Q11) ;
+  - `[M3]` `th paper` code **2** (config) → ni commit ni déploiement ; code **1** (données invalides ou au moins une
+    stratégie en échec, F07 R2, R13) → ce qui a été écrit (autres stratégies, rapport) est commité et déployé, puis le
+    job **finit en échec** (P7, comme `th ingest` en code 1).
 
 ### Déploiement
 - **R8** `[M1]` Le déploiement DOIT publier exactement le SHA poussé : `deploy-pages` fait le checkout de l'input `ref`
@@ -217,6 +223,11 @@ Aucune (PyYAML, déjà présent, sert au test des workflows).
   (commit `b509c3f`), contrairement à R9. Correction dans F10 seule (F02 inchangée) : `daily` et `backfill` ne commitent
   que si une exécution `th ingest` a écrit dans le rapport depuis `T0` ; sinon `th commit-message` affiche une ligne vide
   et `commit-and-push.sh` ne commite rien (R3, R5, R9).
+
+### Amendement du 2026-12-06 (revue F07)
+- **Q16** `th signal` et `th paper` fusionnés en une commande `th paper` (F07 Q1, P2) : le daily M3 n'a qu'une étape ;
+  une exécution `paper` déclenche le commit comme une exécution `ingest` (R3, R5) ; codes de sortie de `th paper`
+  traités en R7.
 
 ## Questions ouvertes
 Aucune.

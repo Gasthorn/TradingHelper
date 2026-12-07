@@ -128,7 +128,11 @@ def collect_markers(
                     date=file.date,
                     strategy_id=signal.strategy_id,
                     action=signal.action,
-                    confidence=round(signal.confidence, RATIO_DECIMALS),
+                    confidence=(
+                        None
+                        if signal.confidence is None
+                        else round(signal.confidence, RATIO_DECIMALS)
+                    ),
                 )
             )
     for found in markers.values():

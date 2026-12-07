@@ -27,7 +27,7 @@ Vérifier l'installation :
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy --strict src/ && uv run pytest
-uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90  # seuil CI (F04)
+uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov=tradinghelper.portfolio --cov-fail-under=90  # seuil CI (F04, F07)
 cd dashboard && npm run lint && npm run typecheck && npm run build && npm run check:dist
 ```
 
@@ -46,9 +46,11 @@ La CLI `th` expose une commande par étape du pipeline. Les commandes disponible
 | `uv run th backtest random` | Simule les baselines et N random traders ; écrit `data/backtests/baselines.json`. |
 | `uv run th train` | Entraîne les familles ML (walk-forward, métriques OOS, modèle final) ; écrit chaque modèle dans `models/registry/` en statut `candidate`. |
 | `uv run th promote` | Compare le dernier candidat de chaque famille au champion ; le promeut s'il remplit les trois conditions. |
+| `uv run th paper` | Avance les portefeuilles fictifs jusqu'à la dernière séance et publie les signaux du jour (`data/portfolios/`, `data/signals/`). |
 | `uv run th commit-message --kind daily --since T0` | Affiche le message de commit des données d'un run démarré à `T0` (utilisé par les workflows, voir [Mise en service](#mise-en-service)). |
 
-Les étapes suivantes (signaux, paper trading…) arrivent avec les features F07 et au-delà.
+Le dashboard des portefeuilles et l'appel de `th paper` par le workflow quotidien arrivent avec le jalon M3
+(F08 à F10, voir la [roadmap](specs/roadmap.md)).
 
 ### `th ingest`
 
@@ -257,6 +259,58 @@ Codes de sortie (les deux commandes) :
 | `0` | Succès, **promu ou non** ; un résumé (période OOS, Sharpe, AUC, conditions non remplies) est affiché. |
 | `1` | Données de prix inutilisables, échec d'entraînement (segment nommé), `model.txt` de 2 Mo ou plus, `model_id` existant avec un autre contenu, registre ou `baselines.json` absent, illisible ou incohérent, famille sans modèle : rien n'est écrit (les familles déjà entraînées restent écrites). |
 | `2` | Famille inconnue ou inactive, aucune entrée `ml_classifier` active, `params` invalides (configuration). |
+
+### `th paper`
+
+F07 fait vivre un portefeuille fictif par stratégie active de `config/strategies.yaml` (baselines et modèles ML) et
+publie ses signaux du jour. Aucun ordre réel n'est passé ; la commande ne lit pas le réseau et ne prend pas d'argument.
+
+```bash
+uv run th ingest     # cours du jour
+uv run th paper      # avance les portefeuilles jusqu'à D, dernière séance des données, et publie les signaux de D
+```
+
+Pour chaque stratégie active, `th paper` reprend le portefeuille `data/portfolios/{strategy_id}.json` là où il
+s'était arrêté (`as_of`) et simule avec le moteur de backtest chaque séance jusqu'à `D` : les ordres décidés à la
+clôture d'une séance sont exécutés à l'ouverture de la suivante, splits et dividendes compris. Les séances déjà
+simulées ne sont jamais réécrites. Il écrit ensuite, dans cet ordre :
+
+1. `data/signals/{D}.json` : un signal BUY, HOLD ou SELL par stratégie et par symbole, tiré de la décision prise par le
+   moteur à `D` (BUY/SELL ⇔ ordre en attente pour l'ouverture suivante), avec le poids cible ; une stratégie ML y ajoute
+   sa confiance, les features qui l'expliquent et le `model_id` du champion. Les signaux des autres stratégies déjà
+   présents pour `D` sont conservés ;
+2. `data/signals/latest.json` : copie du fichier de signaux le plus récent ;
+3. les portefeuilles modifiés, puis une entrée dans le rapport de run `data/runs/{S}.json`.
+
+Un fichier n'est réécrit que si son contenu change : relancer la commande le même soir, ou un jour férié, ne modifie
+rien.
+
+- **Création et `inception`.** Une stratégie sans fichier en reçoit un, avec le capital initial de
+  `config/backtest.yaml`. Sa première séance est la clé facultative `inception` de son entrée (une séance NYSE, `D` par
+  défaut). Une date passée est refusée (code `2`) : pas de backfill rétroactif. Une date future crée un portefeuille en
+  attente, qui ne publie rien avant `inception`. Une fois le fichier créé, il fait foi : changer `inception` ou le
+  capital dans la config est sans effet sur lui.
+- **Rattrapage.** Après un cron manqué ou une stratégie réactivée, la séance suivante rejoue toutes les séances
+  manquantes jusqu'à `D` avec les données, la config et le **champion courant**, même si un autre modèle était
+  champion à ces dates : c'est la seule forme de rattrapage, et elle ne publie pas de signaux pour les séances manquées.
+- **Changement de champion.** Quand `th promote` change le champion d'une famille ML, le portefeuille garde son
+  `strategy_id` et reçoit un événement `model_switch` (ancien et nouveau `model_id`) à la première séance simulée avec
+  le nouveau modèle.
+- **Stratégie désactivée.** Avec `active: false` (ou retirée de la config), le portefeuille n'est plus avancé et reste
+  tel quel. Pour repartir de zéro, supprimer `data/portfolios/{strategy_id}.json` (commit humain) : la prochaine
+  exécution le recrée à `inception`.
+- **Isolation.** Une stratégie en échec (modèle illisible, champion disparu, erreur du moteur, fichier corrompu) garde
+  son portefeuille et ses signaux ; les autres avancent normalement.
+
+Une ligne par stratégie est affichée (`statut, N séance(s), as_of`), puis l'état des signaux de `D`.
+
+Codes de sortie :
+
+| Code | Signification |
+|---|---|
+| `0` | Succès, y compris quand rien n'a changé (jour férié, relance). |
+| `1` | Données de prix inutilisables (rien n'est écrit hors du rapport de run) ou au moins une stratégie en échec (les autres sont écrites normalement) ; chaque échec est décrit sur stderr. |
+| `2` | Configuration invalide (`params`, `inception` passée ou hors séance) : rien n'est écrit. |
 
 ### Configuration
 

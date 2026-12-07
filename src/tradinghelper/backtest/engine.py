@@ -5,7 +5,8 @@ Pour chaque séance NYSE `t` simulée :
 1. dividendes dont la date ex est `t` (R12) ;
 2. exécution à l'ouverture des ordres décidés à la séance précédente (R9) ;
 3. valorisation à la clôture de référence et ajout de `(t, E_t, cash_t)` à la courbe (R7) ;
-4. décision de la stratégie sur une vue limitée à `t` (P1), transformée en ordres (R8).
+4. décision de la stratégie sur une vue limitée à `t` (P1), transformée en ordres (R8), puis
+   appel de l'observateur facultatif `on_decision` (F04 A7, ADR 0005).
 
 Les données sont alignées une fois sur la grille des séances (matrices `séances x symboles`) :
 la boucle ne fait que des lectures indexées (R21).
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from fractions import Fraction
@@ -40,6 +42,13 @@ if TYPE_CHECKING:
     from tradinghelper.config import BacktestConfig
     from tradinghelper.data.market import FloatArray, MarketData
     from tradinghelper.strategies.base import Strategy, TargetWeights
+
+#: Observateur de décision (F04 A7, ADR 0005) : appelé à la fin de l'étape 4 de chaque séance
+#: simulée avec le contexte, le résultat de `decide` et les ordres en attente créés à cette séance
+#: (`()` si `decide` renvoie `None`). En lecture seule : il ne modifie ni l'état ni la décision.
+type DecisionObserver = Callable[
+    [DecisionContext, TargetWeights | None, tuple[PendingOrder, ...]], None
+]
 
 #: Seuil de détection d'un dividende : `1 - f_{t-1} / f_t` (R12).
 DIVIDEND_MIN_RATIO: Final = 5e-4
@@ -332,15 +341,28 @@ class _SplitRatio:
         return whole, rest / self.exact.denominator
 
 
+def _reference_close(market: MarketData, symbol: str, as_of: date) -> float:
+    """`close` de la dernière barre de `symbol` `<= as_of` : la barre d'`as_of`, ou à défaut la
+    précédente (clôture de référence de R7, amendement A8). `EngineError` sans aucune barre."""
+    hi = int(np.searchsorted(market.dates(symbol), np.datetime64(as_of, "D"), side="right"))
+    if hi == 0:
+        raise EngineError(
+            f"{symbol} détenu : aucune barre jusqu'à as_of {as_of.isoformat()}, "
+            "impossible de vérifier un split"
+        )
+    return market.bar_at(symbol, hi - 1)[4]
+
+
 def _adjust_for_splits(state: PortfolioState, market: MarketData, day: date) -> PortfolioState:
     """Ajustements de reprise (R14), journalisés à `day`, première séance reprise.
 
-    Pour chaque position, `r = last_close / close` de la barre actuelle à `as_of` (absente :
-    erreur). `|r - 1| <= SPLIT_REVISION_TOLERANCE` : révision, rien à ajuster (seule la
-    valorisation des séances suivantes change). Sinon split, `r` rapproché de `p/q` (A6) :
-    `floor(qty * r)` actions, reliquat
-    crédité en cash sans frais, `avg_cost / r`, ordres en attente du symbole multipliés par `r`
-    (arrondi par défaut ; ramenés à 0, ils disparaissent), événement `split` de valeur `r`.
+    Pour chaque position, `r = last_close / close` de la barre actuelle à `as_of`, ou à défaut
+    de la dernière barre antérieure (A8 ; aucune barre jusqu'à `as_of` : erreur).
+    `|r - 1| <= SPLIT_REVISION_TOLERANCE` : révision, rien à ajuster (seule la valorisation des
+    séances suivantes change). Sinon split, `r` rapproché de `p/q` (A6) : `floor(qty * r)`
+    actions, reliquat crédité en cash sans frais, `avg_cost / r`, ordres en attente du symbole
+    multipliés par `r` (arrondi par défaut ; ramenés à 0, ils disparaissent), événement `split`
+    de valeur `r`.
     `equity_curve` et `trades` passés ne sont pas réécrits.
     """
     if state.as_of is None:
@@ -351,13 +373,7 @@ def _adjust_for_splits(state: PortfolioState, market: MarketData, day: date) -> 
     ratios: dict[str, _SplitRatio] = {}
     events = list(state.events)
     for position in state.positions:
-        bar = market.bar(position.symbol, as_of)
-        if bar is None:
-            raise EngineError(
-                f"{position.symbol} détenu sans barre à as_of {as_of.isoformat()} : "
-                "impossible de vérifier un split"
-            )
-        close = bar[4]
+        close = _reference_close(market, position.symbol, as_of)
         ratio = _SplitRatio.of(position.last_close, close)
         if abs(ratio.raw - 1) <= SPLIT_REVISION_TOLERANCE:
             positions.append(position)
@@ -396,12 +412,16 @@ def run(
     state: PortfolioState | None = None,
     *,
     calendar: NyseCalendar | None = None,
+    on_decision: DecisionObserver | None = None,
 ) -> PortfolioState:
     """Simule les séances NYSE de `[start, end]` (bornées par `market_data.last_date`).
 
     Sans `state` : nouveau portefeuille né à la première séance `>= start`. Avec `state` :
     reprise à la séance qui suit `state.as_of` (`start` doit valoir `None`). L'état reçu n'est
     jamais modifié : un nouvel état est renvoyé.
+
+    `on_decision` (F04 A7) est appelé après la décision de chaque séance simulée ; sans lui, le
+    résultat est identique (R16).
     """
     calendar = calendar or NyseCalendar()
     if state is None:
@@ -475,6 +495,7 @@ def run(
             equity=equity,
         )
         target = strategy.decide(ctx)
+        pending = ()
         if target is not None:
             validate_weights(target, market_data.tradable)
             pending = _orders(
@@ -489,6 +510,8 @@ def run(
                 tradable=market_data.tradable,
                 min_rebalance=config.min_rebalance,
             )
+        if on_decision is not None:
+            on_decision(ctx, target, pending)
 
     return dataclasses.replace(
         state,

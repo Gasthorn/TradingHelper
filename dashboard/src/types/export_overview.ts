@@ -35,15 +35,19 @@ export interface LeaderboardRow {
   random_percentile: number | null;
 }
 /**
- * Signal du §4 enrichi du modèle qui l'a produit et de sa performance historique (M3, P8).
+ * Signal du §4 enrichi de la performance historique du modèle qui l'a produit (M3, P8).
+ *
+ * `model_id` vient du signal lui-même (§4, F07) ; il est ici obligatoire (présent, `null` pour
+ * une baseline).
  */
 export interface ExportSignal {
   strategy_id: string;
   symbol: string;
   action: "BUY" | "HOLD" | "SELL";
-  confidence: number;
+  confidence: number | null;
   target_weight: number;
-  horizon_days: number;
+  horizon_days: number | null;
+  model_id: string | null;
   explanation?:
     | []
     | [FeatureContribution]
@@ -52,7 +56,6 @@ export interface ExportSignal {
     | [FeatureContribution, FeatureContribution, FeatureContribution, FeatureContribution]
     | [FeatureContribution, FeatureContribution, FeatureContribution, FeatureContribution, FeatureContribution]
     | null;
-  model_id: string | null;
   sharpe_oos: number | null;
 }
 /**

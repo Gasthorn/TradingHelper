@@ -2,7 +2,7 @@
 
 /**
  * Rapport de run d'une séance. Chaque commande met à jour sa seule section ;
- * les sections des features suivantes (ex. `signal`) sont conservées telles quelles.
+ * les sections d'autres étapes éventuelles sont conservées telles quelles.
  *
  * Sérialiser avec `by_alias=True` (clé JSON `validate`) et `exclude_unset=True` (une section
  * absente du fichier n'y est pas ajoutée vide).
@@ -12,6 +12,7 @@ export interface RunReport {
   session_date: string;
   ingest?: IngestRun[];
   validate?: ValidateRun[];
+  paper?: PaperRun[];
   [k: string]: unknown;
 }
 /**
@@ -117,4 +118,35 @@ export interface ValidateWarning {
   start: string | null;
   end: string | null;
   value?: number | null;
+}
+/**
+ * Une exécution de `th paper` (F07 R14).
+ *
+ * `signal_date` (`D`) à `null` si les données sont inutilisables (`MarketDataError`) : code 1,
+ * aucun signal écrit. `exit_code` vaut 1 si et seulement si `signal_date` est nul ou qu'au
+ * moins une stratégie est en échec. `strategies` trié par `strategy_id`, sans doublon.
+ */
+export interface PaperRun {
+  started_at: string;
+  finished_at: string;
+  duration_s: number;
+  exit_code: 0 | 1;
+  signal_date: string | null;
+  signals_written: boolean;
+  strategies: PaperStrategyResult[];
+}
+/**
+ * Résultat d'une stratégie suivie dans une exécution de `th paper` (F07 R14).
+ *
+ * `sessions` : séances simulées dans l'exécution (≥ 1 pour `created` et `advanced`, 0 sinon) ;
+ * `as_of` après l'exécution (`null` si non démarré, toujours pour `pending_inception`) ;
+ * `model_id` : champion utilisé (stratégie ML) ; `error` renseigné si et seulement si `failed`.
+ */
+export interface PaperStrategyResult {
+  strategy_id: string;
+  status: "created" | "advanced" | "unchanged" | "pending_inception" | "failed";
+  sessions: number;
+  as_of: string | null;
+  model_id: string | null;
+  error: string | null;
 }

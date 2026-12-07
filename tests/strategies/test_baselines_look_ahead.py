@@ -25,7 +25,7 @@ from support.look_ahead import _context, assert_no_look_ahead_with_data
 from tradinghelper.config import StrategyEntry
 from tradinghelper.data.market import MarketData
 from tradinghelper.strategies import REGISTRY, build
-from tradinghelper.strategies.base import Strategy
+from tradinghelper.strategies.base import SignalAnnotator, Strategy
 from tradinghelper.strategies.registry import BuildContext
 from tradinghelper.strategies.sma_cross import SLOW
 
@@ -156,3 +156,20 @@ def test_samples_produce_decisions(champion_root: Path) -> None:
                 if strategy.decide(_context(sample.market.view(day), day, positions)) is not None:
                     decided.add(sample.name)
     assert decided == {sample.name for _, sample in ALL_SAMPLES}
+
+
+def test_annotate_no_look_ahead(champion_root: Path) -> None:
+    """F07 R9, F06 A1 : à chaque date `t`, `annotate` donne le même résultat avec le cache des
+    données complètes et avec celui de `truncated(t)` (P1)."""
+    full = build(ML_ENTRY, BuildContext.for_data(ML_MARKET, champion_root))
+    assert isinstance(full, SignalAnnotator)
+    for day in ML_SAMPLE:
+        truncated_data = ML_MARKET.truncated(day)
+        truncated = build(ML_ENTRY, BuildContext.for_data(truncated_data, champion_root))
+        assert isinstance(truncated, SignalAnnotator)
+
+        expected = full.annotate(_context(ML_MARKET.view(day), day, {}))
+        actual = truncated.annotate(_context(truncated_data.view(day), day, {}))
+
+        assert expected  # garde-fou : de vraies annotations sont comparées
+        assert actual == expected, day

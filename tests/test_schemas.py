@@ -204,6 +204,81 @@ def test_contract_validate_example_is_valid() -> None:
     assert {w.rule for w in run.warnings} == {"missing_session", "large_move", "stale"}
 
 
+def _paper_report(**changes: Any) -> dict[str, Any]:
+    """Exemple de section `paper` du contrat §6 (F07 R14), dans un rapport complet."""
+    run: dict[str, Any] = _contract_example("6", index=2)["paper"][0]
+    run.update(copy.deepcopy(changes))
+    return {"schema_version": 1, "session_date": "2026-12-07", "paper": [run]}
+
+
+def _paper_strategy(index: int, **changes: Any) -> dict[str, Any]:
+    data = _paper_report()
+    data["paper"][0]["strategies"][index].update(changes)
+    return data
+
+
+def test_contract_paper_example_is_valid() -> None:
+    """F07 R14 : l'exemple de section `paper` du contrat §6 est accepté par `RunReport`."""
+    (run,) = RunReport.model_validate(_paper_report()).paper
+
+    assert run.exit_code == 1
+    assert run.signal_date == date(2026, 12, 7)
+    assert [s.status for s in run.strategies] == ["advanced", "failed"]
+
+
+def test_contract_paper_example_valid_json_schema() -> None:
+    schema = json.loads((REPO_ROOT / "schemas" / "run_report.schema.json").read_text("utf-8"))
+
+    assert list(Draft202012Validator(schema).iter_errors(_paper_report())) == []
+
+
+def test_paper_run_market_data_error_has_no_signal_date() -> None:
+    """Plan F07, décision 2 : `MarketDataError` → `signal_date: null`, code 1, aucune stratégie."""
+    data = _paper_report(signal_date=None, signals_written=False, strategies=[])
+
+    (run,) = RunReport.model_validate(data).paper
+    assert (run.signal_date, run.exit_code, run.strategies) == (None, 1, [])
+
+
+def test_paper_run_all_ok_exit_0() -> None:
+    data = _paper_report(exit_code=0)
+    data["paper"][0]["strategies"] = data["paper"][0]["strategies"][:1]
+
+    assert RunReport.model_validate(data).paper[0].exit_code == 0
+
+
+INVALID_PAPER_RUNS: dict[str, dict[str, Any]] = {
+    "statut_inconnu": _paper_strategy(0, status="skipped"),
+    "exit_code_2": _paper_report(exit_code=2),
+    "exit_code_0_avec_echec": _paper_report(exit_code=0),
+    "sans_date_exit_0": _paper_report(
+        signal_date=None, signals_written=False, strategies=[], exit_code=0
+    ),
+    "sans_date_signaux_ecrits": _paper_report(signal_date=None, strategies=[]),
+    "strategies_non_triees": _paper_report(
+        strategies=list(reversed(_paper_report()["paper"][0]["strategies"]))
+    ),
+    "strategies_en_double": _paper_report(
+        strategies=[_paper_report()["paper"][0]["strategies"][1]] * 2
+    ),
+    "echec_sans_erreur": _paper_strategy(1, error=None),
+    "erreur_sans_echec": _paper_strategy(0, error="x"),
+    "seances_negatives": _paper_strategy(0, sessions=-1),
+    "avancee_sans_seance": _paper_strategy(0, sessions=0),
+    "inchangee_avec_seance": _paper_strategy(0, status="unchanged"),
+    "en_attente_avec_as_of": _paper_strategy(0, status="pending_inception", sessions=0),
+    "model_id_invalide": _paper_strategy(1, model_id="lgbm"),
+    "fin_avant_debut": _paper_report(finished_at="2026-12-07T22:33:00Z"),
+    "cle_inconnue": _paper_report(extra=1),
+}
+
+
+@pytest.mark.parametrize("data", list(INVALID_PAPER_RUNS.values()), ids=list(INVALID_PAPER_RUNS))
+def test_paper_run_rules(data: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        RunReport.model_validate(data)
+
+
 def test_contract_example_run_report_is_valid() -> None:
     report = RunReport.model_validate(_contract_example("6"))
 
@@ -646,27 +721,67 @@ def _signals_with(**changes: Any) -> dict[str, Any]:
 
 
 def test_signals_file_contract_example_valid() -> None:
-    signals = SignalsFile.model_validate(_valid_signals())
+    """F07 T2 : signal ML (confiance, explication, `model_id`) et HOLD de baseline (`null`)."""
+    ml, baseline = SignalsFile.model_validate(_valid_signals()).signals
 
-    (signal,) = signals.signals
-    assert signal.action == "BUY"
-    assert signal.explanation is not None
-    assert signal.explanation[0].feature == "rsi_14"
+    assert ml.action == "BUY"
+    assert ml.model_id == "lgbm_dir5_20261122_ab12cd"
+    assert ml.explanation is not None
+    assert ml.explanation[0].feature == "rsi_14"
+    assert baseline.action == "HOLD"
+    assert (baseline.confidence, baseline.horizon_days) == (None, None)
+    assert (baseline.model_id, baseline.explanation) == (None, None)
+
+
+def test_signals_contract_example_valid_json_schema() -> None:
+    schema = json.loads((REPO_ROOT / "schemas" / "signals.schema.json").read_text("utf-8"))
+    Draft202012Validator.check_schema(schema)
+
+    assert list(Draft202012Validator(schema).iter_errors(_valid_signals())) == []
 
 
 def test_signals_file_explanation_is_optional() -> None:
     data = _valid_signals()
     del data["signals"][0]["explanation"]
 
-    (signal,) = SignalsFile.model_validate(data).signals
+    signal = SignalsFile.model_validate(data).signals[0]
 
     assert signal.explanation is None
 
 
+def test_signal_model_id_defaults_to_null() -> None:
+    """F07 Q4 : `model_id` absent (fichiers écrits avant F07) → `null`."""
+    data = _valid_signals()
+    del data["signals"][0]["model_id"]
+
+    assert SignalsFile.model_validate(data).signals[0].model_id is None
+
+
 def test_signals_file_accepts_hold_and_sell() -> None:
     for action in ("HOLD", "SELL"):
-        (signal,) = SignalsFile.model_validate(_signals_with(action=action)).signals
+        signal = SignalsFile.model_validate(_signals_with(action=action)).signals[0]
         assert signal.action == action
+
+
+def test_m1_signal_fixtures_still_valid() -> None:
+    """F07 T2 : les fixtures M1 (sans `model_id`) restent conformes au contrat."""
+    files = sorted((REPO_ROOT / "tests" / "fixtures" / "export" / "signals").glob("*.json"))
+    assert files
+    for path in files:
+        SignalsFile.model_validate_json(path.read_bytes())
+
+
+def _without(key: str) -> dict[str, Any]:
+    data = _valid_signals()
+    del data["signals"][0][key]
+    return data
+
+
+def _signals_list(*pairs: tuple[str, str]) -> dict[str, Any]:
+    data = _valid_signals()
+    template = data["signals"][1]
+    data["signals"] = [{**template, "strategy_id": s, "symbol": sym} for s, sym in pairs]
+    return data
 
 
 def _signals_top_level(**changes: Any) -> dict[str, Any]:
@@ -685,6 +800,12 @@ INVALID_SIGNALS: dict[str, dict[str, Any]] = {
     "horizon_nul": _signals_with(horizon_days=0),
     "symbole_invalide": _signals_with(symbol="aapl"),
     "cle_inconnue_signal": _signals_with(model="x"),
+    "confidence_absente": _without("confidence"),
+    "horizon_absent": _without("horizon_days"),
+    "model_id_invalide": _signals_with(model_id="lgbm"),
+    "non_trie_strategie": _signals_list(("sma_cross", "AAPL"), ("buy_hold", "AAPL")),
+    "non_trie_symbole": _signals_list(("sma_cross", "MSFT"), ("sma_cross", "AAPL")),
+    "doublon": _signals_list(("sma_cross", "AAPL"), ("sma_cross", "AAPL")),
     "explication_6_entrees": _signals_with(
         explanation=[{"feature": f"f{i}", "contribution": 0.1} for i in range(6)]
     ),
@@ -855,6 +976,17 @@ def test_ticker_file_contract_example_valid() -> None:
 
     assert ticker.series.close == [230.95, 232.4]
     assert ticker.markers[0].action == "BUY"
+
+
+def test_export_marker_confidence_nullable() -> None:
+    """F07 R17 : marqueur d'une baseline, confiance `null` (§7)."""
+    data = _ticker_example()
+    data["markers"][0]["confidence"] = None
+
+    assert TickerFile.model_validate(data).markers[0].confidence is None
+    del data["markers"][0]["confidence"]
+    with pytest.raises(ValidationError):
+        TickerFile.model_validate(data)
 
 
 def test_ticker_series_columns_match_contract() -> None:

@@ -91,5 +91,9 @@ def test_m1_signals_markers() -> None:
         ("2026-11-20", "BUY", "lgbm_dir5_v3"),
         ("2026-11-23", "SELL", "lgbm_dir5_v3"),
     ]
-    for symbol in ("BRK.B", "NVDA", "SPY"):
+    # F07 R17 : signal de baseline, confiance `null` recopiée sans valeur inventée.
+    assert _load("m1-signals", "tickers/NVDA.json")["markers"] == [
+        {"date": "2026-11-23", "strategy_id": "sma_cross", "action": "BUY", "confidence": None}
+    ]
+    for symbol in ("BRK.B", "SPY"):
         assert _load("m1-signals", f"tickers/{symbol}.json")["markers"] == []

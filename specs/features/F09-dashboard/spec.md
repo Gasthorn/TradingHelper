@@ -230,7 +230,8 @@ Vue d'ensemble ; le contenu exigible est dans les exigences citées.
 - Formats `portfolios/{strategy_id}.json` et `models.json` (déjà listés par F08) : ils DOIVENT fournir date de création,
   equity, drawdown, positions, trades, `model_switch` (date, ancien et nouveau `model_id`), métriques live, percentiles
   5/25/50/75/95 par métrique et calibration par décile, conformément à R19–R21.
-- `health.json` : `runs` à étendre aux sections `signal` et `paper` (statut par étape, R22) quand F07 les définit.
+- `health.json` : `runs` à étendre à la section `paper` (statut par étape, R22) — section définie par F07 R14 (contrat §6) ; il n'y a pas de section `signal` (une seule commande `th paper`).
+- Confiance `null` des signaux et marqueurs des baselines (§4, §7) : « — » (`formatConfidence`) ; adaptation M1 portée par F07 R17.
 
 ## Décisions (validées le 2026-11-25)
 - **Q1** Une seule spec, exigences et critères étiquetés `[M1]` / `[M3]`, comme F08 ; statut « ✔️ Done (M1) » possible

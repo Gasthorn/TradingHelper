@@ -103,3 +103,34 @@ class Strategy(Protocol):
     def fit(self, history: MarketDataView, until: date) -> None: ...
 
     def decide(self, ctx: DecisionContext) -> TargetWeights | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class SignalAnnotation:
+    """Annotation d'un signal ML à une séance (F06 A1, F07 R10).
+
+    `confidence = max(p, 1 - p)` ; `explanation` : les 5 contributions de plus grande valeur
+    absolue (F06 R13), triées par `(-|valeur|, nom de feature)`.
+    """
+
+    confidence: float
+    explanation: tuple[tuple[str, float], ...]
+
+
+@runtime_checkable
+class SignalAnnotator(Protocol):
+    """Protocole facultatif des stratégies qui publient une confiance (F06 A1, ADR 0005).
+
+    `model_id` : modèle chargé en mode production, `None` sans champion ou en mode walk-forward.
+    `horizon_days` : horizon du label (`params.h`). `annotate(ctx)` : une annotation par candidat
+    ayant une ligne de features à `ctx.date` ; ne lit que cette séance (P1) et ne change pas la
+    décision. Les baselines ne l'implémentent pas (confiance `null`, F07 R10).
+    """
+
+    @property
+    def model_id(self) -> str | None: ...
+
+    @property
+    def horizon_days(self) -> int: ...
+
+    def annotate(self, ctx: DecisionContext) -> Mapping[str, SignalAnnotation]: ...

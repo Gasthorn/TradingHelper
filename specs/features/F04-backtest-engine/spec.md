@@ -115,7 +115,8 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
   DOIT lever une erreur. `PortfolioState.initial(strategy_id, inception, initial_capital, seed)` DOIT créer l'état d'un
   nouveau portefeuille (F07 R3). La config fournie s'applique aux séances simulées ; elle n'est pas stockée dans l'état.
 - **R14** À la reprise, pour chaque position, le moteur DOIT comparer `last_close` (clôture enregistrée à `as_of`) au
-  `close` actuel de `MarketData` à `as_of` (barre manquante → erreur explicite). Avec `r = last_close / close_actuel` :
+  `close` actuel de `MarketData` à `as_of` (barre manquante à `as_of` → `close` de la dernière barre antérieure,
+  amendement A8 ; aucune barre jusqu'à `as_of` → erreur explicite). Avec `r = last_close / close_actuel` :
   SI `|r − 1| <= 0,01` (révision), ALORS seule la valorisation change ; SINON (split, historique réécrit par F01 R4),
   `r` DOIT être remplacé par la fraction `p/q` la plus proche avec `q <= 100` si `|r − p/q| / r < 1e-4` (prix stockés
   à 4 décimales, amendement A6), puis la position DOIT devenir `floor(qty × r)` (calculé en entiers `(qty × p) // q`
@@ -267,6 +268,22 @@ au walk-forward (F06) et au paper trading quotidien en mode incrémental (F07).
   lieu de 21). `r` est remplacé par la fraction `p/q` la plus proche (`q <= 100`) si l'écart relatif est `< 1e-4` ;
   sinon `r` brut est conservé. Précisions associées : événement `split` daté de la première séance reprise, ordre en
   attente ramené à 0 supprimé.
+
+## Amendements (revue F07, 2026-12-06 — implémentés par les tâches de F07)
+- **A7** Observateur de décision : `engine.run(…, *, on_decision=None)` accepte un appelable facultatif
+  `on_decision(ctx: DecisionContext, result: TargetWeights | None, orders: tuple[PendingOrder, ...]) -> None`, appelé à
+  la fin de l'étape 4 de R6 pour chaque séance simulée, avec les ordres en attente créés à cette séance. Il ne peut
+  modifier ni l'état ni la décision ; sans observateur, le comportement et les résultats sont inchangés (R16). Il permet
+  à F07 de publier les signaux de la décision du moteur sans rappeler `decide` (P2, F07 R9).
+
+## Amendements (implémentation F07, 2026-12-07)
+- **A8** Barre manquante à `as_of` lors de la reprise (R14) : le `close` actuel comparé à `last_close` est celui de la
+  dernière barre du symbole `<= as_of`, c'est-à-dire sa clôture de référence `c_s(as_of)` de R7, celle qu'un run d'une
+  seule traite a enregistrée dans `last_close`. Seule l'absence de toute barre jusqu'à `as_of` reste une erreur
+  explicite. Sans cet amendement, une seule barre manquante (avertissement F02, non bloquant) sur un symbole détenu à
+  `D` mettait la stratégie en échec à chaque reprise suivante de `th paper` (F07 R13), et la reprise incrémentale
+  divergeait d'un run d'une seule traite (F07 R15). Un split reste détecté : la réécriture de l'historique (F01 R4)
+  modifie aussi la barre antérieure. Constaté par F07 T18.
 
 ## Questions ouvertes
 - Aucune.

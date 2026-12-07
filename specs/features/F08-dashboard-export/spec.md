@@ -101,7 +101,7 @@ compacts, pré-calculés, validés par schéma et optimisés pour le navigateur,
 ### Compléments M3
 - **R16** `[M3]` `overview.json` DOIT contenir `leaderboard` (une ligne par stratégie ayant un portefeuille : `strategy_id`,
   `kind` ∈ {`baseline`, `model`}, `equity`, `return_30d`, `sharpe_oos`, `random_percentile`), `latest_signals` (contenu de
-  `data/signals/latest.json`, chaque signal enrichi de `model_id` et `sharpe_oos` de sa stratégie) et `kpis`
+  `data/signals/latest.json`, chaque signal portant son `model_id` (§4, F07) enrichi du `sharpe_oos` de ce modèle) et `kpis`
   (`best_strategy_30d`). Les baselines présentes (`buy_hold`, `buy_hold_spy`, `random_s42`, `sma_cross`) DOIVENT toujours
   figurer dans `leaderboard` et dans `models.json` (P3). Le manifest liste les stratégies (`id`, `kind`, `model_id` du
   champion pour une famille ML, `sharpe_oos`), ce qui permet au front d'afficher modèle et performance de chaque marqueur (P8).
@@ -175,7 +175,8 @@ compacts, pré-calculés, validés par schéma et optimisés pour le navigateur,
 - `json-schema-to-typescript` (devDependency du dashboard) pour R5.
 
 ## Pré-requis de contrat pour M3 (à régler dans les specs concernées avant l'implémentation M3)
-- §3 / F07 : ajouter au portefeuille les événements `model_switch` (F07 R4) et `pending_orders` (F07 R6).
+- §3 / F07 : ajouter au portefeuille les événements `model_switch` et `pending_orders` — réglé : contrat §3 (F04, revue F07 du 2026-12-06).
+- §4 / §7 / F07 : `model_id` porté par chaque signal, `confidence` facultative des signaux et des marqueurs (`null` pour une baseline) — réglé par F07 (R10, R17), qui adapte aussi le marqueur M1 ; section `paper` du rapport de run définie en §6 (F07 R14).
 - §5 / F06 : stocker la calibration par décile (F06 R4) dans `model_card.json` — réglé : `metrics_oos.calibration`, contrat §5 (revue F06 du 2026-12-05) ; `random_percentile` des modèles dans `registry.json` (`promotion`).
 - F05 R13–R14 : emplacement et format de la distribution des random traders — réglé : `data/backtests/baselines.json`, contrat §8 (revue F05 du 2026-12-05).
 - §7 : détailler les formats `portfolios/{strategy_id}.json` et `models.json` une fois ces points réglés.

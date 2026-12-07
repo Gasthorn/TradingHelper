@@ -303,6 +303,13 @@ PURE_F04_MODULES: dict[str, frozenset[str]] = {
          "tradinghelper.backtest.metrics", "tradinghelper.backtest.ranking",
          "tradinghelper.schemas"}
     ),
+    # F07 (plan, P9) : signaux projetés depuis la décision du moteur ; `pathlib` et les modules
+    # du moteur et des stratégies ne sont importés que sous `TYPE_CHECKING` (annotations).
+    "portfolio/signals.py": frozenset(
+        {"__future__", "typing", "collections", "dataclasses", "datetime", "pathlib",
+         "tradinghelper.backtest.state", "tradinghelper.schemas",
+         "tradinghelper.strategies.base"}
+    ),
 }  # fmt: skip
 
 
@@ -371,6 +378,18 @@ def test_reference_module_does_no_io() -> None:
     )
 
     assert not roots & IO_MODULES, roots & IO_MODULES
+    assert opens == []
+
+
+def test_paper_module_does_no_io() -> None:
+    """F07 (plan, P9) : `portfolio/paper.py` avance les portefeuilles en mémoire ; la CLI lit et
+    écrit (portefeuilles, signaux, rapport) via `storage`."""
+    roots, opens = _module_imports_and_opens(
+        REPO_ROOT / "src" / "tradinghelper" / "portfolio" / "paper.py"
+    )
+
+    assert not roots & IO_MODULES, roots & IO_MODULES
+    assert not roots & {"time", "tradinghelper.cli"}, roots
     assert opens == []
 
 
@@ -500,6 +519,24 @@ def test_architecture_documents_f06_files(expected: str) -> None:
     assert expected in (REPO_ROOT / "specs" / "02-architecture.md").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(
+    "expected",
+    [
+        "uv run th paper",
+        "portfolio/signals.py",
+        "portfolio/paper.py",
+        "--cov=tradinghelper.portfolio",
+    ],
+)
+def test_claude_md_documents_f07(expected: str) -> None:
+    assert expected in (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("expected", ["signals.py", "paper.py", "SignalAnnotator", "on_decision"])
+def test_architecture_documents_f07_files(expected: str) -> None:
+    assert expected in (REPO_ROOT / "specs" / "02-architecture.md").read_text(encoding="utf-8")
+
+
 #: F06 (plan) : modules purs de `models/` (numpy seulement, sans E/S ni lightgbm).
 F06_PURE_MODULES_DOC = ("models/dataset.py", "models/evaluate.py", "models/promote.py")
 
@@ -615,9 +652,23 @@ def test_readme_documents_available_commands() -> None:
 
     for command in (
         "uv sync", "uv run th --help", "uv run th version", "npm run build",
-        "uv run th backtest random",
+        "uv run th backtest random", "uv run th paper",
     ):  # fmt: skip
         assert command in readme, command
+
+
+def test_readme_documents_paper() -> None:
+    """F07 (T25) : `th paper`, fichiers produits, `inception`, rattrapage avec le champion courant
+    (limite de R5), réinitialisation d'un portefeuille, codes de sortie."""
+    readme = _readme()
+    start = readme.index("### `th paper`")
+    section = readme[start : readme.index("\n## ", start)]
+
+    for expected in (
+        "data/portfolios/", "data/signals/", "latest.json", "inception", "rattrapage",
+        "champion courant", "model_switch", "supprimer", "active: false", "`0`", "`1`", "`2`",
+    ):  # fmt: skip
+        assert expected in section, expected
 
 
 def test_readme_documents_backtest_random() -> None:
@@ -814,10 +865,19 @@ def test_ci_uses_no_secrets() -> None:
     assert "secrets." not in CI_WORKFLOW.read_text(encoding="utf-8")
 
 
-# F04 R22 (P9) : couverture d'au moins 90 % de backtest/ et strategies/, imposée en CI.
+# F04 R22 (P9) : couverture d'au moins 90 % de backtest/ et strategies/, imposée en CI ; F07
+# (plan, décision 3) : étendue à portfolio/.
 COVERAGE_COMMAND = (
-    "uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies --cov-fail-under=90"
+    "uv run pytest --cov=tradinghelper.backtest --cov=tradinghelper.strategies"
+    " --cov=tradinghelper.portfolio --cov-fail-under=90"
 )
+
+
+@pytest.mark.parametrize("path", [".github/workflows/ci.yml", "CLAUDE.md"])
+def test_ci_coverage_includes_portfolio(path: str) -> None:
+    """F07 (décision 3) : la commande de couverture de la CI, et celle documentée, couvrent
+    `tradinghelper.portfolio`."""
+    assert COVERAGE_COMMAND in (REPO_ROOT / path).read_text(encoding="utf-8")
 
 
 def test_ci_python_job_runs_quality_gates() -> None:
@@ -949,7 +1009,7 @@ def test_readme_documents_commit_message() -> None:
     readme = _readme()
 
     assert "| `uv run th commit-message --kind daily --since T0` |" in readme
-    assert "arrivent avec les features F07" in readme  # signaux, paper : toujours à venir
+    assert "arrivent avec les features F07" not in readme  # signaux et paper livrés (F07)
 
 
 def test_docs_list_orchestration_modules() -> None:

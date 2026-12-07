@@ -191,6 +191,18 @@ test.describe("marqueurs de signaux (R17, R8, P8)", () => {
     await expect(first).toContainText("Sharpe OOS —");
   });
 
+  test("fixture m1-signals : marqueur de baseline sans confiance affiché « confiance — » (F07 R17)", async ({ page }) => {
+    await useFixture(page, "m1-signals");
+    await gotoRoute(page, "#/ticker/NVDA");
+
+    await expect(chart(page)).toHaveAttribute("data-markers", "1");
+    const item = legend(page).getByRole("listitem");
+    await expect(item).toHaveCount(1);
+    await expect(item).toContainText("▲ BUY");
+    await expect(item).toContainText("sma_cross");
+    await expect(item).toContainText("confiance —");
+  });
+
   test("détail P8 : modèle et Sharpe OOS lus dans manifest.strategies", async ({ page }) => {
     await useFixture(page, "m1-signals");
     // Manifest de la fixture, complété d'une stratégie (pas de route.fetch : le serveur e2e n'a pas de données).

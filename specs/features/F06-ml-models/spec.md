@@ -121,7 +121,7 @@ les baselines), et ne promouvoir que ceux qui battent le champion en place, le h
   code 1, sans modifier le registre.
 - **R8** Transitions de statut, appliquées par `th promote` dans `registry.json` (écriture atomique) :
   - candidat promu → `champion` ; ancien champion → `retired` ; un événement est ajouté à `history`
-    (`{ session, family, from_model_id, to_model_id }`, consommé par F07 R4 pour `model_switch`) ;
+    (`{ session, family, from_model_id, to_model_id }`, consommé par F07 R6 pour `model_switch`) ;
   - candidat non promu → reste `candidate` ;
   - dans tous les cas, le résultat de l'évaluation est enregistré dans l'entrée du candidat (`promotion` : période
     commune, Sharpe des deux modèles, `random_percentile`, rafraîchissement, conditions non remplies ; contrat §5) ;
@@ -138,7 +138,7 @@ les baselines), et ne promouvoir que ceux qui battent le champion en place, le h
 ### Stratégie `ml_classifier`
 - **R11** Le type `ml_classifier` DOIT être ajouté à `strategies.REGISTRY` (F05 R1), avec des `params` validés par un
   modèle pydantic strict (`StrategyConfigError`, code 2) : `family` (obligatoire ; l'`id` de l'entrée DOIT être égal à
-  `family`, ce qui garde un `strategy_id` stable à travers les changements de champion, F07 R4), `seed` (entier `>= 0`),
+  `family`, ce qui garde un `strategy_id` stable à travers les changements de champion, F07 R6), `seed` (entier `>= 0`),
   `h`, `threshold`, `buy_threshold`, `sell_threshold` (`0 < sell <= 0.5 <= buy < 1`), `max_weight` (`]0, 1]`),
   `test_months`, `val_months`, `hyperparams` (validés par la famille). `strategy.seed = params.seed` (P4).
 - **R12** `ml_classifier` DOIT appliquer la politique de décision ci-dessus. Elle a deux modes :
@@ -254,6 +254,13 @@ les baselines), et ne promouvoir que ceux qui battent le champion en place, le h
   pures). Seule nouvelle dépendance : `lightgbm` (à justifier dans `plan.md`).
 - **Q12** CLI : `th train [--family F]` (toutes les familles actives par défaut, F10), `th promote [--family F]` ;
   « non promu » = code 0 pour ne pas faire échouer le weekly.
+
+## Amendements (revue F07, 2026-12-06 — implémentés par les tâches de F07)
+- **A1** Protocole facultatif `strategies.base.SignalAnnotator` : attribut `model_id: str | None` (modèle chargé en
+  mode production, `None` sans champion ou en mode walk-forward) et `annotate(ctx) -> Mapping[str, SignalAnnotation]`
+  (`confidence = max(p, 1 − p)`, `explanation` de R13, `horizon_days = h`) pour chaque candidat ayant une ligne de
+  features à `ctx.date`. `ml_classifier` l'implémente à partir de `predictions(ctx, explain=True)` ; `annotate` ne lit
+  que les lignes du cache de `ctx.date` et ne modifie pas la décision. Utilisé par F07 R9 à la seule séance `D`.
 
 ## Questions ouvertes
 - Aucune.

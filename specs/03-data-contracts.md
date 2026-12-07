@@ -77,10 +77,17 @@ clôture de référence à `as_of` (sert à détecter un split à la reprise, F0
 séance n'a été simulée ; `seed` de la stratégie (`null` si déterministe, P4) ; `pending_orders` = ordres décidés à
 `as_of`, exécutés à l'ouverture de la séance suivante (P1). `events[].type ∈ {dividend, split, order_cancelled,
 model_switch}` : `value` = montant crédité (`dividend`) ou ratio (`split`), `null` sinon ; `from_model_id`/`to_model_id`
-renseignés pour `model_switch` (F07 R4) seulement. `equity_curve` : lignes `[date, equity, cash]` à la clôture de
+renseignés pour `model_switch` (F07 R6) seulement, `from_model_id` à `null` pour le premier champion utilisé ;
+`model_switch` est placé avant les autres événements de sa date. `equity_curve` : lignes `[date, equity, cash]` à la clôture de
 chaque séance (le cash sert à l'exposition, F04 R18). Montants (cash, frais, dividendes, `realized_pnl`) au centime.
 
 Invariant : `cash + Σ(qty × last_close) == equity_curve[-1][1]` et `cash == equity_curve[-1][2]` (à 1e-6 près).
+
+Écrit par `th paper` (F07) atomiquement et seulement s'il a changé. **Sérialisation canonique** (idempotence et diffs,
+P5) : UTF-8, fins de ligne LF, saut de ligne final ; clés de premier niveau dans l'ordre ci-dessus, indentation de
+2 espaces ; chaque élément de `positions`, `equity_curve`, `trades`, `pending_orders` et `events` sur **une seule
+ligne** (clés dans l'ordre de l'exemple) ; flottants sous leur représentation la plus courte. Deux sérialisations d'un
+même état sont identiques octet pour octet.
 
 ## 4. Signaux — `data/signals/{YYYY-MM-DD}.json` (+ copie `latest.json`)
 ```json
@@ -96,12 +103,24 @@ Invariant : `cash + Σ(qty × last_close) == equity_curve[-1][1]` et `cash == eq
       "confidence": 0.67,
       "target_weight": 0.08,
       "horizon_days": 5,
+      "model_id": "lgbm_dir5_20261122_ab12cd",
       "explanation": [{ "feature": "rsi_14", "contribution": 0.12 }]
+    },
+    {
+      "strategy_id": "sma_cross", "symbol": "AAPL", "action": "HOLD", "confidence": null,
+      "target_weight": 0.25, "horizon_days": null, "model_id": null, "explanation": null
     }
   ]
 }
 ```
-`action ∈ {BUY, HOLD, SELL}` ; `confidence ∈ [0,1]` ; `explanation` optionnelle (top 5 contributions SHAP/gain).
+Produit par `th paper` (F07 R9–R12) à partir de la décision du moteur à la séance `date` (`D`). `action ∈ {BUY, HOLD,
+SELL}` (BUY/SELL ⇔ ordre en attente décidé à `date`) ; `target_weight ∈ [0,1]` ; `confidence ∈ [0,1]` ou `null`
+(baseline, symbole sans prédiction) ; `horizon_days` entier `> 0` ou `null` (baseline) ; `model_id` = modèle qui a
+décidé (stratégie ML), `null` sinon (P8) ; `explanation` : top 5 contributions (F06 R13), `null` sans prédiction.
+Une entrée par stratégie avancée à `date` × symbole de signal (F07 Définitions), triées par `strategy_id` puis `symbol` ;
+une relance fusionne par `strategy_id`. Sérialisation canonique comme §3 (une entrée de `signals` par ligne) ; fichier
+non réécrit si seul `generated_at` changerait. `latest.json` = copie octet pour octet du fichier de la date la plus
+récente.
 
 ## 5. Registre de modèles — `models/registry/`
 Produit par `th train` et `th promote` (F06). Modèles pydantic `ModelCard`, `OosEquityFile`, `Registry` dans
@@ -242,7 +261,32 @@ Violations (`exit_code: 1` si et seulement s'il y en a) : `unreadable`, `schema`
 Avertissements : `missing_session` (plage, `value` = nombre de séances), `large_move` (`value` = variation simple),
 `zero_volume`, `stale` (`value` = séances de retard), `missing_file` ; `start`/`end` à `null` pour `stale` et `missing_file`.
 
-Les sections des étapes suivantes (`signal`, etc.) sont définies par leurs features.
+Section `paper` (F07 R14) = liste d'exécutions de `th paper`, ajoutée seulement si un fichier a été écrit ou si
+`exit_code ≠ 0` :
+```json
+{
+  "paper": [
+    {
+      "started_at": "2026-12-07T22:33:01Z",
+      "finished_at": "2026-12-07T22:33:40Z",
+      "duration_s": 39.2,
+      "exit_code": 1,
+      "signal_date": "2026-12-07",
+      "signals_written": true,
+      "strategies": [
+        { "strategy_id": "buy_hold", "status": "advanced", "sessions": 1, "as_of": "2026-12-07",
+          "model_id": null, "error": null },
+        { "strategy_id": "lgbm_dir5", "status": "failed", "sessions": 0, "as_of": "2026-12-04",
+          "model_id": "lgbm_dir5_20261204_ab12cd", "error": "ModelLoadError: feature_set_version 1 ≠ 2" }
+      ]
+    }
+  ]
+}
+```
+`status ∈ {created, advanced, unchanged, pending_inception, failed}` ; `sessions` = séances simulées dans l'exécution ;
+`as_of` après l'exécution (`null` si non démarré) ; `model_id` = champion utilisé (ML), `null` sinon ; `strategies`
+trié par `strategy_id` (stratégies suivies seulement). Les sections des autres étapes éventuelles sont définies par
+leurs features.
 
 ## 7. Export dashboard — `dashboard/public/data/` (non commité)
 Produit par `th export` (F08). Modèles pydantic `ManifestFile`, `TickerFile`, `OverviewFile`, `HealthFile` (M1),
@@ -317,7 +361,8 @@ Format colonnes : chaque tableau de `series` a la même longueur ; valeurs de wa
 ```
 OHLC ajustés des splits (tels que stockés, §2). Indicateurs sur `close`, fenêtres passées uniquement (P1) :
 SMA(20, 50, 200), Bollinger(20, 2σ, écart-type de population), RSI(14) de Wilder. `markers` : signaux BUY/SELL de
-`data/signals/*.json` (HOLD exclus), triés par date puis `strategy_id` ; vide en M1.
+`data/signals/*.json` (HOLD exclus), triés par date puis `strategy_id` ; vide en M1. `confidence` d'un marqueur :
+recopiée du signal, `null` pour une baseline (§4, F07 R17).
 
 ### `overview.json`
 ```json
@@ -334,7 +379,8 @@ SMA(20, 50, 200), Bollinger(20, 2σ, écart-type de population), RSI(14) de Wild
 ```
 `spark` : 60 dernières clôtures au plus ; `change_1d` à `null` s'il n'y a qu'une barre. M3 : ligne de `leaderboard` =
 `{ "strategy_id", "kind", "equity", "return_30d", "sharpe_oos", "random_percentile" }` (baselines toujours présentes, P3) ;
-`latest_signals` = signaux de `latest.json` (§4) enrichis de `model_id` et `sharpe_oos` (P8).
+`latest_signals` = signaux de `latest.json` (§4), qui portent leur `model_id`, enrichis du `sharpe_oos` de ce
+modèle (P8).
 
 ### `health.json`
 ```json
@@ -365,7 +411,8 @@ exécution `validate` du rapport le plus récent qui en contient une, 100 au plu
 
 ### `portfolios/{strategy_id}.json` et `models.json` (M3)
 Format détaillé à fixer avant l'implémentation M3 de F08, une fois réglés les pré-requis listés dans la spec F08
-(`model_switch` et `pending_orders` en §3, calibration en §5 ; la distribution des random traders est fixée en §8).
+(`model_switch` et `pending_orders` en §3, réglés par F04/F07 ; calibration en §5 ; la distribution des random
+traders est fixée en §8).
 
 ## 8. Backtests de référence — `data/backtests/baselines.json`
 Produit par `th backtest random` (F05 R13–R16), commité par `weekly-train` (F10). Modèle pydantic `BaselinesFile` dans

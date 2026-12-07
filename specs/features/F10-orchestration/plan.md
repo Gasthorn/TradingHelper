@@ -44,7 +44,7 @@ pipeline ──(pushed_sha, head_sha, ingest_exit_code)──► deploy (appelle
 | Principe | Impact | Comment il est respecté |
 |---|---|---|
 | P1 | Aucun | F10 n'ajoute aucune logique de décision. L'ordre des étapes (ingest → validate → `[M3]` signal → paper) ne fait consommer à une stratégie que des données validées et clôturées (F01 R7). |
-| P2 | Aucun | Pas de logique de décision dans les workflows. En M3, `th signal` et `th paper` appellent le moteur unique (F07). |
+| P2 | Aucun | Pas de logique de décision dans les workflows. En M3, `th paper` appelle le moteur unique (F07). |
 | P3 | Aucun en M1 | En M3, le weekly enchaîne `th backtest random` puis `th promote`, qui applique les règles de F06 R4. |
 | P4 | Moyen | Actions épinglées par SHA (R11), `uv sync --locked`, `npm ci`. Le manifest publié porte le SHA exact des données déployées (R8). Le message de commit est déterministe à rapports égaux. |
 | P5 | **Fort** | Les réécritures d'historique sont journalisées dans le message de commit (R5, F01 R4). Seuls `data/` (et en M3 `models/registry/`) sont commités, jamais `dashboard/public/data/` (R3). Rien n'est commité si `th validate` détecte une violation (R7). Aucune modification manuelle de `data/raw/`. |
@@ -157,7 +157,7 @@ jobs:
       - id: ingest  → set +e ; uv run th ingest ; code=$? ; echo "exit_code=$code" >> "$GITHUB_OUTPUT"
                       ; [ "$code" -eq 1 ] || exit "$code"          # 0 et 1 continuent, 2 arrête
       - uv run th validate                                          # 1 ou 2 → arrêt (R7)
-      # [M3] uv run th signal ; uv run th paper
+      # [M3] uv run th paper (portefeuilles + signaux, F07)
       - id: commit (if: github.ref == 'refs/heads/main')
             → MSG=$(uv run th commit-message --kind daily --since "$T0")
               bash scripts/ci/commit-and-push.sh "$MSG" data/
@@ -201,7 +201,7 @@ jobs:
 ```
 
 ### Esquisse M3 (non détaillée)
-- `daily.yml` : étapes `uv run th signal` et `uv run th paper` entre `validate` et `commit`.
+- `daily.yml` : étape `uv run th paper` (F07 : signaux et portefeuilles) entre `validate` et `commit`.
 - `weekly-train.yml` : mêmes trois jobs ; `pipeline` (timeout 120) enchaîne `th train [--family "$TH_IN_FAMILY"]`,
   `th backtest random --n 100`, `th promote`, puis `commit-and-push.sh` avec `--kind model` et les chemins
   `models/registry/` + emplacement F05 R13–R14.
