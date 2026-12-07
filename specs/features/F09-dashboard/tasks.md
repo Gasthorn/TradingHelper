@@ -521,7 +521,7 @@
     la fixture `m3`, les percentiles (`baselines_data`) valent tous 0,1 hors Sharpe : boîtes plates, à enrichir si
     l'e2e en a besoin. Vitest 384.
 
-- [ ] **T32** [P] Santé et garde-fou P2 — R22, R23
+- [x] **T32** [P] Santé et garde-fou P2 — R22, R23
   - Tests (d'abord) : `src/lib/health.test.ts` : `freshnessRows` (retard calculé par `sessionsBehind` avec l'horloge
     passée en paramètre, `S' + 3` frais, `S' + 4` périmé, `last_date: null` → retard `null`), `stepStatus` (section
     `null` → absent, code 0 → ok, code 1 → échec, résumé des compteurs), libellé « N avertissements non affichés » ;
@@ -531,6 +531,12 @@
   - Fichiers : `src/lib/health.ts`, `src/lib/noMetrics.test.ts`.
   - Fini quand : `npm test` vert ; une mutation qui ajoute `Math.sqrt` à `portfolio.ts` fait échouer `noMetrics`
     (vérifiée puis annulée) ; qualité dashboard verte.
+  - Fait (2026-12-07) : un ticker sans `last_date` est périmé, retard `null`, comme l'export. Résumés par étape :
+    ingest « 2 à jour, 0 inchangé, 1 en échec ; historique réécrit : AAPL », validate « 2 violations, 130
+    avertissements », paper « 1 créé, 3 avancés, 0 inchangé, 1 en attente ; en échec : … ; signaux du JJ/MM/AAAA ».
+    `noMetrics` lit les six modules par `import.meta.glob` (`?raw`, sans types Node), commentaires retirés ; motifs
+    interdits : `Math.sqrt|pow|log|exp|cbrt|hypot`, `**`, `mean(`/`std(`…, `.reduce(`. Mutation `Math.sqrt` dans
+    `portfolio.ts` détectée puis annulée. Vitest 414.
 
 ## Overview et Ticker
 
