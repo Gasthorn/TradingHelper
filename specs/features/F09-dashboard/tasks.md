@@ -587,13 +587,17 @@
     `lineChart-*.js` 2,6 Ko, `lightweight-charts` dans un chunk partagé (57,6 Ko gzip) ; bundle initial inchangé.
     Rendu vérifié par capture. Vitest 416 ; e2e 123.
 
-- [ ] **T36** Page Portfolios — R19, R3, R4, P3, P7
+- [x] **T36** Page Portfolios — R19, R3, R4, P3, P7
   - Tests (d'abord) : `e2e/portfolios.spec.ts` : une courbe par stratégie ayant une séance, toutes à 100 au premier
     point, baselines en tirets ; panneau de drawdown ; tableau des métriques live égal aux valeurs du fichier formatées
     (comparaison lue dans la fixture) ; `buy_hold_spy` signalée « Pas encore de séance » ; `failFile` sur un
     `portfolios/<id>.json` → `ErrorPanel` nommant ce fichier, le reste de la page affiché ; fixture `m1` → état vide.
   - Fichiers : `src/pages/Portfolios.tsx`, `src/style.css`.
   - Fini quand : e2e vert ; qualité dashboard verte.
+  - Fait (2026-12-07) : tableau « Métriques live » (14 métriques par `formatMetric`, date `as_of` ou « Pas encore
+    de séance ») et légende textuelle des courbes (couleur, « tirets » / « trait plein », stratégie sans séance).
+    `ErrorPanel` accepte un `title` (« Portefeuille indisponible. ») : un fichier en erreur n'affecte que sa ligne et
+    sa courbe. Rendu vérifié par capture. Vitest 416 ; e2e 129.
 
 - [ ] **T37** Page Portfolio — R20, R1, R3, R4
   - Tests (d'abord) : `e2e/portfolio.spec.ts` (fixture `m3`) : `#/portfolio/lgbm_dir5` : graphique en montants avec

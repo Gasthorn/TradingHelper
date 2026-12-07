@@ -391,6 +391,38 @@ main {
   height: 460px;
 }
 
+/* Légende des courbes (R19, R8 : style de trait écrit, pas seulement dessiné). */
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.chart-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.chart-legend__swatch {
+  display: inline-block;
+  width: 1.5rem;
+  border-top: 3px solid;
+}
+
+.chart-legend__item[data-kind="baseline"] .chart-legend__swatch {
+  border-top-style: dashed;
+}
+
+.chart-legend__item--empty {
+  color: var(--muted);
+  font-style: italic;
+}
+
 .check--disabled {
   color: var(--muted);
   cursor: not-allowed;
