@@ -682,11 +682,18 @@
     empty : les 4 routes rendues sans exception ni alerte. `disclaimer.spec.ts` couvrait déjà les 4 routes (T33). e2e
     179 (desktop, mobile, base ; deux passes).
 
-- [ ] **T42** [P] Documentation — R23, R24, R25
+- [x] **T42** [P] Documentation — R23, R24, R25
   - Tests : aucun nouveau ; `tests/test_repo_hygiene.py` vert.
   - Fichiers : `README.md` (pages du dashboard), `CLAUDE.md` (jeu `m3`, modules `lib/` M3, `lineChart.ts`),
     `dashboard/README.md` s'il existe.
   - Fini quand : qualité verte ; les commandes documentées s'exécutent.
+  - Fait (2026-12-07) : `README.md` : table des pages complétée (Overview et Ticker M3, `#/portfolios`,
+    `#/portfolio/<id>`, `#/models`, `#/health`), mention « aucune métrique calculée dans le navigateur » et lien vers
+    ADR 0006, jeu `m3` dans la liste des fixtures, phrase « pages à venir » retirée (commandes `th`). `CLAUDE.md` :
+    modules `lib/` M3, `lightweight-charts` confiné à `src/charts/` (`priceChart.ts`, `lineChart.ts`), jeu `m3` et
+    vérification des SVG par le DOM, garde P2 `noMetrics.test.ts`. Pas de `dashboard/README.md`. Vérifié :
+    `test_repo_hygiene.py` et `test_dashboard_fixtures.py` (185 passed), `dashboard_fixtures.py --check` et
+    `export_m3_fixture.py --check` (code 0), `ruff check` vert.
 
 - [ ] **T43** Smoke test réel et Lighthouse (manuel) — R26, R1, R2, R19, R20, R21, R22
   - Tests : aucun test automatisé. Procédure : `uv run th export` sur les données du dépôt, `npm run build` puis

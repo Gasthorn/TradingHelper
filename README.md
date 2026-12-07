@@ -49,8 +49,8 @@ La CLI `th` expose une commande par étape du pipeline. Les commandes disponible
 | `uv run th paper` | Avance les portefeuilles fictifs jusqu'à la dernière séance et publie les signaux du jour (`data/portfolios/`, `data/signals/`). |
 | `uv run th commit-message --kind daily --since T0` | Affiche le message de commit des données d'un run démarré à `T0` (utilisé par les workflows, voir [Mise en service](#mise-en-service)). |
 
-`th export` produit déjà les portefeuilles et les modèles ; leurs pages du dashboard arrivent avec le jalon M3
-de F09 (voir la [roadmap](specs/roadmap.md)).
+`th export` produit aussi les portefeuilles, les modèles et la santé du pipeline, affichés par les pages
+Portefeuilles, Modèles et Santé du [dashboard](#dashboard).
 
 ### `th ingest`
 
@@ -375,11 +375,17 @@ données et une alerte « Données périmées » au-delà de 3 séances de retar
 
 | Page | Contenu |
 |---|---|
-| `#/` | Vue d'ensemble : dernier cours, variation du jour et courbe des 60 dernières séances de chaque symbole |
-| `#/ticker/<SYMBOLE>` | Chandeliers, volume, SMA20/50/200, Bollinger, RSI14, période (1M à Max), signaux BUY/SELL |
+| `#/` | Vue d'ensemble : indicateurs clés, classement des stratégies (baselines signalées), derniers signaux filtrables, dernier cours, variation du jour et courbe des 60 dernières séances de chaque symbole |
+| `#/ticker/<SYMBOLE>` | Chandeliers, volume, SMA20/50/200, Bollinger, RSI14, période (1M à Max), signaux BUY/SELL, signal du jour par stratégie et explication du modèle |
+| `#/portfolios` | Courbes d'equity en base 100 de tous les portefeuilles fictifs (baselines en pointillés), métriques live |
+| `#/portfolio/<id>` | Equity et drawdown, changements de modèle, allocation, positions, derniers trades |
+| `#/models` | Classement hors échantillon, distribution des random traders en boîtes à moustaches, model cards et calibration par famille |
+| `#/health` | Fraîcheur de chaque ticker, statut des derniers runs par étape (ingestion, validation, paper trading), avertissements qualité |
 | autre | « Page introuvable », avec un lien vers l'accueil |
 
-Les pages Portfolios, Models et Health arrivent avec les stratégies (milestone M3).
+Aucune métrique n'est calculée dans le navigateur : tout vient de `th export`. Les courbes datées utilisent
+lightweight-charts (chargé à la demande), les boîtes à moustaches et la calibration du SVG
+([ADR 0006](specs/adr/0006-graphiques-m3-sans-uplot.md)).
 
 ### En local
 
@@ -404,7 +410,8 @@ npm run lighthouse                # mesure de performance de la vue d'ensemble (
 ```
 
 Les tests e2e ne lisent jamais `dashboard/public/data/` : ils servent des jeux de données figés,
-`dashboard/tests/fixtures/` (`empty`, `m1`, `m1-signals`), produits par l'export à partir de données
+`dashboard/tests/fixtures/` (`empty`, `m1`, `m1-signals`, `m3` avec portefeuilles, registre et backtest de
+référence), produits par l'export à partir de données
 synthétiques. Après une évolution de l'export ou des schémas, les régénérer (le test `pytest` correspondant
 échoue tant qu'ils sont périmés) :
 
