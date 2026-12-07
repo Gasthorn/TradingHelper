@@ -47,6 +47,75 @@
       "title": "HealthIngest",
       "type": "object"
     },
+    "HealthPaper": {
+      "additionalProperties": false,
+      "description": "Résumé de la dernière exécution `paper` d'un rapport (R12 `[M3]`, §6 F07 R14).\n\nStratégies comptées par statut ; `failed` = identifiants en échec, triés. Même cohérence que\n`PaperRun` : code 1 si et seulement si `signal_date` est nul ou une stratégie a échoué.",
+      "properties": {
+        "exit_code": {
+          "enum": [
+            0,
+            1
+          ],
+          "title": "Exit Code",
+          "type": "integer"
+        },
+        "signal_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Signal Date"
+        },
+        "signals_written": {
+          "title": "Signals Written",
+          "type": "boolean"
+        },
+        "created": {
+          "minimum": 0,
+          "title": "Created",
+          "type": "integer"
+        },
+        "advanced": {
+          "minimum": 0,
+          "title": "Advanced",
+          "type": "integer"
+        },
+        "unchanged": {
+          "minimum": 0,
+          "title": "Unchanged",
+          "type": "integer"
+        },
+        "pending_inception": {
+          "minimum": 0,
+          "title": "Pending Inception",
+          "type": "integer"
+        },
+        "failed": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Failed",
+          "type": "array"
+        }
+      },
+      "required": [
+        "exit_code",
+        "signal_date",
+        "signals_written",
+        "created",
+        "advanced",
+        "unchanged",
+        "pending_inception",
+        "failed"
+      ],
+      "title": "HealthPaper",
+      "type": "object"
+    },
     "HealthRun": {
       "additionalProperties": false,
       "description": "Résumé d'un rapport de run ; section absente → `null`. Sérialiser avec `by_alias=True`.",
@@ -75,12 +144,23 @@
               "type": "null"
             }
           ]
+        },
+        "paper": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HealthPaper"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "session_date",
         "ingest",
-        "validate"
+        "validate",
+        "paper"
       ],
       "title": "HealthRun",
       "type": "object"

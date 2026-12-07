@@ -791,6 +791,35 @@ class HealthValidate(_Contract):
     warnings: NonNegativeInt
 
 
+class HealthPaper(_Contract):
+    """Résumé de la dernière exécution `paper` d'un rapport (R12 `[M3]`, §6 F07 R14).
+
+    Stratégies comptées par statut ; `failed` = identifiants en échec, triés. Même cohérence que
+    `PaperRun` : code 1 si et seulement si `signal_date` est nul ou une stratégie a échoué.
+    """
+
+    exit_code: Literal[0, 1]
+    signal_date: date | None
+    signals_written: bool
+    created: NonNegativeInt
+    advanced: NonNegativeInt
+    unchanged: NonNegativeInt
+    pending_inception: NonNegativeInt
+    failed: list[str]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.failed != sorted(set(self.failed)):
+            raise ValueError("`failed` : identifiants uniques, triés")
+        if (self.exit_code == 1) != (self.signal_date is None or bool(self.failed)):
+            raise ValueError(
+                "exit_code vaut 1 si et seulement si signal_date est nul ou une stratégie a échoué"
+            )
+        if self.signal_date is None and self.signals_written:
+            raise ValueError("aucun signal écrit sans signal_date")
+        return self
+
+
 class HealthRun(_Contract):
     """Résumé d'un rapport de run ; section absente → `null`. Sérialiser avec `by_alias=True`."""
 
@@ -802,6 +831,7 @@ class HealthRun(_Contract):
     ingest: HealthIngest | None
     # Même contrainte que `RunReport` : champ Python `validate_`, clé JSON `validate`.
     validate_: HealthValidate | None = Field(alias="validate")
+    paper: HealthPaper | None  # M3 ; rempli par l'export en F08 T34
 
 
 class HealthFile(_Contract):

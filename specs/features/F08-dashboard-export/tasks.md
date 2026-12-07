@@ -320,6 +320,10 @@
   - Fini quand : schémas synchronisés ; qualité verte.
 
 - [ ] **T28** `HealthPaper`, `LeaderboardRow.equity` facultatif, types TS — R4, R5, R12
+  - Avancé avant T25 (2026-12-07) : `HealthPaper`, `HealthRun.paper` (rempli à `null` jusqu'à T34), schéma, types TS et
+    fixtures du dashboard régénérés, tests `test_health_run_paper_optional_null`, `::test_health_paper_failed_sorted_unique`,
+    `::test_health_paper_consistent_like_paper_run` — l'exemple `paper` du contrat §7 (plan M3) cassait les tests d'exemple.
+    Reste : `LeaderboardRow.equity` facultatif.
   - Tests : `test_schemas.py::test_health_run_paper_optional_null`, `::test_health_paper_failed_sorted_unique`,
     `::test_leaderboard_equity_nullable` ; contrôle `npm run gen:types` sans diff après commit.
   - Fichiers : `schemas.py` (`HealthPaper`, `HealthRun.paper`, `LeaderboardRow.equity`), `schemas/export_health.schema.json`,

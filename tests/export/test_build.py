@@ -85,6 +85,7 @@ def test_render_uses_json_aliases() -> None:
         session_date=date(2026, 11, 23),
         ingest=None,
         validate_=HealthValidate(exit_code=0, violations=0, warnings=2),
+        paper=None,
     )
 
     payload = json.loads(render(run))

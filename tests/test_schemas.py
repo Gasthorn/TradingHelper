@@ -28,6 +28,7 @@ from tradinghelper.schemas import (
     BaselinesFile,
     ExportSignal,
     HealthFile,
+    HealthPaper,
     HealthRun,
     IngestTickerResult,
     IngestWarning,
@@ -1205,6 +1206,57 @@ def test_health_contract_example_valid() -> None:
     assert health.runs[0].ingest is not None
     assert health.runs[0].ingest.history_rewritten == ["AAPL"]
     assert health.quality_warnings[0].rule == "large_move"
+    paper = health.runs[0].paper
+    assert paper is not None
+    assert (paper.exit_code, paper.advanced, paper.failed) == (0, 5, [])
+
+
+def test_health_run_paper_optional_null() -> None:
+    """R12 `[M3]` : `paper` toujours présent, `null` quand le rapport n'a pas de section `paper`."""
+    run = _health_example()["runs"][0]
+    run["paper"] = None
+
+    dumped = HealthRun.model_validate(run).model_dump(mode="json", by_alias=True)
+
+    assert dumped["paper"] is None
+    del run["paper"]
+    with pytest.raises(ValidationError, match="paper"):
+        HealthRun.model_validate(run)
+
+
+@pytest.mark.parametrize(
+    "failed",
+    [["sma_cross", "buy_hold"], ["buy_hold", "buy_hold"]],
+    ids=["unsorted", "duplicate"],
+)
+def test_health_paper_failed_sorted_unique(failed: list[str]) -> None:
+    paper = dict(_health_example()["runs"][0]["paper"], exit_code=1, failed=failed)
+
+    with pytest.raises(ValidationError, match="failed"):
+        HealthPaper.model_validate(paper)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"exit_code": 1},
+        {"exit_code": 0, "failed": ["buy_hold"]},
+        {"exit_code": 0, "signal_date": None, "signals_written": False},
+        {"exit_code": 1, "signal_date": None, "signals_written": True},
+    ],
+    ids=[
+        "code_1_without_failure",
+        "failure_with_code_0",
+        "no_date_with_code_0",
+        "signals_without_date",
+    ],
+)
+def test_health_paper_consistent_like_paper_run(changes: dict[str, Any]) -> None:
+    """Même cohérence que `PaperRun` (§6) : code 1 ⇔ `signal_date` nul ou stratégie en échec."""
+    paper = dict(_health_example()["runs"][0]["paper"], **changes)
+
+    with pytest.raises(ValidationError):
+        HealthPaper.model_validate(paper)
 
 
 @pytest.mark.parametrize(

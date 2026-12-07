@@ -225,6 +225,7 @@ def build_health(
             session_date=report.session_date,
             ingest=_ingest_summary(report.ingest[-1]) if report.ingest else None,
             validate_=_validate_summary(report.validate_[-1]) if report.validate_ else None,
+            paper=None,  # résumé `paper` : F08 T34
         )
         for report in recent
     ]
