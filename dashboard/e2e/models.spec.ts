@@ -3,7 +3,7 @@
  * boîtes à moustaches en SVG, vérifiées dans le DOM.
  */
 import data from "../tests/fixtures/m3/models.json" with { type: "json" };
-import { formatConfidence, formatDate, formatDecimal, formatPercent, METRIC_LABELS } from "../src/lib/format";
+import { formatConfidence, formatCount, formatDate, formatDecimal, formatPercent, METRIC_LABELS } from "../src/lib/format";
 import { boxMetrics, boxPoints, oosRows } from "../src/lib/models";
 import type { ModelsFile } from "../src/types/export_models";
 import { expect, gotoRoute, test, useFixture } from "./support";
@@ -63,6 +63,74 @@ test.describe("fixture m3", () => {
       await expect(point.locator(p.kind === "model" ? "circle" : "rect")).toHaveCount(1);
       await expect(point.locator("title")).toHaveText(`${p.id} : ${formatDecimal(p.value)}`);
     }
+  });
+});
+
+test.describe("model cards et calibration (R21, §5)", () => {
+  const family = models.families[0];
+  if (family === undefined) throw new Error("fixture m3 : une famille attendue");
+  const cards = (page: import("@playwright/test").Page) => page.locator("article.model-card");
+
+  test.beforeEach(async ({ page }) => {
+    await useFixture(page, "m3");
+  });
+
+  test("une card par modèle non supprimé, avec les champs du contrat", async ({ page }) => {
+    await gotoRoute(page, "#/models");
+    await expect(cards(page)).toHaveCount(family.models.length);
+    for (const m of family.models) {
+      const c = m.card;
+      const card = cards(page).filter({ has: page.getByRole("heading", { name: c.model_id }) });
+      await expect(card).toContainText(m.status === "champion" ? "champion" : "candidat");
+      await expect(card).toContainText(c.family);
+      await expect(card).toContainText(`Séance ${formatDate(c.session)}`);
+      await expect(card).toContainText(`${formatDate(String(c.train_period[0]))} → ${formatDate(String(c.train_period[1]))}`);
+      await expect(card).toContainText(`${formatDate(String(c.oos_period[0]))} → ${formatDate(String(c.oos_period[1]))}`);
+      await expect(card).toContainText(`AUC ${formatDecimal(c.metrics_oos.ml.auc)}`);
+      await expect(card).toContainText(`${formatCount(c.metrics_oos.ml.n_predictions)} prédictions`);
+      await expect(card).toContainText(`Sharpe ${formatDecimal(c.metrics_oos.financial.sharpe ?? null)}`);
+      await expect(card).toContainText(`horizon ${String(c.params.h)} séances`);
+      await expect(card.getByText(c.data_hash)).toBeAttached();
+    }
+  });
+
+  test("segments et features repliés dans des <details>", async ({ page }) => {
+    await gotoRoute(page, "#/models");
+    const c = family.models[0]?.card;
+    if (c === undefined) throw new Error("fixture m3 : un modèle attendu");
+    const card = cards(page).filter({ has: page.getByRole("heading", { name: c.model_id }) });
+    const segments = card.locator("details", { hasText: `Segments walk-forward (${String(c.segments.length)})` });
+    const features = card.locator("details", { hasText: `Features (${String(c.features.length)})` });
+    await expect(segments).not.toHaveAttribute("open", "");
+    await expect(segments.locator("tbody tr")).toHaveCount(c.segments.length);
+    await features.locator("summary").click();
+    await expect(features).toHaveAttribute("open", "");
+    await expect(features.getByRole("listitem")).toHaveCount(c.features.length);
+  });
+
+  test("calibration : diagonale de référence et un point par classe", async ({ page }) => {
+    await gotoRoute(page, "#/models");
+    for (const m of family.models) {
+      const card = cards(page).filter({ has: page.getByRole("heading", { name: m.card.model_id }) });
+      const chart = card.locator("figure.calibration");
+      await expect(chart.locator("[data-role=diagonal]")).toHaveCount(1);
+      await expect(chart.locator("[data-bin]")).toHaveCount(m.card.metrics_oos.calibration.length);
+      await expect(chart.locator("svg")).toHaveAttribute("aria-label", /Calibration/);
+    }
+  });
+
+  test("famille sans champion : mention « Pas de champion »", async ({ page }) => {
+    const noChampion = {
+      ...models,
+      families: models.families.map((f) => ({
+        ...f,
+        champion: null,
+        models: f.models.map((m) => ({ ...m, status: "candidate" })),
+      })),
+    };
+    await page.route("**/data/models.json*", (route) => route.fulfill({ json: noChampion }));
+    await gotoRoute(page, "#/models");
+    await expect(page.getByRole("region", { name: `Famille ${family.family}` })).toContainText("Pas de champion");
   });
 });
 

@@ -1,25 +1,21 @@
 /**
  * `#/models` (spec F09 — R21 ; P3, Q12, Q13) : classement hors échantillon (baselines de la
  * référence et modèles non supprimés), distribution des random traders en boîtes à moustaches
- * avec la position de chaque stratégie. Tout vient de `models.json` (P2).
+ * avec la position de chaque stratégie, model cards et calibration par famille. Tout vient de
+ * `models.json` (P2).
  */
 import { KindBadge } from "../components/Badge";
 import { BoxPlot } from "../components/BoxPlot";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorPanel } from "../components/ErrorPanel";
 import { Loading } from "../components/Loading";
+import { ModelCardView, STATUS_LABELS } from "../components/ModelCardView";
 import { ScrollTable } from "../components/ScrollTable";
 import { useFile } from "../data/useData";
 import { formatConfidence, formatCount, formatDate, formatDecimal, formatPercent } from "../lib/format";
 import { boxMetrics, boxOf, boxPoints, type OosRow, oosRows } from "../lib/models";
 import type { ManifestFile } from "../types/export_manifest";
-import type { ModelsFile } from "../types/export_models";
-
-const STATUS_LABELS: Record<NonNullable<OosRow["status"]>, string> = {
-  champion: "champion",
-  candidate: "candidat",
-  retired: "retiré",
-};
+import type { ExportFamily, ModelsFile } from "../types/export_models";
 
 export function Models({ manifest }: { manifest: ManifestFile }) {
   const file = useFile<ModelsFile>(manifest, "models.json");
@@ -41,6 +37,14 @@ function ModelsContent({ models }: { models: ModelsFile }) {
     <>
       <OosTable rows={oosRows(models)} />
       <Distributions models={models} />
+      <section aria-labelledby="cards-title">
+        <h2 id="cards-title">Model cards</h2>
+        {models.families.length === 0 ? (
+          <EmptyState>Aucun modèle entraîné pour l'instant.</EmptyState>
+        ) : (
+          models.families.map((f) => <FamilySection key={f.family} family={f} />)
+        )}
+      </section>
     </>
   );
 }
@@ -126,6 +130,33 @@ function Distributions({ models }: { models: ModelsFile }) {
             return box === null ? null : <BoxPlot key={metric} metric={metric} box={box} points={boxPoints(models, metric)} />;
           })}
         </>
+      )}
+    </section>
+  );
+}
+
+function FamilySection({ family }: { family: ExportFamily }) {
+  const titleId = `family-${family.family}`;
+  return (
+    <section aria-labelledby={titleId} class="family">
+      <h3 id={titleId}>Famille {family.family}</h3>
+      <p>
+        {family.champion === null ? (
+          "Pas de champion : aucun modèle n'a encore passé la promotion."
+        ) : (
+          <>
+            Champion : <span class="model-id">{family.champion}</span>
+          </>
+        )}
+      </p>
+      {family.models.length === 0 ? (
+        <EmptyState>Aucun modèle conservé.</EmptyState>
+      ) : (
+        <div class="model-cards">
+          {family.models.map((m) => (
+            <ModelCardView key={m.card.model_id} model={m} />
+          ))}
+        </div>
       )}
     </section>
   );

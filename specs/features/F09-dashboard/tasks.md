@@ -632,13 +632,19 @@
     boîtes du Sharpe sont dispersées, les autres sont plates (valeur 0,1) ; lisibles mais peu parlantes, à revoir si
     T43 le juge utile. 4 tests ; e2e 142.
 
-- [ ] **T39** Models : model cards et calibration — R21, R8
+- [x] **T39** Models : model cards et calibration — R21, R8
   - Tests (d'abord) : `e2e/models.spec.ts` : une card par modèle non supprimé (champs du contrat §5 : famille,
     `model_id`, période d'entraînement et OOS, métriques financières et ML, segments et features dans des
     `<details>`) ; calibration SVG avec diagonale et un point par classe de la card (10), `aria-label` ; famille sans
     champion → mention « Pas de champion ».
   - Fichiers : `src/pages/Models.tsx`, `src/components/CalibrationChart.tsx`, `src/style.css`.
   - Fini quand : e2e vert ; qualité dashboard verte.
+  - Fait (2026-12-07) : section « Model cards » groupée par famille (« Champion : id » ou « Pas de champion… ») ;
+    `src/components/ModelCardView.tsx` (statut en badge texte, entraînement, hors échantillon, paramètres, OOS
+    financier et ML, promotion, traçabilité ; `<details>` « Segments walk-forward (N) » en tableau et « Features
+    (N) ») ; `CalibrationChart.tsx` en SVG (cadre, diagonale `data-role="diagonal"`, un `circle data-bin` par classe
+    avec `<title>`, `aria-label`). `STATUS_LABELS` partagé depuis `ModelCardView`. 4 tests ; Vitest 416, e2e 146
+    (deux passes).
 
 ## Santé
 

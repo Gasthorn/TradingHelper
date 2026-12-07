@@ -467,6 +467,108 @@ main {
   stroke-width: 2;
 }
 
+/* Model cards et calibration (R21). */
+.model-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: 1rem;
+}
+
+.model-card {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.model-card h4 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.model-card__status {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+.model-card__fields {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+}
+
+.model-card__fields dt {
+  color: var(--muted);
+}
+
+.model-card__fields dd {
+  margin: 0;
+}
+
+.model-card__hashes {
+  font-family: ui-monospace, monospace;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.model-card details {
+  margin-top: 0.5rem;
+}
+
+.model-card summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.model-card__features {
+  columns: 2;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8125rem;
+}
+
+.calibration {
+  margin: 0;
+}
+
+.calibration figcaption {
+  font-size: 0.875rem;
+}
+
+.calibration svg {
+  display: block;
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+}
+
+.calibration__frame {
+  fill: none;
+  stroke: var(--border);
+}
+
+.calibration__diagonal {
+  stroke: var(--muted);
+  stroke-dasharray: 4 3;
+}
+
+.calibration__curve {
+  fill: none;
+  stroke: var(--series-1);
+  stroke-width: 2;
+}
+
+.calibration__point {
+  fill: var(--series-1);
+}
+
+.calibration__tick text {
+  fill: var(--fg);
+  font-size: 11px;
+}
+
 /* Légende des courbes (R19, R8 : style de trait écrit, pas seulement dessiné). */
 .chart-legend {
   display: flex;
