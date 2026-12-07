@@ -27,7 +27,7 @@ function Page({ route, manifest }: { route: Route; manifest: ManifestFile }) {
     case "portfolio":
       return <Portfolio key={route.id} manifest={manifest} id={route.id} />;
     case "models":
-      return <Models />;
+      return <Models manifest={manifest} />;
     case "health":
       return <Health />;
     case "not_found":

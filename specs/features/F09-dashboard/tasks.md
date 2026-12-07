@@ -618,13 +618,19 @@
 
 ## Modèles
 
-- [ ] **T38** Models : leaderboard OOS et boîtes à moustaches — R21, R8, P3
+- [x] **T38** Models : leaderboard OOS et boîtes à moustaches — R21, R8, P3
   - Tests (d'abord) : `e2e/models.spec.ts` (fixture `m3`) : leaderboard OOS (Sharpe, CAGR, MaxDD, percentile random)
     avec les 4 baselines, le champion et le candidat (statut affiché), période de chaque ligne ; une boîte SVG par
     métrique de `boxMetrics`, chacune avec `<title>`, 5 repères (P5, P25, médiane, P75, P95) et un point par stratégie
     (`data-strategy`), baselines et modèles de formes distinctes ; `reference: null` (fixture `m1`) → état vide.
   - Fichiers : `src/pages/Models.tsx`, `src/components/BoxPlot.tsx`, `src/style.css`.
   - Fini quand : e2e vert ; qualité dashboard verte.
+  - Fait (2026-12-07) : tableau « Classement hors échantillon » avec note sur les périodes différentes ; une
+    `<figure class="boxplot">` par métrique (légende textuelle des 5 percentiles, repères `data-mark`, un `<g
+    data-strategy>` par ligne OOS avec `<title>` « id : valeur ») ; modèles en disques, baselines en carrés, points
+    répartis sur 3 rangées. `Models` reçoit le manifest (chargement de `models.json`). Fixture `m3` : seules les
+    boîtes du Sharpe sont dispersées, les autres sont plates (valeur 0,1) ; lisibles mais peu parlantes, à revoir si
+    T43 le juge utile. 4 tests ; e2e 142.
 
 - [ ] **T39** Models : model cards et calibration — R21, R8
   - Tests (d'abord) : `e2e/models.spec.ts` : une card par modèle non supprimé (champs du contrat §5 : famille,

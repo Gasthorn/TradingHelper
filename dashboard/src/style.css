@@ -422,6 +422,51 @@ main {
   color: var(--muted);
 }
 
+/* Boîtes à moustaches (R21) : SVG, couleurs du thème ; modèles en disques, baselines en carrés. */
+.boxplot {
+  margin: 0 0 1rem;
+}
+
+.boxplot figcaption {
+  font-size: 0.875rem;
+}
+
+.boxplot__summary {
+  color: var(--muted);
+}
+
+.boxplot svg {
+  display: block;
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+}
+
+.boxplot__box {
+  fill: var(--surface);
+  stroke: var(--fg);
+}
+
+.boxplot__whisker,
+.boxplot__median {
+  stroke: var(--fg);
+}
+
+.boxplot__median {
+  stroke-width: 2;
+}
+
+.boxplot__point[data-kind="model"] circle {
+  fill: var(--series-1);
+  stroke: var(--fg);
+}
+
+.boxplot__point[data-kind="baseline"] rect {
+  fill: none;
+  stroke: var(--series-2);
+  stroke-width: 2;
+}
+
 /* Légende des courbes (R19, R8 : style de trait écrit, pas seulement dessiné). */
 .chart-legend {
   display: flex;
