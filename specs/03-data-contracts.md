@@ -474,15 +474,32 @@ Modèle `ModelsFile`. Toujours produit, `reference: null` et `families: []` sans
   "ranking_metric": "sharpe",
   "reference": {
     "period": ["2015-01-05", "2026-12-04"],
-    "generated_at": "2026-12-05T03:20:41Z",
+    "generated_at": "2026-12-07T02:03:01Z",
     "baselines": [
       { "strategy_id": "buy_hold", "type": "buy_hold", "seed": null, "random_percentile": 0.97,
-        "metrics": { "sharpe": 1.21, "cagr": 0.2895, "max_drawdown": -0.3312, "…": "…" } }
+        "metrics": { "total_return": 19.42, "cagr": 0.2895, "sharpe": 1.21, "max_drawdown": -0.3312 } },
+      { "strategy_id": "random_s42", "type": "random_trader", "seed": 42, "random_percentile": 0.48,
+        "metrics": { "total_return": 3.1, "cagr": 0.1342, "sharpe": 0.65, "max_drawdown": -0.3518 } }
     ],
     "random": {
       "p_trade": 0.1,
       "n_seeds": 100,
-      "percentiles": { "sharpe": { "p5": 0.41, "p25": 0.58, "p50": 0.66, "p75": 0.74, "p95": 0.88 }, "…": {} }
+      "percentiles": {
+        "total_return": { "p5": 1.92, "p25": 2.61, "p50": 3.05, "p75": 3.52, "p95": 4.31 },
+        "cagr": { "p5": 0.1032, "p25": 0.1221, "p50": 0.1331, "p75": 0.1432, "p95": 0.1578 },
+        "volatility": { "p5": 0.1702, "p25": 0.1788, "p50": 0.1841, "p75": 0.1893, "p95": 0.1975 },
+        "sharpe": { "p5": 0.41, "p25": 0.58, "p50": 0.66, "p75": 0.74, "p95": 0.88 },
+        "sortino": { "p5": 0.55, "p25": 0.78, "p50": 0.89, "p75": 0.99, "p95": 1.18 },
+        "max_drawdown": { "p5": -0.4012, "p25": -0.3711, "p50": -0.3533, "p75": -0.3361, "p95": -0.3102 },
+        "max_drawdown_duration": { "p5": 212.0, "p25": 288.0, "p50": 341.0, "p75": 402.0, "p95": 517.0 },
+        "calmar": { "p5": 0.27, "p25": 0.33, "p50": 0.38, "p75": 0.42, "p95": 0.49 },
+        "hit_rate": { "p5": 0.5512, "p25": 0.5701, "p50": 0.5803, "p75": 0.5902, "p95": 0.6055 },
+        "turnover": { "p5": 2.41, "p25": 2.48, "p50": 2.52, "p75": 2.56, "p95": 2.63 },
+        "exposure": { "p5": 0.9012, "p25": 0.9101, "p50": 0.9152, "p75": 0.9203, "p95": 0.9288 },
+        "beta": { "p5": 0.95, "p25": 0.98, "p50": 1.0, "p75": 1.02, "p95": 1.05 },
+        "alpha": { "p5": -0.0421, "p25": -0.0211, "p50": -0.0102, "p75": 0.0012, "p95": 0.0198 },
+        "excess_vs_buy_hold": { "p5": -0.1862, "p25": -0.1673, "p50": -0.1563, "p75": -0.1462, "p95": -0.1316 }
+      }
     }
   },
   "families": [
@@ -490,9 +507,47 @@ Modèle `ModelsFile`. Toujours produit, `reference: null` et `families: []` sans
       "family": "lgbm_dir5",
       "champion": null,
       "models": [
-        { "status": "candidate",
-          "promotion": { "evaluated_on": "2026-12-04", "promoted": false, "random_percentile": 0.99, "…": "…" },
-          "card": { "schema_version": 1, "model_id": "lgbm_dir5_20261204_55c0e9", "…": "model card du §5" } }
+        {
+          "status": "candidate",
+          "promotion": { "evaluated_on": "2026-12-04", "promoted": false, "random_percentile": 0.99,
+                         "common_period": null, "sharpe_common": null, "champion_sharpe_common": null,
+                         "refresh": false, "failed": ["excess_vs_buy_hold"] },
+          "card": {
+            "schema_version": 1,
+            "model_id": "lgbm_dir5_20261204_55c0e9",
+            "family": "lgbm_dir5",
+            "created_at": "2026-12-07T02:02:32Z",
+            "session": "2026-12-04",
+            "git_sha": "c78cc442c2517231f4be44551206ce067eef3ce1",
+            "data_hash": "sha256:bc8233f4e5e1b140261401d7684c97e32e90b405669e5ca363aea15b68a9288d",
+            "recipe_hash": "sha256:b985fe7b7550d99639671482a9c1cedc8470602c7918882cd6964fa7ea56a19c",
+            "feature_set_version": 1,
+            "features": ["ret_1", "ret_5"],
+            "seed": 42,
+            "params": { "h": 5, "threshold": 0.0, "buy_threshold": 0.55, "sell_threshold": 0.45, "max_weight": 0.15,
+                        "test_months": 3, "val_months": 6,
+                        "hyperparams": { "num_leaves": 31, "learning_rate": 0.05, "num_boost_round": 1000 } },
+            "backtest_config": { "initial_capital": 10000.0, "commission_fixed": 1.0, "commission_pct": 0.0,
+                                 "slippage_bps": 5.0, "min_rebalance": 0.02, "risk_free_rate": 0.0, "train_years": 5 },
+            "train_period": ["2021-12-07", "2026-12-04"],
+            "n_iter": 16,
+            "oos_period": ["2015-01-05", "2026-12-04"],
+            "segments": [
+              { "train_start": "2010-01-05", "train_end": "2015-01-02", "test_start": "2015-01-05",
+                "test_end": "2015-04-02", "n_iter": 7 },
+              { "train_start": "2021-09-02", "train_end": "2026-09-01", "test_start": "2026-09-02",
+                "test_end": "2026-12-04", "n_iter": 12 }
+            ],
+            "metrics_oos": {
+              "financial": { "total_return": 7.0168, "cagr": 0.1913, "sharpe": 1.1631, "max_drawdown": -0.2964,
+                             "excess_vs_buy_hold": -0.0982 },
+              "ml": { "auc": 0.498, "log_loss": 0.6888, "accuracy": 0.5581, "n_predictions": 59840,
+                      "positive_rate": 0.5611 },
+              "calibration": [ { "p_mean": 0.5031, "observed": 0.551, "n": 29920 },
+                               { "p_mean": 0.6260, "observed": 0.5222, "n": 29920 } ]
+            }
+          }
+        }
       ]
     }
   ]
@@ -502,7 +557,7 @@ Modèle `ModelsFile`. Toujours produit, `reference: null` et `families: []` sans
 `backtest.ranking.random_percentile` de leur `sharpe` dans `random.metrics.sharpe` ; `random` réduit aux percentiles
 (boîtes à moustaches F09). `families` : familles de `registry.json` triées par nom ; `models` : modèles non supprimés
 (`deleted: false`), par séance décroissante puis `model_id`, avec statut, `promotion` (§5) et model card complète.
-`oos_equity.json` n'est pas exporté. Arrondis de la grille commune (métriques et calibration à 4 décimales,
+`oos_equity.json` n'est pas exporté. Dans l'exemple, `features`, `segments`, `hyperparams` et `calibration` sont abrégés. Arrondis de la grille commune (métriques et calibration à 4 décimales,
 `max_drawdown_duration` entier, montants de `backtest_config` à 2).
 
 ## 8. Backtests de référence — `data/backtests/baselines.json`

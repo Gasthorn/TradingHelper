@@ -311,7 +311,10 @@
     `MAX_EXPORT_EVENTS`, `SCHEMA_MODELS["export_portfolio"]`), `schemas/export_portfolio.schema.json`, `tests/test_schemas.py`.
   - Fini quand : `test_generated_schemas_match_committed` vert ; qualité verte.
 
-- [ ] **T27** Modèle `ModelsFile` — R4, R18
+- [x] **T27** Modèle `ModelsFile` — R4, R18
+  - Fait (2026-12-07) : exemple §7 complété (card valide, abrégée) ; `::test_models_file_rejects_deleted_model` remplacé par
+    `::test_models_file_rejects_champion_mismatch` (un modèle supprimé n'a pas de card, il n'est pas représentable dans
+    `ModelsFile` : son exclusion est testée en T32, `::test_models_skips_deleted`).
   - Tests : `test_schemas.py::test_models_file_example_valid` (exemple §7), `::test_models_file_empty_valid`
     (`reference: null`, `families: []`), `::test_models_file_rejects_unsorted_families`,
     `::test_models_file_rejects_deleted_model`, `::test_export_baseline_percentile_in_unit_interval`.

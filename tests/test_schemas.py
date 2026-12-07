@@ -37,6 +37,7 @@ from tradinghelper.schemas import (
     ManifestFile,
     Metrics,
     ModelCard,
+    ModelsFile,
     OosEquityFile,
     OverviewFile,
     PortfolioExportFile,
@@ -601,6 +602,7 @@ EXPECTED_SCHEMA_FILES = [
     "baselines.schema.json",
     "export_health.schema.json",
     "export_manifest.schema.json",
+    "export_models.schema.json",
     "export_overview.schema.json",
     "export_portfolio.schema.json",
     "export_ticker.schema.json",
@@ -627,6 +629,7 @@ def test_schema_models_include_export_and_signals() -> None:
         "export_overview": OverviewFile,
         "export_health": HealthFile,
         "export_portfolio": PortfolioExportFile,
+        "export_models": ModelsFile,
     }.items() <= SCHEMA_MODELS.items()
     assert sorted(f"{name}.schema.json" for name in SCHEMA_MODELS) == EXPECTED_SCHEMA_FILES
 
@@ -964,7 +967,15 @@ def test_portfolio_model_registered() -> None:
 
 # --- Export dashboard : fiche ticker et accueil — contrat §7 (F08 T6) ----------------------------
 
-EXPORT_MANIFEST, EXPORT_TICKER, EXPORT_OVERVIEW, EXPORT_HEALTH, EXPORT_PORTFOLIO = range(5)  # §7
+# Blocs JSON du §7, dans l'ordre du contrat.
+(
+    EXPORT_MANIFEST,
+    EXPORT_TICKER,
+    EXPORT_OVERVIEW,
+    EXPORT_HEALTH,
+    EXPORT_PORTFOLIO,
+    EXPORT_MODELS,
+) = range(6)
 
 
 def _ticker_example() -> dict[str, Any]:
@@ -1458,6 +1469,111 @@ def test_portfolio_export_drawdown_not_positive() -> None:
 
     with pytest.raises(ValidationError):
         PortfolioExportFile.model_validate(data)
+
+
+# --- `models.json` (F08 R18, T27) ---------------------------------------------------------------
+
+
+def _models_example() -> dict[str, Any]:
+    data: dict[str, Any] = _contract_example("7", EXPORT_MODELS)
+    return data
+
+
+def _second_model(data: dict[str, Any], model_id: str, session: str) -> dict[str, Any]:
+    model = copy.deepcopy(data["families"][0]["models"][0])
+    card = model["card"]
+    card["model_id"], card["session"] = model_id, session
+    card["train_period"][1] = card["oos_period"][1] = card["segments"][-1]["test_end"] = session
+    return model
+
+
+def test_models_file_example_valid() -> None:
+    """Exemple du contrat §7 : card complète du §5, promotion, distribution et calibration."""
+    models = ModelsFile.model_validate(_models_example())
+
+    assert models.reference is not None
+    assert [b.strategy_id for b in models.reference.baselines] == ["buy_hold", "random_s42"]
+    assert models.reference.random.percentiles["sharpe"].p50 == 0.66
+    family = models.families[0]
+    assert (family.family, family.champion) == ("lgbm_dir5", None)
+    assert family.models[0].card.metrics_oos.calibration[0].n == 29920
+
+
+def test_models_file_empty_valid() -> None:
+    """Sans source (R13, Q13) : `reference` nul et aucune famille."""
+    models = ModelsFile.model_validate(
+        {"schema_version": 1, "ranking_metric": "sharpe", "reference": None, "families": []}
+    )
+
+    assert models.families == []
+
+
+def test_models_file_rejects_unsorted_families() -> None:
+    data = _models_example()
+    other = copy.deepcopy(data["families"][0])
+    other["family"] = "aaa_first"
+    other["models"] = []
+    data["families"].append(other)
+
+    with pytest.raises(ValidationError, match="families"):
+        ModelsFile.model_validate(data)
+
+
+def test_models_file_models_sorted_by_session_desc() -> None:
+    data = _models_example()
+    newer = _second_model(data, "lgbm_dir5_20261211_0a1b2c", "2026-12-11")
+    data["families"][0]["models"] = [newer, data["families"][0]["models"][0]]
+    ModelsFile.model_validate(data)
+
+    data["families"][0]["models"].reverse()
+    with pytest.raises(ValidationError, match="décroissante"):
+        ModelsFile.model_validate(data)
+
+
+def test_models_file_rejects_champion_mismatch() -> None:
+    """`champion` désigne le modèle de statut `champion` (modèle supprimé : jamais exporté)."""
+    data = _models_example()
+    data["families"][0]["champion"] = "lgbm_dir5_20261204_55c0e9"
+
+    with pytest.raises(ValidationError, match="champion"):
+        ModelsFile.model_validate(data)
+
+    data["families"][0]["models"][0]["status"] = "champion"
+    ModelsFile.model_validate(data)
+
+
+def test_models_file_rejects_card_of_other_family() -> None:
+    data = _models_example()
+    data["families"][0]["family"] = "other"
+
+    with pytest.raises(ValidationError, match="famille"):
+        ModelsFile.model_validate(data)
+
+
+@pytest.mark.parametrize("value", [-0.01, 1.01])
+def test_export_baseline_percentile_in_unit_interval(value: float) -> None:
+    data = _models_example()
+    data["reference"]["baselines"][0]["random_percentile"] = value
+
+    with pytest.raises(ValidationError):
+        ModelsFile.model_validate(data)
+
+
+def test_models_file_random_percentiles_complete() -> None:
+    """Une boîte à moustaches par métrique de F04 R18 (F09 R21)."""
+    data = _models_example()
+    del data["reference"]["random"]["percentiles"]["beta"]
+
+    with pytest.raises(ValidationError, match="beta"):
+        ModelsFile.model_validate(data)
+
+
+def test_models_file_reference_baselines_sorted() -> None:
+    data = _models_example()
+    data["reference"]["baselines"].reverse()
+
+    with pytest.raises(ValidationError, match="baselines"):
+        ModelsFile.model_validate(data)
 
 
 # --- Sorties de l'export validées par les JSON Schemas (F08 T18) ---------------------------------

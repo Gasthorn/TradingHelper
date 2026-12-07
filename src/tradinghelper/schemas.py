@@ -1286,6 +1286,91 @@ class Registry(_Contract):
         return self
 
 
+# --- `models.json` (contrat §7, F08 R18) -------------------------------------------------------
+
+
+class ExportBaseline(BaselineRun):
+    """Baseline de `baselines.json` (§8) et son rang dans la distribution des random traders."""
+
+    random_percentile: Annotated[float | None, Field(ge=0, le=1, allow_inf_nan=False)]
+
+
+class RandomSummary(_Contract):
+    """Distribution des random traders réduite à ses percentiles, une entrée par métrique."""
+
+    p_trade: Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
+    n_seeds: PositiveInt
+    percentiles: dict[MetricName, PercentileSummary]
+
+    @model_validator(mode="after")
+    def _complete(self) -> Self:
+        missing = sorted(set(Metrics.model_fields) - set(self.percentiles))
+        if missing:
+            raise ValueError(f"`percentiles` : métriques manquantes {missing}")
+        return self
+
+
+class ReferenceSummary(_Contract):
+    """Backtests de référence (§8) : période, baselines (toutes, P3) et distribution random."""
+
+    period: tuple[date, date]
+    generated_at: UtcDatetime
+    baselines: list[ExportBaseline]
+    random: RandomSummary
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        _check_period("period", self.period)
+        ids = [run.strategy_id for run in self.baselines]
+        if ids != sorted(set(ids)):
+            raise ValueError("`baselines` : `strategy_id` uniques, triés")
+        return self
+
+
+class ExportModel(_Contract):
+    """Modèle non supprimé du registre : statut, promotion (§5) et model card complète."""
+
+    status: ModelStatus
+    promotion: PromotionResult | None
+    card: ModelCard
+
+
+class ExportFamily(_Contract):
+    """Famille du registre ; `models` par séance décroissante puis `model_id`."""
+
+    family: FamilyName
+    champion: ModelId | None
+    models: list[ExportModel]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if any(model.card.family != self.family for model in self.models):
+            raise ValueError("model card d'une autre famille")
+        keys = [(model.card.session, model.card.model_id) for model in self.models]
+        if len(set(keys)) != len(keys) or keys != sorted(keys, reverse=True):
+            raise ValueError("`models` : séance décroissante puis `model_id`, sans doublon")
+        champions = [m.card.model_id for m in self.models if m.status == "champion"]
+        if champions != ([] if self.champion is None else [self.champion]):
+            raise ValueError("`champion` : doit désigner l'unique modèle de statut `champion`")
+        return self
+
+
+class ModelsFile(_Contract):
+    """`models.json` (R18, contrat §7) ; toujours produit, vide sans source (Q13)."""
+
+    schema_version: Literal[1]
+    ranking_metric: MetricName
+    reference: ReferenceSummary | None
+    families: list[ExportFamily]
+
+    @model_validator(mode="after")
+    def _families_sorted(self) -> Self:
+        names = [family.family for family in self.families]
+        if names != sorted(set(names)):
+            raise ValueError("`families` : noms uniques, triés")
+        return self
+
+
 # --- Génération des JSON Schemas (`th schemas`) -------------------------------------------------
 
 JSON_SCHEMA_DIALECT: Final = "https://json-schema.org/draft/2020-12/schema"
@@ -1301,6 +1386,7 @@ SCHEMA_MODELS: Final[dict[str, type[BaseModel]]] = {
     "export_overview": OverviewFile,
     "export_health": HealthFile,
     "export_portfolio": PortfolioExportFile,
+    "export_models": ModelsFile,
     "baselines": BaselinesFile,
     "model_card": ModelCard,
     "oos_equity": OosEquityFile,
