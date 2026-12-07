@@ -540,7 +540,7 @@
 
 ## Overview et Ticker
 
-- [ ] **T33** Overview M3 : KPIs, leaderboard, signaux filtrables — R13, R4, R8, P3, P8
+- [x] **T33** Overview M3 : KPIs, leaderboard, signaux filtrables — R13, R4, R8, P3, P8
   - Tests (d'abord) : `e2e/overview.spec.ts` (fixture `m3`) : KPI « meilleure stratégie 30 j » et equity de chaque
     stratégie ; leaderboard contenant les 4 baselines avec badge « baseline » et le modèle avec badge « modèle », lien
     de chaque ligne vers `#/portfolio/<id>` ; filtres stratégie, action, symbole (seuls et combinés, au clavier) ;
@@ -548,6 +548,11 @@
     `sharpe_oos` ; aucune requête `tickers/*` ni `portfolios/*`. Fixtures M1 : états vides inchangés, filtres masqués.
   - Fichiers : `src/pages/Overview.tsx`, `src/components/{Badge,SignalsTable}.tsx`, `src/style.css`.
   - Fini quand : e2e vert ; qualité dashboard verte.
+  - Fait (2026-12-07) : tests dans un nouveau `e2e/overview-m3.spec.ts` (`overview.spec.ts` reste sur `m1`), 7 tests.
+    KPIs en `<dl>` : meilleure stratégie (lien vers son portefeuille, rendement 30 j) puis equity de chaque stratégie avec
+    badge ; leaderboard avec colonne Type (badge texte, bordure pointillée pour une baseline), percentile random en %
+    entier ; filtres `<select>` étiquetés (« Toutes » / « Tous »), « Aucun signal pour ces filtres. » si rien ne
+    correspond. Vitest 414 ; e2e 112.
 
 - [ ] **T34** Ticker : signal du jour et explication — R18, R17, R8
   - Tests (d'abord) : `e2e/ticker.spec.ts` (fixture `m3`) : `#/ticker/AAPL` liste les signaux d'AAPL avec action,

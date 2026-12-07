@@ -1,20 +1,24 @@
 /**
  * Page d'accueil (spec F09 — R4, R12, R13). Ne charge que `manifest.json` et `overview.json`
- * (R2). Les sections M3 (indicateurs, classement, signaux) sont présentes et vides en M1.
+ * (R2). Sections M3 (indicateurs, classement, derniers signaux) : vides tant qu'aucune stratégie
+ * n'est suivie (R4) ; baselines et modèles distingués par un badge et l'ordre (P3).
  */
 import type { ComponentChildren } from "preact";
 
+import { KindBadge } from "../components/Badge";
 import { Change } from "../components/Change";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorPanel } from "../components/ErrorPanel";
 import { Loading } from "../components/Loading";
 import { ScrollTable } from "../components/ScrollTable";
+import { SignalsTable } from "../components/SignalsTable";
 import { Sparkline } from "../components/Sparkline";
 import { useFile } from "../data/useData";
-import { formatPrice } from "../lib/format";
-import { tickerHash } from "../lib/routes";
+import { formatAmount, formatConfidence, formatDecimal, formatPrice } from "../lib/format";
+import { orderRows } from "../lib/leaderboard";
+import { portfolioHash, tickerHash } from "../lib/routes";
 import type { ManifestFile } from "../types/export_manifest";
-import type { OverviewFile } from "../types/export_overview";
+import type { LeaderboardRow, OverviewFile } from "../types/export_overview";
 
 export function Overview({ manifest }: { manifest: ManifestFile }) {
   if (manifest.data_as_of === null) {
@@ -95,22 +99,107 @@ function TickersTable({ manifest, overview }: { manifest: ManifestFile; overview
   );
 }
 
-/** Sections dépendant des stratégies (R13, M3) : état vide tant qu'aucune stratégie n'est suivie. */
+/** Sections dépendant des stratégies (R13) : état vide tant qu'aucune stratégie n'est suivie. */
 function StrategySections({ overview }: { overview: OverviewFile }) {
+  const rows = orderRows(overview.leaderboard);
   return (
     <>
       <Section id="kpis" title="Indicateurs clés">
-        {overview.kpis.best_strategy_30d === null && overview.leaderboard.length === 0 && (
+        {rows.length === 0 ? (
           <EmptyState>Aucune stratégie suivie pour l'instant.</EmptyState>
+        ) : (
+          <Kpis best={overview.kpis.best_strategy_30d} rows={rows} />
         )}
       </Section>
       <Section id="leaderboard" title="Classement des stratégies">
-        {overview.leaderboard.length === 0 && <EmptyState>Aucune stratégie suivie pour l'instant.</EmptyState>}
+        {rows.length === 0 ? (
+          <EmptyState>Aucune stratégie suivie pour l'instant.</EmptyState>
+        ) : (
+          <LeaderboardTable rows={rows} />
+        )}
       </Section>
       <Section id="signals" title="Derniers signaux">
-        {overview.latest_signals.length === 0 && <EmptyState>Aucun signal pour l'instant.</EmptyState>}
+        {overview.latest_signals.length === 0 ? (
+          <EmptyState>Aucun signal pour l'instant.</EmptyState>
+        ) : (
+          <SignalsTable signals={overview.latest_signals} titleId="signals-title" />
+        )}
       </Section>
     </>
+  );
+}
+
+function Kpis({ best, rows }: { best: string | null; rows: readonly LeaderboardRow[] }) {
+  const bestRow = rows.find((r) => r.strategy_id === best);
+  return (
+    <dl class="kpis">
+      <div class="kpi">
+        <dt>Meilleure stratégie sur 30 jours</dt>
+        <dd>
+          {best === null ? (
+            "—"
+          ) : (
+            <>
+              <a href={portfolioHash(best)}>{best}</a>
+              {bestRow !== undefined && <Change value={bestRow.return_30d} />}
+            </>
+          )}
+        </dd>
+      </div>
+      {rows.map((r) => (
+        <div class="kpi" key={r.strategy_id}>
+          <dt>
+            Equity {r.strategy_id} <KindBadge kind={r.kind} />
+          </dt>
+          <dd data-testid={`kpi-equity-${r.strategy_id}`}>{formatAmount(r.equity)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function LeaderboardTable({ rows }: { rows: readonly LeaderboardRow[] }) {
+  return (
+    <ScrollTable label="Tableau du classement des stratégies">
+      <table class="data-table" aria-labelledby="leaderboard-title">
+        <thead>
+          <tr>
+            <th scope="col">Stratégie</th>
+            <th scope="col">Type</th>
+            <th scope="col" class="num">
+              Equity
+            </th>
+            <th scope="col" class="num">
+              Rendement 30 j
+            </th>
+            <th scope="col" class="num">
+              Sharpe OOS
+            </th>
+            <th scope="col" class="num">
+              Percentile random
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.strategy_id} data-kind={r.kind}>
+              <th scope="row">
+                <a href={portfolioHash(r.strategy_id)}>{r.strategy_id}</a>
+              </th>
+              <td>
+                <KindBadge kind={r.kind} />
+              </td>
+              <td class="num">{formatAmount(r.equity)}</td>
+              <td class="num">
+                <Change value={r.return_30d} />
+              </td>
+              <td class="num">{formatDecimal(r.sharpe_oos)}</td>
+              <td class="num">{formatConfidence(r.random_percentile)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ScrollTable>
   );
 }
 
