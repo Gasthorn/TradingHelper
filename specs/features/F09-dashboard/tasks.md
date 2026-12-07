@@ -695,7 +695,7 @@
     `test_repo_hygiene.py` et `test_dashboard_fixtures.py` (185 passed), `dashboard_fixtures.py --check` et
     `export_m3_fixture.py --check` (code 0), `ruff check` vert.
 
-- [ ] **T43** Smoke test réel et Lighthouse (manuel) — R26, R1, R2, R19, R20, R21, R22
+- [x] **T43** Smoke test réel et Lighthouse (manuel) — R26, R1, R2, R19, R20, R21, R22
   - Tests : aucun test automatisé. Procédure : `uv run th export` sur les données du dépôt, `npm run build` puis
     `npm run preview` ; parcourir `#/`, `#/portfolios`, chaque `#/portfolio/<id>`, `#/models`, `#/health`,
     `#/ticker/AAPL`, dans les deux thèmes et à 375 px ; `npm run lighthouse` (fixture `m1`, comme M1) et mesure
@@ -704,6 +704,27 @@
     transférées, erreurs console, scores Lighthouse).
   - Fini quand : aucune erreur console ; Lighthouse ≥ 90 et < 5 Mo ; baselines visibles sur `#/`, `#/portfolios`,
     `#/models`.
+  - Fait (2026-12-07) : `uv run th export` sur les données du dépôt (30 fichiers, 8,3 Mo au total, données au
+    04/12/2026), `npm run build`, `vite preview`, parcours dans le navigateur intégré.
+    - Stratégies affichées : `buy_hold`, `buy_hold_spy`, `random_s42`, `sma_cross` (baselines) et `lgbm_dir5`
+      (modèle, sans champion : candidat `lgbm_dir5_20261204_55c0e9` non promu, `excess_vs_buy_hold`). Portefeuilles
+      créés le 04/12/2026 : une seule séance, equity 10 000 $, métriques live « — » (attendu) ; `sma_cross` a 14
+      ordres en attente affichés.
+    - Pages : `#/`, `#/portfolios`, les 5 `#/portfolio/<id>`, `#/models` (boîtes dispersées sur les données réelles,
+      disque du modèle et carrés des baselines lisibles), `#/health` (21 tickers à jour, 7 runs, « — » pour `paper`
+      avant le 04/12, aucun avertissement), `#/ticker/AAPL`. Baselines visibles sur `#/` (badge), `#/portfolios`
+      (tirets, légende), `#/models` (type « baseline », carrés).
+    - Thème sombre à 375 px sur les 10 routes : aucun débordement horizontal, aucune alerte ; thème clair en bureau.
+    - Erreurs console : aucune sur tout le parcours.
+    - Tailles décodées par route (chargement à froid) : `#/` 34 Ko, `#/portfolios` 259 Ko (manifest + 5
+      portefeuilles), `#/portfolio/lgbm_dir5` 245 Ko, `#/models` 88 Ko (sans chunk `lightweight-charts`), `#/health`
+      10 Ko.
+    - Lighthouse (Overview, mobile, médiane de 3) : `npm run lighthouse` (fixture `m1`) 99, 26,7 Ko ; `m3` 99,
+      27,4 Ko ; données réelles 100, 31,6 Ko (copie temporaire du script, supprimée). Seuils 90 / 5 Mo : OK.
+    - Constat à arbitrer (spec, pas code) : R13 impose `model_id` « baseline » si `null`. Sur les données réelles,
+      `lgbm_dir5` sans champion affiche donc « Modèle : baseline » dans « Derniers signaux » et « Signal du jour »,
+      alors que c'est une stratégie de type modèle ; les marqueurs du graphique Ticker affichent « modèle — » pour la
+      même valeur. Amendement de R13 proposé avant `/spec-verify`.
 
 - [ ] **T_final M3** Vérification : tous les critères d'acceptation M3 de la spec (→ `/spec-verify F09`)
 
