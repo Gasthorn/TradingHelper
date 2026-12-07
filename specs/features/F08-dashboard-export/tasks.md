@@ -467,13 +467,27 @@
   - Note : ajout de `test_repo_hygiene.py::test_claude_md_documents_export_sources` ; README : phrase d'introduction
     des commandes corrigée (`th paper` est déjà dans le daily depuis F10 ; seules les pages F09 M3 restent à venir).
 
-- [ ] **T41** Contrôle réel sur les données du dépôt (local, sans réseau) — R1, R16–R19
+- [x] **T41** Contrôle réel sur les données du dépôt (local, sans réseau) — R1, R16–R19
   - Tests : aucun test automatisé. Procédure : `uv run th export --out <tmp>/export` sur le dépôt (5 portefeuilles, registre,
     `baselines.json` réels), deux fois ; `dashboard/` : `npm run dev` avec l'export copié dans `public/data/`.
   - Fichiers : aucun fichier de production ; résultat consigné ici (tailles, durée, contenu du leaderboard et de `models.json`).
   - Fini quand : code 0 ; 5 fichiers `portfolios/` ; `leaderboard` avec les 4 baselines et `lgbm_dir5` (`model_id: null`,
     aucun champion) ; `models.json` avec la card `lgbm_dir5_20261204_55c0e9` non promue ; deux exports identiques hors
     `generated_at` ; fichiers chargés sans erreur console par le dashboard.
+  - Résultat (2026-12-07, données du dépôt au 2026-12-04, poste local) :
+    - `uv run th export --out <tmp>/export1` puis `export2` : code 0, **30 fichiers**, 8 315 Ko, ≈ 7,3 s ; `git status`
+      vide (aucune source modifiée). Seul `manifest.json` diffère entre les deux exports, et uniquement par `generated_at`.
+    - `portfolios/` : `buy_hold`, `buy_hold_spy`, `lgbm_dir5`, `random_s42`, `sma_cross` (0,6 à 1,9 Ko : une séance,
+      `as_of` 2026-12-04, aucun trade, métriques `null`).
+    - `leaderboard` : 4 baselines (`sharpe_oos` 1,0344 / 0,7887 / 1,0389 / 1,1746, percentiles 0,86 / 0,08 / 0,875 / 0,99)
+      et `lgbm_dir5` (`kind: model`, `model_id: null`, `sharpe_oos: null`, aucun champion) ; `best_strategy_30d: null`
+      (historique < 30 jours) ; 101 signaux dans `latest_signals` ; `strategies` du manifest identiques.
+    - `models.json` (10,5 Ko) : référence `baselines.json` (4 baselines, 100 random traders), famille `lgbm_dir5` sans
+      champion, card `lgbm_dir5_20261204_55c0e9` `candidate` non promue (48 segments).
+    - `health.json` : `runs[0].paper` = `{exit_code: 0, signal_date: 2026-12-04, created: 5, …}`, `null` pour le run antérieur.
+    - Dashboard (`npm run dev`, export dans `public/data/`, non commité) : vue d'ensemble et page AAPL chargées (200 sur
+      `manifest.json`, `overview.json`, `tickers/AAPL.json`), aucune erreur console ; graphique AAPL `data-markers="2"`
+      (BUY `buy_hold` et `sma_cross` du 2026-12-04). Les pages portefeuilles, modèles et santé relèvent de F09 M3.
 
 - [ ] **T_final M3** Vérification : tous les critères d'acceptation M3 de la spec (→ `/spec-verify F08`).
 
