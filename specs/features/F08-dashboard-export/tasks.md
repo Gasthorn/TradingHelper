@@ -434,7 +434,7 @@
     `old_strategy` ; registre avec modèle supprimé, champion (`model_switch` le 2026-10-30) et candidat non promu.
     `sample_m3_export_files()` (même module) alimente les tests de schémas et d'arrondi. Commande ajoutée à `CLAUDE.md`.
 
-- [ ] **T38** Taille et durée avec portefeuilles et modèles — R19
+- [x] **T38** Taille et durée avec portefeuilles et modèles — R19
   - Tests : `tests/test_synthetic.py::test_synthetic_portfolio_valid` (`PortfolioFile` valide, seedé, reproductible),
     `::test_synthetic_model_card_valid` (48 segments, 28 features) ; `test_dashboard.py::test_20_tickers_15_years_sizes_and_duration`
     étendu : 5 portefeuilles de 15 ans (random trader simulé par `engine.run`, ≈ 7 500 trades), registre de 6 modèles ;
@@ -442,6 +442,11 @@
   - Fichiers : `tests/synthetic.py` (`synthetic_portfolio`, `synthetic_model_card`), `tests/test_synthetic.py`, `tests/export/test_dashboard.py`.
   - Fini quand : tests verts, tailles et durée relevées dans cette tâche ; si une cible est dépassée, **s'arrêter** et proposer
     une modification de spec ; qualité verte.
+  - Relevé (2026-12-07, poste local) : export 15 ans en **1,3 s** (cible 30 s) ; `portfolios/` : `buy_hold` 112 Ko,
+    `buy_hold_spy` 109 Ko, `sma_cross` 140 Ko, `random_s42` 140 Ko (≈ 7 250 trades, 250 exportés), `lgbm_dir5` 141 Ko
+    (cible 200 Ko) ; `models.json` 46 Ko pour 6 cards de 48 segments (cible 200 Ko) ; `overview.json` 14 Ko,
+    `manifest.json` 5 Ko, `health.json` 2 Ko. Aucune cible dépassée. Mise en place hors chronométrage :
+    `simulate_portfolio` (moteur F04, ≈ 0,3 à 2,2 s par portefeuille).
 
 - [ ] **T39** Fixtures du dashboard régénérées — R5, R16
   - Tests : `tests/test_dashboard_fixtures.py` (existant : `--check` vert après régénération) ; tests Vitest et Playwright F09 M1.

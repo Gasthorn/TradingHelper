@@ -7,7 +7,7 @@ import json
 import shutil
 import subprocess
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,10 +17,21 @@ import pytest
 import export_m3_fixture as m3
 from model_fixtures import StoredModel, baselines_data, card_data, write_registry
 from paper_fixtures import entry as strategy_entry
-from synthetic import write_synthetic_prices
+from synthetic import (
+    simulate_portfolio,
+    synthetic_model_card,
+    synthetic_portfolio,
+    write_synthetic_prices,
+)
 from tradinghelper.config import BacktestConfig, StrategiesConfig, UniverseConfig
 from tradinghelper.data.calendar import NyseCalendar
-from tradinghelper.data.storage import baselines_path, dumps_prices, portfolio_path
+from tradinghelper.data.storage import (
+    baselines_path,
+    dumps_portfolio,
+    dumps_prices,
+    portfolio_path,
+    read_prices,
+)
 from tradinghelper.export import dashboard
 from tradinghelper.export.dashboard import (
     ExportOutcome,
@@ -1008,17 +1019,47 @@ SIZE_TARGETS = {
     "health.json": 20 * 1024,
     "models.json": 200 * 1024,  # R19 (M3)
     "tickers/": 500 * 1024,
+    "portfolios/": 200 * 1024,  # R19 (M3), chaque fichier
 }
 MAX_EXPORT_SECONDS = 30.0
 
 
 def _target_for(path: str) -> int:
-    return SIZE_TARGETS["tickers/"] if path.startswith("tickers/") else SIZE_TARGETS[path]
+    folder = path.split("/")[0] + "/"
+    return SIZE_TARGETS[folder] if "/" in path else SIZE_TARGETS[path]
+
+
+def _write_15_years_m3_sources(data: Path, symbols: list[str]) -> None:
+    """Sources M3 de 15 ans (hors chronométrage) : les 5 portefeuilles de `m3.STRATEGIES`
+    simulés par le moteur sur les prix écrits (dont 2 random traders, ≈ 7 250 trades chacun),
+    `baselines.json` de 100 random traders et registre de 6 modèles (48 segments chacun)."""
+    prices = {s: read_prices(_prices_dir(data) / f"{s}.json") for s in [*symbols, "SPY"]}
+    loaded = {symbol: file for symbol, file in prices.items() if file is not None}
+    portfolios = [
+        simulate_portfolio(strategy_entry("buy_hold"), loaded),
+        simulate_portfolio(strategy_entry("buy_hold_spy"), loaded),
+        simulate_portfolio(strategy_entry("sma_cross"), loaded),
+        synthetic_portfolio(loaded, seed=42, p_trade=0.1),
+        synthetic_portfolio(loaded, seed=7, p_trade=0.1, strategy_id="lgbm_dir5"),
+    ]
+    for file in portfolios:
+        path = portfolio_path(data, file.strategy_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(dumps_portfolio(file), encoding="utf-8", newline="\n")
+    _write_baselines(data, json.dumps(baselines_data([0.01 * i - 0.3 for i in range(100)])))
+    sessions = [date(2026, 10, 30) + timedelta(days=7 * i) for i in range(6)]
+    cards = [
+        synthetic_model_card("lgbm_dir5", day, h6=f"{i:06x}").model_dump(mode="json")
+        for i, day in enumerate(sessions)
+    ]
+    write_registry(_models_root(data), [StoredModel(card) for card in cards],
+                   champion=cards[-2]["model_id"])  # fmt: skip
 
 
 def test_20_tickers_15_years_sizes_and_duration(tmp_path: Path) -> None:
-    """R19 : 20 tickers + SPY sur ≈ 3 780 séances, prix à 4 décimales (pire cas) : chaque
-    fichier sous sa taille cible et export en moins de 30 s."""
+    """R19 : 20 tickers + SPY sur ≈ 3 780 séances, prix à 4 décimales (pire cas), 5
+    portefeuilles de 15 ans et registre de 6 modèles : chaque fichier sous sa taille cible et
+    export en moins de 30 s."""
     symbols = [f"T{i:02d}" for i in range(20)]
     universe = UniverseConfig.model_validate(
         {
@@ -1042,12 +1083,13 @@ def test_20_tickers_15_years_sizes_and_duration(tmp_path: Path) -> None:
     )
     _copy_fixture_dir("runs", data)
     _copy_fixture_dir("signals", data)
+    _write_15_years_m3_sources(data, symbols)
     out = tmp_path / "repo" / "dashboard" / "public" / "data"
 
     started = time.perf_counter()
     outcome = export(
         universe,
-        STRATEGIES,
+        m3.STRATEGIES,
         BACKTEST,
         data_root=data,
         models_root=_models_root(data),
@@ -1060,7 +1102,22 @@ def test_20_tickers_15_years_sizes_and_duration(tmp_path: Path) -> None:
     elapsed = time.perf_counter() - started
 
     assert len(sessions) > 3_700
-    assert len(outcome.sizes) == 21 + 4  # tickers + overview, health, models, manifest
+    # tickers + portefeuilles + overview, health, models, manifest
+    assert len(outcome.sizes) == 21 + 5 + 4
+    trades = {
+        path: _json(out / path)["trades_total"] for path in outcome.sizes if "portfolios/" in path
+    }
+    assert trades["portfolios/random_s42.json"] > 7_000
+    models = _json(out / "models.json")
+    assert [len(m["card"]["segments"]) for m in models["families"][0]["models"]] == [48] * 6
     over = {path: size for path, size in outcome.sizes.items() if size >= _target_for(path)}
     assert over == {}, f"tailles cibles dépassées : {over}"
     assert elapsed < MAX_EXPORT_SECONDS, f"{elapsed:.1f} s"
+    print(  # relevé R19 (pytest -s)
+        f"\nexport 15 ans : {elapsed:.1f} s ; "
+        + ", ".join(
+            f"{path} {size / 1024:.0f} Ko"
+            for path, size in outcome.sizes.items()
+            if not path.startswith("tickers/")
+        )
+    )
