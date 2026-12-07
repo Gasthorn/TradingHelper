@@ -329,7 +329,7 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
     `conclude` ; mêmes SHA d'actions que le daily), `tests/test_workflows.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T24** Étapes du weekly : `th train` → `th backtest random` → `th promote` → commit, artefact — R3, R5, R6, R7,
+- [x] **T24** Étapes du weekly : `th train` → `th backtest random` → `th promote` → commit, artefact — R3, R5, R6, R7,
   R14
   - Tests (d'abord) : `tests/test_workflows.py::test_weekly_step_order` (t0 → train → backtest → promote → commit →
     artefact), `::test_weekly_steps_fail_fast` (aucune étape `train`/`backtest`/`promote` avec `if`,

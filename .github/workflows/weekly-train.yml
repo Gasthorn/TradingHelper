@@ -44,6 +44,49 @@ jobs:
       - name: Début du run (T0)
         id: t0
         run: echo "value=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      # Q17 : chaque commande en échec arrête le job (bash -e) : ni commit partiel ni déploiement.
+      # Q18, R14 : la famille saisie passe par `env:` et est transmise à `th train` et `th promote`.
+      - name: Entraînement (walk-forward, modèle final)
+        id: train
+        env:
+          TH_IN_FAMILY: ${{ inputs.family }}
+        run: |
+          args=()
+          if [ -n "$TH_IN_FAMILY" ]; then args+=(--family "$TH_IN_FAMILY"); fi
+          uv run th train "${args[@]}"
+      # Baselines et 100 random traders sur la même période et les mêmes données (P3, F06 R7).
+      - name: Baselines et random traders
+        id: backtest
+        run: uv run th backtest random --n 100
+      - name: Promotion
+        id: promote
+        env:
+          TH_IN_FAMILY: ${{ inputs.family }}
+        run: |
+          args=()
+          if [ -n "$TH_IN_FAMILY" ]; then args+=(--family "$TH_IN_FAMILY"); fi
+          uv run th promote "${args[@]}"
+      # Un candidat non promu est commité aussi (le registre garde son évaluation, F06 R8) ; les
+      # dossiers supprimés par la rétention (F06 R10) sont commités par `git add -A`.
+      - name: Commit et push du registre
+        id: commit
+        if: github.ref == 'refs/heads/main'
+        env:
+          T0: ${{ steps.t0.outputs.value }}
+        run: |
+          MSG=$(uv run th commit-message --kind model --since "$T0")
+          bash scripts/ci/commit-and-push.sh "$MSG" models/registry/ data/backtests/
+      # R6, Q17 : le weekly n'écrit pas `data/runs/` ; on garde candidat et baselines.
+      - name: Registre et baselines (artefact)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: weekly-train-${{ github.run_id }}
+          path: |
+            models/registry/
+            data/backtests/
+          if-no-files-found: ignore
+          retention-days: 30
 
   # R9 : déploiement SSI un commit a été poussé, ou lancement manuel sur main (R1 : le job appelant
   # accorde les permissions du workflow réutilisable).

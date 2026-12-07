@@ -384,7 +384,7 @@ def test_validate_step_not_continue_on_error(name: str) -> None:
     assert "if" not in step
 
 
-@pytest.mark.parametrize("name", DATA_WRITERS)
+@pytest.mark.parametrize("name", WRITERS)
 def test_commit_step_only_on_main(name: str) -> None:
     assert _step_id(name, "pipeline", "commit")["if"] == "github.ref == 'refs/heads/main'"
 
@@ -584,3 +584,94 @@ def test_backfill_input_is_never_executed(tmp_path: Path) -> None:
     assert code == 0
     assert received == ["run", "th", "ingest", "--symbols", payload]
     assert not marker.exists()
+
+
+# --- weekly-train.yml : étapes du job `pipeline` (M3 : R3, R5, R6, R7, R14) --------------------
+
+WEEKLY_STEPS = ["train", "backtest", "promote"]
+
+
+def test_weekly_step_order() -> None:
+    steps = _steps("weekly-train", "pipeline")
+    order = [
+        _step_id("weekly-train", "pipeline", "t0"),
+        *(_step_id("weekly-train", "pipeline", step) for step in WEEKLY_STEPS),
+        _step_id("weekly-train", "pipeline", "commit"),
+        _step_using("weekly-train", "pipeline", "actions/upload-artifact"),
+    ]
+
+    assert [steps.index(step) for step in order] == sorted(steps.index(step) for step in order)
+
+
+@pytest.mark.parametrize("step_id", WEEKLY_STEPS)
+def test_weekly_steps_fail_fast(step_id: str) -> None:
+    """Q17 : une commande en échec arrête le job ; aucun commit partiel, aucun déploiement."""
+    step = _step_id("weekly-train", "pipeline", step_id)
+
+    assert "if" not in step
+    assert "continue-on-error" not in step
+    assert "set +e" not in step["run"]
+
+
+@pytest.mark.parametrize("step_id", WEEKLY_STEPS)
+def test_weekly_step_failure_propagates(step_id: str, tmp_path: Path) -> None:
+    code, _, _ = _run_step("weekly-train", step_id, 1, tmp_path, {"TH_IN_FAMILY": ""})
+
+    assert code == 1
+
+
+def test_weekly_backtest_runs_100_traders(tmp_path: Path) -> None:
+    code, _, received = _run_step("weekly-train", "backtest", 0, tmp_path, {"TH_IN_FAMILY": "x"})
+
+    assert code == 0
+    assert received == ["run", "th", "backtest", "random", "--n", "100"]
+
+
+@pytest.mark.parametrize("step_id", ["train", "promote"])
+@pytest.mark.parametrize(
+    ("family", "options"), [("", []), ("lgbm_dir5", ["--family", "lgbm_dir5"])]
+)
+def test_weekly_family_arguments(
+    step_id: str, family: str, options: list[str], tmp_path: Path
+) -> None:
+    """Q18 : la famille saisie est passée à `th train` et à `th promote` ; vide → toutes."""
+    step = _step_id("weekly-train", "pipeline", step_id)
+    code, _, received = _run_step("weekly-train", step_id, 0, tmp_path, {"TH_IN_FAMILY": family})
+
+    assert step["env"] == {"TH_IN_FAMILY": "${{ inputs.family }}"}
+    assert code == 0
+    assert received == ["run", "th", step_id, *options]
+
+
+@pytest.mark.parametrize("step_id", ["train", "promote"])
+def test_weekly_family_input_is_never_executed(step_id: str, tmp_path: Path) -> None:
+    """R14 : une valeur malveillante reste un argument littéral, jamais une commande."""
+    marker = tmp_path / "pwned"
+    payload = f'x"; touch {marker.as_posix()}; echo "$(touch {marker.as_posix()})'
+
+    code, _, received = _run_step("weekly-train", step_id, 0, tmp_path, {"TH_IN_FAMILY": payload})
+
+    assert code == 0
+    assert received == ["run", "th", step_id, "--family", payload]
+    assert not marker.exists()
+
+
+def test_weekly_commit_uses_model_kind_and_paths() -> None:
+    step = _step_id("weekly-train", "pipeline", "commit")
+    run = step["run"]
+
+    assert step["env"]["T0"] == "${{ steps.t0.outputs.value }}"
+    assert 'th commit-message --kind model --since "$T0"' in run
+    assert 'bash scripts/ci/commit-and-push.sh "$MSG" models/registry/ data/backtests/' in run
+    assert "dashboard" not in run
+
+
+def test_weekly_artifact_always_uploaded() -> None:
+    """Q17 (R6) : le weekly n'écrit pas `data/runs/` ; on garde candidat et baselines."""
+    step = _step_using("weekly-train", "pipeline", "actions/upload-artifact")
+
+    assert step["if"] == "always()"
+    assert step["with"]["name"] == "weekly-train-${{ github.run_id }}"
+    assert step["with"]["path"].split() == ["models/registry/", "data/backtests/"]
+    assert step["with"]["if-no-files-found"] == "ignore"
+    assert step["with"]["retention-days"] == 30
