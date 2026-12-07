@@ -20,11 +20,13 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel
 
+from tradinghelper.backtest.metrics import compute, drawdown_series
 from tradinghelper.backtest.ranking import (
     DEFAULT_RANKING_METRIC,
     HIGHER_IS_BETTER,
     random_percentile,
 )
+from tradinghelper.backtest.state import PortfolioState
 from tradinghelper.config import StrategyEntry, UniverseConfig, universe_targets
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.quality import STALE_SESSIONS
@@ -35,8 +37,10 @@ from tradinghelper.schemas import (
     MAX_QUALITY_WARNINGS,
     SPARK_LENGTH,
     BaselinesFile,
+    EquityColumns,
     EquityPoint,
     ExportMarker,
+    ExportPosition,
     HealthFile,
     HealthIngest,
     HealthRun,
@@ -47,10 +51,13 @@ from tradinghelper.schemas import (
     ManifestEntry,
     ManifestFile,
     ManifestTicker,
+    Metrics,
     ModelCard,
     OverviewFile,
     OverviewTicker,
+    PortfolioExportFile,
     PortfolioFile,
+    PortfolioTrade,
     PricesFile,
     Registry,
     RunReport,
@@ -424,3 +431,90 @@ def strategy_infos(
         if entry.id in portfolios
     ]
     return sorted(infos, key=lambda info: info.strategy_id)
+
+
+# --- `portfolios/{strategy_id}.json` (M3 : R17) ------------------------------------------------
+
+
+def _round(value: float, decimals: int) -> float:
+    """Arrondi de la grille, sans `-0.0` dans le JSON (R14)."""
+    return round(value, decimals) + 0.0
+
+
+def _rounded_metrics(metrics: Metrics) -> Metrics:
+    values = metrics.model_dump()
+    return Metrics.model_validate(
+        {
+            name: value
+            if value is None or name == "max_drawdown_duration"
+            else _round(value, RATIO_DECIMALS)
+            for name, value in values.items()
+        }
+    )
+
+
+def _export_trade(trade: PortfolioTrade) -> PortfolioTrade:
+    return trade.model_copy(
+        update={
+            "price": _round(trade.price, PRICE_DECIMALS),
+            "fees": _round(trade.fees, MONEY_DECIMALS),
+            "realized_pnl": (
+                None if trade.realized_pnl is None else _round(trade.realized_pnl, MONEY_DECIMALS)
+            ),
+        }
+    )
+
+
+def build_portfolio(
+    file: PortfolioFile,
+    info: StrategyInfo,
+    *,
+    benchmark: Mapping[date, float],
+    reference: Sequence[EquityPoint] | None,
+    rf: float,
+) -> PortfolioExportFile:
+    """`portfolios/{strategy_id}.json` (R17) : courbe d'equity et de drawdown en colonnes
+    (`metrics.drawdown_series`), positions avec valeur et poids, trades, ordres en attente,
+    événements et métriques live de `metrics.compute` sur le portefeuille complet (P2).
+
+    `benchmark` : `adj_close` du benchmark par date ; `reference` : courbe de `buy_hold` (ou
+    `None`) ; `rf` : `risk_free_rate`. Arrondis de la grille (R14)."""
+    curve = file.equity_curve
+    equity = np.array([row[1] for row in curve], dtype=np.float64)
+    last_equity = curve[-1][1] if curve else file.cash
+    positions = []
+    for position in file.positions:
+        value = position.qty * position.last_close
+        positions.append(
+            ExportPosition(
+                symbol=position.symbol,
+                qty=position.qty,
+                avg_cost=_round(position.avg_cost, PRICE_DECIMALS),
+                last_close=_round(position.last_close, PRICE_DECIMALS),
+                value=_round(value, MONEY_DECIMALS),
+                weight=_round(value / last_equity, RATIO_DECIMALS) if last_equity > 0 else 0.0,
+            )
+        )
+    metrics = compute(curve, PortfolioState.from_file(file).trades, benchmark, reference, rf)
+    return PortfolioExportFile(
+        schema_version=1,
+        strategy_id=file.strategy_id,
+        kind=info.kind,
+        model_id=info.model_id,
+        inception=file.inception,
+        initial_capital=_round(file.initial_capital, MONEY_DECIMALS),
+        as_of=file.as_of,
+        cash=_round(file.cash, MONEY_DECIMALS),
+        equity=EquityColumns(
+            date=[row[0] for row in curve],
+            equity=[_round(row[1], MONEY_DECIMALS) for row in curve],
+            drawdown=[_round(x, RATIO_DECIMALS) for x in drawdown_series(equity).tolist()],
+        ),
+        positions=positions,
+        trades=[_export_trade(trade) for trade in file.trades],
+        trades_total=len(file.trades),
+        pending_orders=list(file.pending_orders),
+        events=list(file.events),
+        events_total=len(file.events),
+        metrics=_rounded_metrics(metrics),
+    )

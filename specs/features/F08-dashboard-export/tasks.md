@@ -345,7 +345,7 @@
   - Fichiers : `src/tradinghelper/export/build.py` (`RETURN_WINDOW_DAYS`, `StrategyInfo`, `return_30d`, `strategy_infos`), `tests/export/test_build.py`.
   - Fini quand : tests verts ; qualité verte.
 
-- [ ] **T30** `build_portfolio` : colonnes, positions, métriques — R14, R17
+- [x] **T30** `build_portfolio` : colonnes, positions, métriques — R14, R17
   - Tests : `test_build.py::test_portfolio_metrics_equal_backtest_metrics` (même courbe, trades, benchmark, référence `buy_hold`
     et `rf` → métriques identiques à `compute` arrondies à 4 décimales), `::test_portfolio_without_buy_hold_reference`
     (`excess_vs_buy_hold` null), `::test_portfolio_drawdown_equals_metrics_series`, `::test_position_weights_and_cash_sum_to_one`,

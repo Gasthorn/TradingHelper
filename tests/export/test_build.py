@@ -7,6 +7,7 @@ import json
 import math
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -16,7 +17,9 @@ from pydantic import BaseModel
 from model_fixtures import baselines_data, card_data
 from paper_fixtures import entry as strategy_entry
 from synthetic import sample_export_files
+from tradinghelper.backtest.metrics import compute, drawdown_series
 from tradinghelper.backtest.ranking import random_percentile
+from tradinghelper.backtest.state import PortfolioState
 from tradinghelper.config import UniverseConfig
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.export.build import (
@@ -30,6 +33,7 @@ from tradinghelper.export.build import (
     build_health,
     build_manifest,
     build_overview,
+    build_portfolio,
     build_ticker,
     collect_markers,
     compute_data_as_of,
@@ -52,7 +56,9 @@ from tradinghelper.schemas import (
     HealthRun,
     HealthValidate,
     ManifestFile,
+    Metrics,
     ModelCard,
+    PortfolioExportFile,
     PortfolioFile,
     PricesFile,
     Registry,
@@ -957,3 +963,182 @@ def test_inactive_configured_strategy_kept() -> None:
     infos = strategy_infos([inactive], {"sma_cross": _one_day("sma_cross")}, None, {}, None)
 
     assert [i.strategy_id for i in infos] == ["sma_cross"]
+
+
+# --- `portfolios/{strategy_id}.json` : colonnes, positions, métriques (M3, T30) -----------------
+
+DAYS_M3 = [
+    date(2026, 12, 1),
+    date(2026, 12, 2),
+    date(2026, 12, 3),
+    date(2026, 12, 4),
+    date(2026, 12, 7),
+]
+BENCH_M3 = dict(zip(DAYS_M3, [600.0, 603.1, 598.7, 606.2, 610.4], strict=True))
+REFERENCE_M3 = [(d, e, 0.0) for d, e in zip(DAYS_M3, [10000.0, 10021.5, 9980.2, 10044.7, 10071.3],
+                                            strict=True)]  # fmt: skip
+SWITCH_INFO = StrategyInfo("lgbm_dir5", "model", CHAMPION_ID, 1.25, 0.91)
+
+
+def _traded_portfolio() -> PortfolioFile:
+    """Achat de 10 AAA le 2/12, vente de 5 le 4/12, 5 AAA détenus à 120 au 7/12 ;
+    `model_switch` le 1/12, ordre en attente décidé le 7/12."""
+    return PortfolioFile.model_validate(
+        {
+            "schema_version": 1, "strategy_id": "lgbm_dir5", "inception": "2026-12-01",
+            "initial_capital": 10000.0, "seed": 42, "as_of": "2026-12-07", "cash": 9548.0,
+            "positions": [{"symbol": "AAA", "qty": 5, "avg_cost": 100.0, "last_close": 120.0}],
+            "equity_curve": [
+                ["2026-12-01", 10000.0, 10000.0], ["2026-12-02", 10010.0, 8999.0],
+                ["2026-12-03", 9950.0, 8999.0], ["2026-12-04", 10100.0, 9548.0],
+                ["2026-12-07", 10148.0, 9548.0],
+            ],
+            "trades": [
+                {"date": "2026-12-02", "symbol": "AAA", "side": "BUY", "qty": 10, "price": 100.0,
+                 "fees": 1.0, "reason": "signal p=0.67", "realized_pnl": None},
+                {"date": "2026-12-04", "symbol": "AAA", "side": "SELL", "qty": 5, "price": 110.0,
+                 "fees": 1.0, "reason": "signal p=0.38", "realized_pnl": 49.0},
+            ],
+            "pending_orders": [{"decided_on": "2026-12-07", "symbol": "AAA", "side": "SELL",
+                                "qty": 5, "reason": "signal p=0.41"}],
+            "events": [{"date": "2026-12-01", "type": "model_switch", "symbol": None,
+                        "value": None, "from_model_id": None, "to_model_id": CHAMPION_ID}],
+        }
+    )  # fmt: skip
+
+
+def _expected_metrics(file: PortfolioFile, reference: Any, rf: float) -> Metrics:
+    trades = PortfolioState.from_file(file).trades
+    return compute(file.equity_curve, trades, BENCH_M3, reference, rf)
+
+
+def test_portfolio_metrics_equal_backtest_metrics() -> None:
+    """R17 : métriques live = `metrics.compute` sur la même courbe, les mêmes trades, le même
+    benchmark, la même référence et le même `rf`, arrondies à 4 décimales (P2)."""
+    file = _traded_portfolio()
+
+    exported = build_portfolio(
+        file, SWITCH_INFO, benchmark=BENCH_M3, reference=REFERENCE_M3, rf=0.02
+    )
+
+    expected = _expected_metrics(file, REFERENCE_M3, 0.02)
+    for name, value in expected.model_dump().items():
+        got = getattr(exported.metrics, name)
+        if value is None or name == "max_drawdown_duration":
+            assert got == value, name
+        else:
+            assert got == round(value, RATIO_DECIMALS), name
+    assert exported.metrics.excess_vs_buy_hold is not None
+    assert exported.metrics.hit_rate == 1.0
+
+
+def test_portfolio_without_buy_hold_reference() -> None:
+    exported = build_portfolio(
+        _traded_portfolio(), SWITCH_INFO, benchmark=BENCH_M3, reference=None, rf=0.0
+    )
+
+    assert exported.metrics.excess_vs_buy_hold is None
+    assert exported.metrics.sharpe is not None
+
+
+def test_portfolio_drawdown_equals_metrics_series() -> None:
+    file = _traded_portfolio()
+
+    exported = build_portfolio(file, SWITCH_INFO, benchmark=BENCH_M3, reference=None, rf=0.0)
+
+    equity = np.array([row[1] for row in file.equity_curve], dtype=np.float64)
+    assert exported.equity.date == DAYS_M3
+    assert exported.equity.equity == [10000.0, 10010.0, 9950.0, 10100.0, 10148.0]
+    assert exported.equity.drawdown == [
+        round(x, RATIO_DECIMALS) + 0.0 for x in drawdown_series(equity).tolist()
+    ]
+    assert exported.equity.drawdown[2] == round(9950 / 10010 - 1, 4)
+    assert min(exported.equity.drawdown) == exported.metrics.max_drawdown
+
+
+def test_portfolio_header_and_passthrough() -> None:
+    """Identité, modèle de la stratégie (champion), ordres en attente et événements recopiés."""
+    exported = build_portfolio(
+        _traded_portfolio(), SWITCH_INFO, benchmark=BENCH_M3, reference=None, rf=0.0
+    )
+
+    assert (exported.strategy_id, exported.kind, exported.model_id) == (
+        "lgbm_dir5", "model", CHAMPION_ID,
+    )  # fmt: skip
+    assert (exported.inception, exported.as_of, exported.cash) == (
+        date(2026, 12, 1), date(2026, 12, 7), 9548.0,
+    )  # fmt: skip
+    assert [t.side for t in exported.trades] == ["BUY", "SELL"]
+    assert exported.trades_total == 2
+    assert exported.pending_orders[0].reason == "signal p=0.41"
+    assert exported.events[0].to_model_id == CHAMPION_ID
+    assert exported.events_total == 1
+
+
+def test_position_weights_and_cash_sum_to_one() -> None:
+    exported = build_portfolio(
+        _traded_portfolio(), SWITCH_INFO, benchmark=BENCH_M3, reference=None, rf=0.0
+    )
+
+    position = exported.positions[0]
+    assert (position.value, position.weight) == (600.0, round(600 / 10148, 4))
+    total = sum(p.weight for p in exported.positions) + exported.cash / exported.equity.equity[-1]
+    assert total == pytest.approx(1.0, abs=1e-4)
+
+
+def test_empty_portfolio_exports_empty_columns() -> None:
+    """Portefeuille créé sans séance simulée : `as_of` nul, colonnes vides, métriques nulles."""
+    exported = build_portfolio(
+        _portfolio("buy_hold", []), StrategyInfo("buy_hold", "baseline", None, None, None),
+        benchmark=BENCH_M3, reference=None, rf=0.0,
+    )  # fmt: skip
+
+    assert exported.as_of is None
+    assert (exported.equity.date, exported.equity.equity, exported.equity.drawdown) == ([], [], [])
+    assert exported.metrics == Metrics()
+    assert (exported.trades_total, exported.events_total) == (0, 0)
+
+
+def test_portfolio_rounding_grid() -> None:
+    """Prix 4 décimales, montants 2, ratios 4, quantités entières ; jamais `-0.0` (R14)."""
+    file = PortfolioFile.model_validate(
+        {
+            "schema_version": 1, "strategy_id": "sma_cross", "inception": "2026-12-01",
+            "initial_capital": 10000.0, "seed": None, "as_of": "2026-12-02", "cash": 9000.004,
+            "positions": [{"symbol": "AAA", "qty": 3, "avg_cost": 100.123456,
+                           "last_close": 333.333333}],
+            "equity_curve": [["2026-12-01", 10000.0, 10000.0],
+                             ["2026-12-02", 10000.003999, 9000.004]],
+            "trades": [{"date": "2026-12-02", "symbol": "AAA", "side": "BUY", "qty": 3,
+                        "price": 100.123456, "fees": 1.004, "reason": "sma", "realized_pnl": None}],
+            "pending_orders": [], "events": [],
+        }
+    )  # fmt: skip
+
+    exported = build_portfolio(
+        file, StrategyInfo("sma_cross", "baseline", None, 0.5, 0.5),
+        benchmark=BENCH_M3, reference=None, rf=0.0,
+    )  # fmt: skip
+
+    assert exported.cash == 9000.0
+    assert exported.equity.equity == [10000.0, 10000.0]
+    assert exported.equity.drawdown == [0.0, 0.0]
+    assert all(math.copysign(1.0, x) == 1.0 for x in exported.equity.drawdown)
+    position = exported.positions[0]
+    assert (position.avg_cost, position.last_close) == (100.1235, 333.3333)
+    assert (position.value, position.weight) == (1000.0, 0.1)
+    assert (exported.trades[0].price, exported.trades[0].fees) == (100.1235, 1.0)
+    PortfolioExportFile.model_validate_json(render(exported))
+
+
+def test_export_computes_no_metric() -> None:
+    """P2 : aucune statistique calculée dans `export/build.py` ; métriques, drawdown et
+    percentiles viennent de `backtest.metrics` et `backtest.ranking`."""
+    import tradinghelper.export.build as module
+
+    source = Path(module.__file__).read_text(encoding="utf-8")
+
+    for forbidden in ("np.std", "np.mean", "np.percentile", "maximum.accumulate", "np.cov"):
+        assert forbidden not in source, forbidden
+    assert "drawdown_series(" in source
+    assert "compute(" in source
