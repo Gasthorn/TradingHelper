@@ -14,20 +14,25 @@ from typing import Any
 import numpy as np
 import pytest
 
+from model_fixtures import StoredModel, baselines_data, card_data, write_registry
+from paper_fixtures import entry as strategy_entry
 from synthetic import write_synthetic_prices
-from tradinghelper.config import UniverseConfig
+from tradinghelper.config import StrategiesConfig, UniverseConfig
 from tradinghelper.data.calendar import NyseCalendar
+from tradinghelper.data.storage import baselines_path, portfolio_path
 from tradinghelper.export import dashboard
 from tradinghelper.export.dashboard import (
     ExportOutcome,
     ExportSourceError,
     ExportTargetError,
+    Sources,
     check_target,
     export,
     read_sources,
     replace_dir,
     resolve_git_sha,
 )
+from tradinghelper.models.registry import CARD_FILE
 from tradinghelper.schemas import HealthFile, ManifestFile, OverviewFile, TickerFile
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "export"
@@ -66,6 +71,25 @@ def _report_json(day: date) -> str:
     return json.dumps({"schema_version": 1, "session_date": day.isoformat()})
 
 
+#: Stratégies configurées des tests M3 (ordre de la config, différent de l'ordre alphabétique).
+STRATEGIES = StrategiesConfig(
+    strategies=[
+        strategy_entry("sma_cross"),
+        strategy_entry("buy_hold", active=False),
+        strategy_entry("ml_classifier", id="lgbm_dir5", params={"family": "lgbm_dir5"}),
+    ]
+)
+
+
+def _models_root(root: Path) -> Path:
+    return root / "models" / "registry"
+
+
+def _read(root: Path, strategies: StrategiesConfig = STRATEGIES) -> Sources:
+    """`read_sources` sur `root` (données) et `root/models/registry` (registre)."""
+    return read_sources(_universe(), strategies, root, _models_root(root))
+
+
 # --- Lecture des sources (T15) -----------------------------------------------------------------
 
 
@@ -73,7 +97,7 @@ def test_read_sources_prices_only(tmp_path: Path) -> None:
     """Dépôt M1 sans `runs/` ni `signals/` : listes vides (R13)."""
     _write_prices(tmp_path, "SPY", "MSFT", "AAPL")
 
-    sources = read_sources(_universe(), tmp_path)
+    sources = _read(tmp_path)
 
     assert list(sources.prices) == ["AAPL", "MSFT", "SPY"]  # ordre des cibles
     assert sources.prices["AAPL"].symbol == "AAPL"
@@ -82,7 +106,7 @@ def test_read_sources_prices_only(tmp_path: Path) -> None:
 
 
 def test_read_sources_empty_data_root(tmp_path: Path) -> None:
-    sources = read_sources(_universe(), tmp_path / "absent")
+    sources = _read(tmp_path / "absent")
 
     assert (sources.prices, sources.reports, sources.signals) == ({}, [], [])
 
@@ -90,7 +114,7 @@ def test_read_sources_empty_data_root(tmp_path: Path) -> None:
 def test_missing_universe_file_skipped(tmp_path: Path) -> None:
     _write_prices(tmp_path, "AAPL", "SPY")
 
-    assert list(read_sources(_universe(), tmp_path).prices) == ["AAPL", "SPY"]
+    assert list(_read(tmp_path).prices) == ["AAPL", "SPY"]
 
 
 def test_orphan_price_file_not_read(tmp_path: Path) -> None:
@@ -98,13 +122,13 @@ def test_orphan_price_file_not_read(tmp_path: Path) -> None:
     _write_prices(tmp_path, "AAPL", "TSLA")
     (_prices_dir(tmp_path) / "OLD.json").write_text("{corrompu", encoding="utf-8")
 
-    assert list(read_sources(_universe(), tmp_path).prices) == ["AAPL"]
+    assert list(_read(tmp_path).prices) == ["AAPL"]
 
 
 def test_latest_json_not_read_as_dated_signals(tmp_path: Path) -> None:
     _copy_fixture_dir("signals", tmp_path)
 
-    signals = read_sources(_universe(), tmp_path).signals
+    signals = _read(tmp_path).signals
 
     assert [s.date for s in signals] == [date(2026, 11, 19), date(2026, 11, 20), date(2026, 11, 23)]
 
@@ -112,7 +136,7 @@ def test_latest_json_not_read_as_dated_signals(tmp_path: Path) -> None:
 def test_reports_read_most_recent_first(tmp_path: Path) -> None:
     _copy_fixture_dir("runs", tmp_path)
 
-    reports = read_sources(_universe(), tmp_path).reports
+    reports = _read(tmp_path).reports
 
     assert [r.session_date for r in reports] == [date(2026, 11, 23), date(2026, 11, 20)]
 
@@ -125,7 +149,7 @@ def test_non_matching_filenames_ignored(tmp_path: Path, name: str) -> None:
         directory = _copy_fixture_dir(folder, tmp_path)
         (directory / name).write_text("{pas du json", encoding="utf-8")
 
-    sources = read_sources(_universe(), tmp_path)
+    sources = _read(tmp_path)
 
     assert len(sources.reports) == 2
     assert len(sources.signals) == 3
@@ -140,7 +164,7 @@ def test_only_10_most_recent_reports_read(tmp_path: Path) -> None:
         (runs / f"{day.isoformat()}.json").write_text(_report_json(day), encoding="utf-8")
     (runs / f"{days[10].isoformat()}.json").write_text("{corrompu", encoding="utf-8")
 
-    reports = read_sources(_universe(), tmp_path).reports
+    reports = _read(tmp_path).reports
 
     assert [r.session_date for r in reports] == days[:10]
 
@@ -150,7 +174,7 @@ def test_empty_bars_price_file_is_a_problem(tmp_path: Path) -> None:
     write_synthetic_prices(_prices_dir(tmp_path), ["AAPL"], [], np.random.default_rng(0))
 
     with pytest.raises(ExportSourceError) as excinfo:
-        read_sources(_universe(), tmp_path)
+        _read(tmp_path)
 
     (problem,) = excinfo.value.problems
     assert problem.path == _prices_dir(tmp_path) / "AAPL.json"
@@ -163,7 +187,7 @@ def test_report_session_must_match_filename(tmp_path: Path) -> None:
     (runs / "2026-11-23.json").write_text(_report_json(date(2026, 11, 20)), encoding="utf-8")
 
     with pytest.raises(ExportSourceError, match="2026-11-20"):
-        read_sources(_universe(), tmp_path)
+        _read(tmp_path)
 
 
 def test_signals_date_must_match_filename(tmp_path: Path) -> None:
@@ -171,7 +195,7 @@ def test_signals_date_must_match_filename(tmp_path: Path) -> None:
     shutil.copy(signals / "2026-11-20.json", signals / "2026-11-24.json")
 
     with pytest.raises(ExportSourceError, match="2026-11-24"):
-        read_sources(_universe(), tmp_path)
+        _read(tmp_path)
 
 
 def test_invalid_sources_all_listed(tmp_path: Path) -> None:
@@ -184,7 +208,7 @@ def test_invalid_sources_all_listed(tmp_path: Path) -> None:
     (runs / "2026-11-23.json").write_text('{"schema_version": 2}', encoding="utf-8")
 
     with pytest.raises(ExportSourceError) as excinfo:
-        read_sources(_universe(), tmp_path)
+        _read(tmp_path)
 
     paths = [problem.path for problem in excinfo.value.problems]
     assert paths == [
@@ -194,6 +218,219 @@ def test_invalid_sources_all_listed(tmp_path: Path) -> None:
     ]
     assert all(problem.reason for problem in excinfo.value.problems)
     assert "MSFT.json" in str(excinfo.value)
+
+
+# --- Lecture des sources M3 (T35) --------------------------------------------------------------
+
+CHAMPION_CARD = card_data(session=date(2026, 12, 4), h6="ab12cd", sharpe=0.7)
+CANDIDATE_CARD = card_data(session=date(2026, 12, 11), h6="0f0f0f", sharpe=0.4)
+DELETED_ID = "lgbm_dir5_20261120_000001"
+
+
+def _portfolio_json(strategy_id: str) -> str:
+    """Portefeuille valide (contrat §3), une séance tout en cash."""
+    return json.dumps(
+        {
+            "schema_version": 1, "strategy_id": strategy_id, "inception": "2026-12-04",
+            "initial_capital": 10000.0, "seed": None, "as_of": "2026-12-04", "cash": 10000.0,
+            "positions": [], "equity_curve": [["2026-12-04", 10000.0, 10000.0]], "trades": [],
+            "pending_orders": [], "events": [],
+        }
+    )  # fmt: skip
+
+
+def _write_portfolio(root: Path, strategy_id: str, content: str | None = None) -> Path:
+    path = portfolio_path(root, strategy_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_portfolio_json(strategy_id) if content is None else content, "utf-8")
+    return path
+
+
+def _write_baselines(root: Path, content: str | None = None) -> Path:
+    path = baselines_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(baselines_data([0.1, 0.2, 0.3])) if content is None else content,
+                    "utf-8")  # fmt: skip
+    return path
+
+
+def _write_models(root: Path, *, deleted: bool = False) -> Path:
+    """Registre : champion du 4 déc., candidat du 11 déc. (+ modèle supprimé du 20 nov.)."""
+    models_root = _models_root(root)
+    registry = write_registry(
+        models_root,
+        [StoredModel(CHAMPION_CARD), StoredModel(CANDIDATE_CARD)],
+        champion=CHAMPION_CARD["model_id"],
+    )
+    if deleted:  # dossier supprimé par la rétention (F06 R10) : seule l'entrée subsiste
+        registry["families"]["lgbm_dir5"]["models"].insert(
+            0, {"model_id": DELETED_ID, "session": "2026-11-20", "status": "retired",
+                "deleted": True, "promotion": None},
+        )  # fmt: skip
+        (models_root / "registry.json").write_text(json.dumps(registry), encoding="utf-8")
+    return models_root
+
+
+def _problem_paths(root: Path) -> list[Path]:
+    with pytest.raises(ExportSourceError) as excinfo:
+        _read(root)
+    return [problem.path for problem in excinfo.value.problems]
+
+
+def test_m3_sources_absent_give_empty_sections(tmp_path: Path) -> None:
+    """Dépôt M1 : ni portefeuille, ni `latest.json`, ni baselines, ni registre → sections vides."""
+    _write_prices(tmp_path, "AAPL", "SPY")
+
+    sources = _read(tmp_path)
+
+    assert sources.portfolios == {}
+    assert sources.latest_signals is None
+    assert sources.baselines is None
+    assert sources.registry is None
+    assert sources.cards == {}
+
+
+def test_m3_sources_read(tmp_path: Path) -> None:
+    """Portefeuilles dans l'ordre de la config (inactif compris), `latest.json`, baselines,
+    registre et cards des modèles non supprimés."""
+    for strategy_id in ("lgbm_dir5", "buy_hold", "sma_cross"):
+        _write_portfolio(tmp_path, strategy_id)
+    _copy_fixture_dir("signals", tmp_path)
+    _write_baselines(tmp_path)
+    _write_models(tmp_path)
+
+    sources = _read(tmp_path)
+
+    assert list(sources.portfolios) == ["sma_cross", "buy_hold", "lgbm_dir5"]
+    assert sources.portfolios["buy_hold"].strategy_id == "buy_hold"
+    assert sources.latest_signals is not None
+    assert sources.latest_signals.date == date(2026, 11, 23)
+    assert sources.baselines is not None
+    assert sources.registry is not None
+    assert sources.registry.families["lgbm_dir5"].champion == CHAMPION_CARD["model_id"]
+    assert list(sources.cards) == [CHAMPION_CARD["model_id"], CANDIDATE_CARD["model_id"]]
+    assert sources.cards[CANDIDATE_CARD["model_id"]].metrics_oos.financial.sharpe == 0.4
+
+
+def test_configured_strategy_without_portfolio_skipped(tmp_path: Path) -> None:
+    _write_portfolio(tmp_path, "buy_hold")
+
+    assert list(_read(tmp_path).portfolios) == ["buy_hold"]
+
+
+def test_invalid_portfolio_fails(tmp_path: Path) -> None:
+    path = _write_portfolio(tmp_path, "sma_cross", '{"schema_version": 1}')
+
+    assert _problem_paths(tmp_path) == [path]
+
+
+def test_portfolio_strategy_id_must_match_filename(tmp_path: Path) -> None:
+    path = _write_portfolio(tmp_path, "sma_cross", _portfolio_json("buy_hold"))
+
+    with pytest.raises(ExportSourceError, match="buy_hold") as excinfo:
+        _read(tmp_path)
+
+    assert [problem.path for problem in excinfo.value.problems] == [path]
+
+
+def test_orphan_portfolio_not_read(tmp_path: Path) -> None:
+    """Un portefeuille d'une stratégie retirée de la config n'est pas lu, même corrompu (Q15)."""
+    _write_portfolio(tmp_path, "sma_cross")
+    _write_portfolio(tmp_path, "old_strategy", "{corrompu")
+
+    assert list(_read(tmp_path).portfolios) == ["sma_cross"]
+
+
+def test_invalid_baselines_fails(tmp_path: Path) -> None:
+    path = _write_baselines(tmp_path, '{"schema_version": 1, "baselines": []}')
+
+    assert _problem_paths(tmp_path) == [path]
+
+
+def test_invalid_registry_fails(tmp_path: Path) -> None:
+    models_root = _write_models(tmp_path)
+    (models_root / "registry.json").write_text("{corrompu", encoding="utf-8")
+
+    assert _problem_paths(tmp_path) == [models_root / "registry.json"]
+
+
+def test_missing_card_of_live_model_fails(tmp_path: Path) -> None:
+    models_root = _write_models(tmp_path)
+    card = models_root / CANDIDATE_CARD["model_id"] / "model_card.json"
+    card.unlink()
+
+    with pytest.raises(ExportSourceError) as excinfo:
+        _read(tmp_path)
+
+    (problem,) = excinfo.value.problems
+    assert problem.path == card
+    assert problem.reason
+
+
+def test_card_model_id_must_match_folder(tmp_path: Path) -> None:
+    models_root = _write_models(tmp_path)
+    card = models_root / CANDIDATE_CARD["model_id"] / "model_card.json"
+    card.write_text(json.dumps(CHAMPION_CARD), encoding="utf-8")
+
+    with pytest.raises(ExportSourceError, match=CHAMPION_CARD["model_id"]) as excinfo:
+        _read(tmp_path)
+
+    assert [problem.path for problem in excinfo.value.problems] == [card]
+
+
+def test_deleted_model_card_not_read(tmp_path: Path) -> None:
+    """Un modèle supprimé (dossier absent) n'a pas de card à lire : aucune erreur (Q16)."""
+    _write_models(tmp_path, deleted=True)
+
+    sources = _read(tmp_path)
+
+    assert sources.registry is not None
+    assert DELETED_ID in {m.model_id for m in sources.registry.families["lgbm_dir5"].models}
+    assert DELETED_ID not in sources.cards
+    assert len(sources.cards) == 2
+
+
+def test_invalid_latest_signals_fails(tmp_path: Path) -> None:
+    signals = _copy_fixture_dir("signals", tmp_path)
+    (signals / "latest.json").write_text('{"schema_version": 1}', encoding="utf-8")
+
+    assert _problem_paths(tmp_path) == [signals / "latest.json"]
+
+
+def test_all_m3_problems_listed_once(tmp_path: Path) -> None:
+    """Toutes les sources M3 invalides dans une seule erreur, chacune une fois, dans l'ordre :
+    prix, rapports, signaux datés, `latest.json`, portefeuilles (ordre de la config),
+    baselines, registre puis cards."""
+    _write_prices(tmp_path, "AAPL", "SPY")
+    (_prices_dir(tmp_path) / "MSFT.json").write_text("{corrompu", encoding="utf-8")
+    signals = _copy_fixture_dir("signals", tmp_path)
+    (signals / "latest.json").write_text("{corrompu", encoding="utf-8")
+    bad_portfolios = [
+        _write_portfolio(tmp_path, "sma_cross", "{corrompu"),
+        _write_portfolio(tmp_path, "lgbm_dir5", "[]"),
+    ]
+    baselines = _write_baselines(tmp_path, "{}")
+    models_root = _write_models(tmp_path)
+    cards = [models_root / c["model_id"] / CARD_FILE for c in (CHAMPION_CARD, CANDIDATE_CARD)]
+    for card in cards:
+        card.unlink()
+
+    assert _problem_paths(tmp_path) == [
+        _prices_dir(tmp_path) / "MSFT.json",
+        signals / "latest.json",
+        *bad_portfolios,
+        baselines,
+        *cards,
+    ]
+
+
+def test_invalid_registry_skips_cards(tmp_path: Path) -> None:
+    """Registre invalide : les cards ne sont pas lues (leur liste dépend du registre)."""
+    models_root = _write_models(tmp_path)
+    (models_root / "registry.json").write_text("{}", encoding="utf-8")
+    (models_root / CHAMPION_CARD["model_id"] / "model_card.json").unlink()
+
+    assert _problem_paths(tmp_path) == [models_root / "registry.json"]
 
 
 # --- Garde-fou sur `--out` et remplacement du dossier (T16) -------------------------------------
@@ -383,7 +620,9 @@ def _repo(tmp_path: Path, *, signals: bool = False, runs: bool = True) -> dict[s
 def _export(paths: dict[str, Path], git_sha: str | None = SHA) -> ExportOutcome:
     return export(
         _universe(),
+        STRATEGIES,
         data_root=paths["data"],
+        models_root=_models_root(paths["data"]),
         out=paths["out"],
         repo_root=paths["repo"],
         calendar=CAL,
@@ -638,7 +877,9 @@ def test_20_tickers_15_years_sizes_and_duration(tmp_path: Path) -> None:
     started = time.perf_counter()
     outcome = export(
         universe,
+        STRATEGIES,
         data_root=data,
+        models_root=_models_root(data),
         out=out,
         repo_root=tmp_path / "repo",
         calendar=CAL,

@@ -389,7 +389,7 @@
 
 ## Orchestration et CLI
 
-- [ ] **T35** Lecture des sources M3 — R13
+- [x] **T35** Lecture des sources M3 — R13
   - Tests : `tests/export/test_dashboard.py::test_m3_sources_absent_give_empty_sections`, `::test_invalid_portfolio_fails`,
     `::test_invalid_baselines_fails`, `::test_invalid_registry_fails`, `::test_missing_card_of_live_model_fails`,
     `::test_deleted_model_card_not_read`, `::test_orphan_portfolio_not_read` (orphelin corrompu ignoré),
@@ -397,6 +397,10 @@
   - Fichiers : `src/tradinghelper/export/dashboard.py` (`Sources` étendu, `read_sources(universe, strategies, data_root, models_root)`),
     `tests/export/test_dashboard.py`.
   - Fini quand : tests verts ; tests M1 existants verts ; qualité verte.
+  - Note : tests ajoutés `::test_m3_sources_read`, `::test_configured_strategy_without_portfolio_skipped`,
+    `::test_portfolio_strategy_id_must_match_filename`, `::test_card_model_id_must_match_folder`,
+    `::test_invalid_registry_skips_cards` ; `export()` reçoit déjà `strategies` et `models_root` (passés par
+    `th export` : `config.strategies`, `models_dir()`) pour appeler `read_sources` ; le rendu M3 reste à T36.
 
 - [ ] **T36** `render_files`, `export()` et `th export` en M3 — R1, R3, R13, R16–R18
   - Tests : `test_dashboard.py::test_m3_files_rendered` (`portfolios/{id}.json` par stratégie exportée, `models.json`, tous

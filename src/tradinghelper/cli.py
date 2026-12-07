@@ -414,7 +414,9 @@ def export(
     try:
         outcome = run_export(
             config.universe,
+            config.strategies,
             data_root=data_dir(),
+            models_root=models_dir(),
             out=target,
             repo_root=repo_root,
             calendar=NyseCalendar(),

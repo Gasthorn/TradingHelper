@@ -13,18 +13,21 @@ import subprocess
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Final
 
 from pydantic import BaseModel, ValidationError
 
-from tradinghelper.config import UniverseConfig, universe_targets
+from tradinghelper.config import StrategiesConfig, UniverseConfig, universe_targets
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.storage import (
     PricesFileError,
+    baselines_path,
     dated_files,
+    latest_signals_path,
+    portfolio_path,
     prices_path,
     read_json,
     read_prices,
@@ -38,10 +41,15 @@ from tradinghelper.export.build import (
     compute_data_as_of,
     render,
 )
+from tradinghelper.models.registry import CARD_FILE, REGISTRY_FILE
 from tradinghelper.schemas import (
     HEALTH_RUNS,
     MANIFEST_NAME,
+    BaselinesFile,
+    ModelCard,
+    PortfolioFile,
     PricesFile,
+    Registry,
     RunReport,
     SignalsFile,
 )
@@ -75,6 +83,12 @@ class Sources:
     prices: dict[str, PricesFile]  # symboles exportés, dans l'ordre de `universe_targets`
     reports: list[RunReport]  # `HEALTH_RUNS` plus récents, `session_date` décroissante
     signals: list[SignalsFile]  # tous les fichiers datés, par date croissante
+    # Sources M3 (vides par défaut : dépôt M1).
+    portfolios: dict[str, PortfolioFile] = field(default_factory=dict)  # ordre de la config
+    latest_signals: SignalsFile | None = None
+    baselines: BaselinesFile | None = None
+    registry: Registry | None = None
+    cards: dict[str, ModelCard] = field(default_factory=dict)  # modèles non supprimés
 
 
 def _read_model[M: BaseModel](
@@ -143,17 +157,87 @@ def _read_signals(data_root: Path, problems: list[SourceProblem]) -> list[Signal
     return signals
 
 
-def read_sources(universe: UniverseConfig, data_root: Path) -> Sources:
+def _read_optional[M: BaseModel](
+    model: type[M], path: Path, problems: list[SourceProblem]
+) -> M | None:
+    """Comme `_read_model`, mais un fichier absent donne `None` sans problème (R13)."""
+    return _read_model(model, path, problems) if path.exists() else None
+
+
+def _read_portfolios(
+    strategies: StrategiesConfig, data_root: Path, problems: list[SourceProblem]
+) -> dict[str, PortfolioFile]:
+    """Portefeuilles des stratégies de la config (actives ou non), dans l'ordre de la config ;
+    un portefeuille orphelin n'est pas lu (Q15)."""
+    portfolios: dict[str, PortfolioFile] = {}
+    for entry in strategies.strategies:
+        path = portfolio_path(data_root, entry.id)
+        file = _read_optional(PortfolioFile, path, problems)
+        if file is None:
+            continue
+        if file.strategy_id != entry.id:
+            problems.append(SourceProblem(path, f"stratégie {file.strategy_id} dans le fichier"))
+            continue
+        portfolios[entry.id] = file
+    return portfolios
+
+
+def _read_cards(
+    registry: Registry, models_root: Path, problems: list[SourceProblem]
+) -> dict[str, ModelCard]:
+    """Card de chaque modèle non supprimé du registre (Q16), familles puis modèles dans l'ordre
+    du registre ; une card absente est un problème."""
+    cards: dict[str, ModelCard] = {}
+    for _family, entry in sorted(registry.families.items()):
+        for model in entry.models:
+            if model.deleted:
+                continue
+            path = models_root / model.model_id / CARD_FILE
+            if not path.exists():
+                problems.append(SourceProblem(path, "card absente d'un modèle non supprimé"))
+                continue
+            card = _read_model(ModelCard, path, problems)
+            if card is None:
+                continue
+            if card.model_id != model.model_id:
+                problems.append(SourceProblem(path, f"modèle {card.model_id} dans le fichier"))
+                continue
+            cards[model.model_id] = card
+    return cards
+
+
+def read_sources(
+    universe: UniverseConfig,
+    strategies: StrategiesConfig,
+    data_root: Path,
+    models_root: Path,
+) -> Sources:
     """Lit et valide toutes les sources de l'export (R13) : une source absente donne une
     section vide ; une source invalide est collectée, et `ExportSourceError` liste tous les
-    problèmes (prix, puis rapports, puis signaux) une fois la lecture terminée."""
+    problèmes une fois la lecture terminée, dans l'ordre : prix, rapports, signaux datés,
+    `latest.json`, portefeuilles, baselines, registre puis cards. Le registre et les cards sont
+    lus sous `models_root` (`TH_MODELS_DIR`), le reste sous `data_root`."""
     problems: list[SourceProblem] = []
     prices = _read_prices(universe, data_root, problems)
     reports = _read_reports(data_root, problems)
     signals = _read_signals(data_root, problems)
+    latest_signals = _read_optional(SignalsFile, latest_signals_path(data_root), problems)
+    portfolios = _read_portfolios(strategies, data_root, problems)
+    baselines = _read_optional(BaselinesFile, baselines_path(data_root), problems)
+    registry = _read_optional(Registry, models_root / REGISTRY_FILE, problems)
+    cards = _read_cards(registry, models_root, problems) if registry is not None else {}
     if problems:
         raise ExportSourceError(problems)
-    return Sources(prices=prices, reports=reports, signals=signals)
+    return Sources(
+        prices=prices,
+        reports=reports,
+        signals=signals,
+        portfolios=portfolios,
+        latest_signals=latest_signals,
+        baselines=baselines,
+        registry=registry,
+        cards=cards,
+    )
 
 
 # --- Dossier de sortie (R2) --------------------------------------------------------------------
@@ -306,8 +390,10 @@ class ExportOutcome:
 
 def export(
     universe: UniverseConfig,
+    strategies: StrategiesConfig,
     *,
     data_root: Path,
+    models_root: Path,
     out: Path,
     repo_root: Path,
     calendar: NyseCalendar,
@@ -317,7 +403,7 @@ def export(
     """`th export` : vérifie `out` (`ExportTargetError`), lit les sources (`ExportSourceError`,
     rien n'est écrit), rend tous les fichiers en mémoire puis remplace `out` (R1, R2, R13)."""
     check_target(out, data_root=data_root, repo_root=repo_root)
-    sources = read_sources(universe, data_root)
+    sources = read_sources(universe, strategies, data_root, models_root)
     files = render_files(universe, sources, calendar=calendar, now=now(), git_sha=git_sha)
     replace_dir(out, files)
     last_dates = {symbol: file.bars[-1][0] for symbol, file in sources.prices.items()}
