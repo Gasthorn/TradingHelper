@@ -1,6 +1,6 @@
 # F10 — Orchestration GitHub Actions
 
-- **Statut** : ✔️ Done (M1, 2026-12-02 : 11/11 critères prouvés ; R3, R5, R9 modifiés le 2026-12-02, Q15) — M3 : 🚧 In progress (plan validé le 2026-12-07)
+- **Statut** : ✔️ Done (M1, 2026-12-02 : 11/11 critères prouvés ; R3, R5, R9 modifiés le 2026-12-02, Q15) — M3 : 🔍 Verifying (2026-12-07 : critère M3 prouvé, M1 sans régression)
 - **Milestone** : M1 (exigences et critères `[M1]` : daily sans signaux, deploy, backfill) puis M3 (`[M3]` : étapes signal/paper du daily, weekly-train)
 - **Dépend de** : F00, F01, F02, F08 (M1) ; F05, F06, F07 pour les éléments `[M3]`
 - **Contrats** : `03-data-contracts.md` §6 (lecture du rapport de run), §7 (`git_sha` du manifest)
@@ -190,7 +190,7 @@ dashboard ; à la demande, rattraper un historique ; en M3, produire signaux, po
   « Mise en service » avec les points de R13 et R15 (grep). (R1, R13, R15) — Preuve : réglage passé en lecture seule le 2026-11-25 (`gh api …/actions/permissions/workflow` → `"default_workflow_permissions":"read"`), tous les runs réels ci-dessus verts dans ce réglage ; `test_readme_has_mise_en_service_section`, `test_readme_documents_actions_limits`, `test_readme_mentions_dashboard_url_and_github_settings`.
 
 ### M3
-- [ ] Un `workflow_dispatch` de `weekly-train` commite le registre et déploie. (Workflows)
+- [x] Un `workflow_dispatch` de `weekly-train` commite le registre et déploie. (Workflows) — Preuve : réel : [47732863453](https://github.com/Gasthorn/TradingHelper/actions/runs/47732863453) (2026-12-07, `main`, sans `family`) : vert, commit `adc54cb` `model: weekly training 2026-12-04` par `github-actions[bot]` (`models/registry/registry.json`, `lgbm_dir5_20261204_55c0e9/`, `data/backtests/baselines.json`), deploy vert, `manifest.json` publié avec `git_sha` `adc54cb3…` ; run 2 min 03. Suite du M3 (T26) : daily [47732881508](https://github.com/Gasthorn/TradingHelper/actions/runs/47732881508) → commit `c1d790e` (5 portefeuilles, signaux du 2026-12-04, déclenché par la seule entrée `paper`), relance sans commit [47733302910](https://github.com/Gasthorn/TradingHelper/actions/runs/47733302910), backfill vert avec le `conclude` commun [47733321233](https://github.com/Gasthorn/TradingHelper/actions/runs/47733321233) ; structure : `tests/test_workflows.py` (141 tests), `tests/orchestration/test_commit_message.py`, `tests/test_cli_commit_message.py`, `tests/test_commit_and_push.py::test_deleted_files_are_committed`, `tests/test_repo_hygiene.py::test_readme_documents_weekly_train`, `::test_model_txt_forced_lf`.
 
 ## Hors périmètre
 - Test e2e smoke du dashboard : porté par F09 (R25), y compris son ajout à `ci.yml`.

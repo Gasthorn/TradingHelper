@@ -398,7 +398,7 @@ Toutes les exigences `[M1]` (R1–R15) sont couvertes. Non découpé : élément
     Remarque : le message de `commit-and-push.sh` sans commit (« Aucune ingestion depuis le début du run ») ne
     mentionne pas `th paper` ; libellé seulement, comportement conforme.
 
-- [ ] **T_final M3** Vérification : critère M3 de la spec (« Un `workflow_dispatch` de `weekly-train` commite le
+- [x] **T_final M3** Vérification : critère M3 de la spec (« Un `workflow_dispatch` de `weekly-train` commite le
   registre et déploie ») et non-régression des critères M1 (→ `/spec-verify F10`)
 
 ## Couverture des exigences (M3)
