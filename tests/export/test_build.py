@@ -13,14 +13,19 @@ import numpy as np
 import pytest
 from pydantic import BaseModel
 
+from model_fixtures import baselines_data, card_data
+from paper_fixtures import entry as strategy_entry
 from synthetic import sample_export_files
+from tradinghelper.backtest.ranking import random_percentile
 from tradinghelper.config import UniverseConfig
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.export.build import (
     MONEY_DECIMALS,
     PRICE_DECIMALS,
     RATIO_DECIMALS,
+    RETURN_WINDOW_DAYS,
     RSI_DECIMALS,
+    StrategyInfo,
     SymbolMeta,
     build_health,
     build_manifest,
@@ -30,7 +35,9 @@ from tradinghelper.export.build import (
     compute_data_as_of,
     digest,
     render,
+    return_30d,
     rounded,
+    strategy_infos,
     symbol_metas,
 )
 from tradinghelper.features.indicators import bollinger, rsi_wilder, sma
@@ -39,12 +46,16 @@ from tradinghelper.schemas import (
     MAX_QUALITY_WARNINGS,
     PRICE_COLUMNS,
     SPARK_LENGTH,
+    BaselinesFile,
     ExportMarker,
     HealthFile,
     HealthRun,
     HealthValidate,
     ManifestFile,
+    ModelCard,
+    PortfolioFile,
     PricesFile,
+    Registry,
     RunReport,
     SignalsFile,
     TickerSeries,
@@ -779,3 +790,170 @@ def test_every_file_is_minified_utf8() -> None:
         text = content.decode("utf-8")
         assert "\n" not in text, path
         assert json.dumps(json.loads(text), separators=(",", ":"), ensure_ascii=False) == text
+
+
+# --- Stratégies exportées et `return_30d` (M3, T29) ---------------------------------------------
+
+ML_ENTRY = strategy_entry("ml_classifier", id="lgbm_dir5", params={"family": "lgbm_dir5"})
+CHAMPION_ID = "lgbm_dir5_20261204_ab12cd"
+CANDIDATE_ID = "lgbm_dir5_20261211_0f0f0f"
+
+
+def _portfolio(strategy_id: str, rows: list[tuple[date, float]]) -> PortfolioFile:
+    """Portefeuille tout en cash : `equity == cash` à chaque séance."""
+    return PortfolioFile.model_validate(
+        {
+            "schema_version": 1, "strategy_id": strategy_id,
+            "inception": (rows[0][0] if rows else date(2026, 12, 4)).isoformat(),
+            "initial_capital": 10000.0, "seed": None,
+            "as_of": rows[-1][0].isoformat() if rows else None,
+            "cash": rows[-1][1] if rows else 10000.0, "positions": [],
+            "equity_curve": [[d.isoformat(), e, e] for d, e in rows],
+            "trades": [], "pending_orders": [], "events": [],
+        }
+    )  # fmt: skip
+
+
+def _one_day(strategy_id: str) -> PortfolioFile:
+    return _portfolio(strategy_id, [(date(2026, 12, 4), 10000.0)])
+
+
+def _registry(champion: str | None) -> Registry:
+    models = [
+        {"model_id": CHAMPION_ID, "session": "2026-12-04",
+         "status": "champion" if champion == CHAMPION_ID else "candidate", "deleted": False,
+         "promotion": {"evaluated_on": "2026-12-04", "promoted": champion == CHAMPION_ID,
+                       "random_percentile": 0.91, "common_period": None, "sharpe_common": None,
+                       "champion_sharpe_common": None, "refresh": False,
+                       "failed": [] if champion == CHAMPION_ID else ["excess_vs_buy_hold"]}},
+        {"model_id": CANDIDATE_ID, "session": "2026-12-11", "status": "candidate",
+         "deleted": False, "promotion": None},
+    ]  # fmt: skip
+    history = (
+        [{"session": "2026-12-04", "family": "lgbm_dir5", "from_model_id": None,
+          "to_model_id": champion}]
+        if champion else []
+    )  # fmt: skip
+    return Registry.model_validate(
+        {"schema_version": 1, "families": {"lgbm_dir5": {"champion": champion, "models": models}},
+         "history": history}
+    )  # fmt: skip
+
+
+def _cards() -> dict[str, ModelCard]:
+    return {
+        CHAMPION_ID: ModelCard.model_validate(card_data(sharpe=1.25)),
+        CANDIDATE_ID: ModelCard.model_validate(
+            card_data(session=date(2026, 12, 11), h6="0f0f0f", sharpe=2.0)
+        ),
+    }
+
+
+def _baselines() -> BaselinesFile:
+    data = baselines_data([0.2, 0.4, 0.6, 0.8])
+    sma = dict(data["baselines"][0], strategy_id="sma_cross", type="sma_cross")
+    sma["metrics"] = dict(sma["metrics"], sharpe=0.5)
+    data["baselines"].append(sma)
+    return BaselinesFile.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        ([(date(2026, 12, 4), 10000.0), (date(2027, 1, 2), 11000.0)], None),
+        ([(date(2026, 12, 4), 10000.0), (date(2026, 12, 7), 10500.0), (date(2027, 1, 3), 11000.0)],
+         0.1),
+        ([(date(2026, 12, 4), 10000.0), (date(2026, 12, 11), 12500.0),
+          (date(2026, 12, 14), 9000.0), (date(2027, 1, 12), 11250.0)], -0.1),
+        ([], None),
+    ],
+    ids=["moins de 30 jours→null", "30 jours exacts", "t0 sur jour non coté", "vide→null"],
+)  # fmt: skip
+def test_return_30d(rows: list[tuple[date, float]], expected: float | None) -> None:
+    """`t0` = dernière ligne datée au plus tard `as_of - 30 jours` (Définitions, Q10).
+
+    2e cas : `as_of - 30 j` = 4/12 exactement. 3e cas : `as_of - 30 j` = dimanche 13/12, la ligne
+    retenue est celle du vendredi 11/12."""
+    curve = [(d, e, e) for d, e in rows]
+
+    result = return_30d(curve)
+
+    assert RETURN_WINDOW_DAYS == 30
+    assert result == (None if expected is None else pytest.approx(expected))
+
+
+def test_strategy_infos_kind_from_type() -> None:
+    entries = [strategy_entry("buy_hold"), strategy_entry("sma_cross"), ML_ENTRY]
+    portfolios = {e.id: _one_day(e.id) for e in entries}
+
+    infos = strategy_infos(entries, portfolios, None, {}, None)
+
+    assert [(i.strategy_id, i.kind) for i in infos] == [
+        ("buy_hold", "baseline"), ("lgbm_dir5", "model"), ("sma_cross", "baseline"),
+    ]  # fmt: skip
+
+
+def test_strategy_infos_model_uses_champion() -> None:
+    """Modèle : champion du registre (pas le candidat plus récent), Sharpe OOS de sa card,
+    percentile random de sa promotion."""
+    infos = strategy_infos(
+        [ML_ENTRY], {"lgbm_dir5": _one_day("lgbm_dir5")}, _registry(CHAMPION_ID), _cards(), None
+    )
+
+    assert infos == [StrategyInfo("lgbm_dir5", "model", CHAMPION_ID, 1.25, 0.91)]
+
+
+def test_ml_without_champion_has_null_model() -> None:
+    infos = strategy_infos(
+        [ML_ENTRY], {"lgbm_dir5": _one_day("lgbm_dir5")}, _registry(None), _cards(), _baselines()
+    )
+
+    assert infos == [StrategyInfo("lgbm_dir5", "model", None, None, None)]
+
+
+def test_baseline_info_from_reference() -> None:
+    """Baseline : Sharpe de `baselines.json`, percentile par `backtest.ranking` (P3, P8)."""
+    entries = [strategy_entry("buy_hold"), strategy_entry("sma_cross")]
+    portfolios = {e.id: _one_day(e.id) for e in entries}
+
+    infos = strategy_infos(entries, portfolios, None, {}, _baselines())
+
+    distribution = [0.2, 0.4, 0.6, 0.8]
+    assert infos == [
+        StrategyInfo("buy_hold", "baseline", None, 0.1, random_percentile(0.1, distribution)),
+        StrategyInfo("sma_cross", "baseline", None, 0.5, random_percentile(0.5, distribution)),
+    ]
+    assert infos[1].random_percentile == 0.5
+
+
+def test_baseline_info_null_without_reference() -> None:
+    """Sans `baselines.json`, ou baseline absente du fichier : `sharpe_oos` et percentile nuls."""
+    entries = [strategy_entry("buy_hold"), strategy_entry("random_trader")]
+    portfolios = {e.id: _one_day(e.id) for e in entries}
+
+    assert strategy_infos(entries, portfolios, None, {}, None) == [
+        StrategyInfo("buy_hold", "baseline", None, None, None),
+        StrategyInfo("random_s42", "baseline", None, None, None),
+    ]
+    with_reference = strategy_infos(entries, portfolios, None, {}, _baselines())
+    assert with_reference[1] == StrategyInfo("random_s42", "baseline", None, None, None)
+
+
+def test_orphan_portfolio_ignored() -> None:
+    """Portefeuille sans entrée de config (stratégie retirée) : non exporté (Q15) ; entrée sans
+    portefeuille : non exportée non plus."""
+    portfolios = {"buy_hold": _one_day("buy_hold"), "old_strategy": _one_day("old_strategy")}
+
+    entries = [strategy_entry("buy_hold"), strategy_entry("sma_cross")]
+
+    infos = strategy_infos(entries, portfolios, None, {}, None)
+
+    assert [i.strategy_id for i in infos] == ["buy_hold"]
+
+
+def test_inactive_configured_strategy_kept() -> None:
+    inactive = strategy_entry("sma_cross", active=False)
+
+    infos = strategy_infos([inactive], {"sma_cross": _one_day("sma_cross")}, None, {}, None)
+
+    assert [i.strategy_id for i in infos] == ["sma_cross"]

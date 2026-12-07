@@ -20,7 +20,12 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel
 
-from tradinghelper.config import UniverseConfig, universe_targets
+from tradinghelper.backtest.ranking import (
+    DEFAULT_RANKING_METRIC,
+    HIGHER_IS_BETTER,
+    random_percentile,
+)
+from tradinghelper.config import StrategyEntry, UniverseConfig, universe_targets
 from tradinghelper.data.calendar import NyseCalendar
 from tradinghelper.data.quality import STALE_SESSIONS
 from tradinghelper.features.indicators import bollinger, rsi_wilder, sma
@@ -29,6 +34,8 @@ from tradinghelper.schemas import (
     MANIFEST_NAME,
     MAX_QUALITY_WARNINGS,
     SPARK_LENGTH,
+    BaselinesFile,
+    EquityPoint,
     ExportMarker,
     HealthFile,
     HealthIngest,
@@ -40,11 +47,15 @@ from tradinghelper.schemas import (
     ManifestEntry,
     ManifestFile,
     ManifestTicker,
+    ModelCard,
     OverviewFile,
     OverviewTicker,
+    PortfolioFile,
     PricesFile,
+    Registry,
     RunReport,
     SignalsFile,
+    StrategyKind,
     TickerFile,
     TickerSeries,
     ValidateRun,
@@ -320,3 +331,96 @@ def build_manifest(
             for path, content in sorted(files.items())
         ],
     )
+
+
+# --- Stratégies exportées (M3 : R16, Définitions) ----------------------------------------------
+
+#: Fenêtre de `return_30d`, en jours calendaires (Définitions, Q10).
+RETURN_WINDOW_DAYS: Final = 30
+
+#: Type de `config/strategies.yaml` des stratégies ML (`kind = "model"`).
+ML_STRATEGY_TYPE: Final = "ml_classifier"
+
+
+@dataclass(frozen=True)
+class StrategyInfo:
+    """Stratégie exportée : modèle et performance, pour le leaderboard, le manifest et
+    `portfolios/*` (R16, P8). `model_id` = champion courant (modèle), `None` sinon ;
+    `sharpe_oos` et `random_percentile` non arrondis, `None` si la source manque."""
+
+    strategy_id: str
+    kind: StrategyKind
+    model_id: str | None
+    sharpe_oos: float | None
+    random_percentile: float | None
+
+
+def return_30d(curve: Sequence[EquityPoint]) -> float | None:
+    """`equity(as_of) / equity(t0) - 1`, `t0` = dernière ligne datée au plus tard
+    `as_of - 30 jours` ; `None` si le portefeuille a moins de 30 jours (Définitions)."""
+    if not curve:
+        return None
+    as_of, last, _cash = curve[-1]
+    limit = as_of - timedelta(days=RETURN_WINDOW_DAYS)
+    start = next((row for row in reversed(curve) if row[0] <= limit), None)
+    if start is None or start[1] <= 0:
+        return None
+    return last / start[1] - 1
+
+
+def _family(entry: StrategyEntry) -> str:
+    family = entry.params.get("family")
+    return family if isinstance(family, str) else entry.id
+
+
+def _model_info(
+    entry: StrategyEntry, registry: Registry | None, cards: Mapping[str, ModelCard]
+) -> StrategyInfo:
+    family = registry.families.get(_family(entry)) if registry is not None else None
+    champion = family.champion if family is not None else None
+    if family is None or champion is None:
+        return StrategyInfo(entry.id, "model", None, None, None)
+    card = cards.get(champion)
+    promotion = next((m.promotion for m in family.models if m.model_id == champion), None)
+    return StrategyInfo(
+        entry.id,
+        "model",
+        champion,
+        card.metrics_oos.financial.sharpe if card is not None else None,
+        promotion.random_percentile if promotion is not None else None,
+    )
+
+
+def _baseline_info(entry: StrategyEntry, baselines: BaselinesFile | None) -> StrategyInfo:
+    if baselines is None:
+        return StrategyInfo(entry.id, "baseline", None, None, None)
+    run = next((b for b in baselines.baselines if b.strategy_id == entry.id), None)
+    if run is None:
+        return StrategyInfo(entry.id, "baseline", None, None, None)
+    metric = DEFAULT_RANKING_METRIC
+    value = getattr(run.metrics, metric)
+    percentile = random_percentile(
+        value, baselines.random.metrics.get(metric, []), higher_is_better=HIGHER_IS_BETTER[metric]
+    )
+    return StrategyInfo(entry.id, "baseline", None, value, percentile)
+
+
+def strategy_infos(
+    entries: Sequence[StrategyEntry],
+    portfolios: Mapping[str, PortfolioFile],
+    registry: Registry | None,
+    cards: Mapping[str, ModelCard],
+    baselines: BaselinesFile | None,
+) -> list[StrategyInfo]:
+    """Stratégies exportées, triées par `strategy_id` : entrées de la config (actives ou non)
+    ayant un portefeuille ; un portefeuille orphelin est ignoré (Q15). Modèle : champion du
+    registre, Sharpe OOS de sa card, percentile de sa promotion. Baseline : Sharpe de
+    `baselines.json`, percentile dans la distribution random (`backtest.ranking`)."""
+    infos = [
+        _model_info(entry, registry, cards)
+        if entry.type == ML_STRATEGY_TYPE
+        else _baseline_info(entry, baselines)
+        for entry in entries
+        if entry.id in portfolios
+    ]
+    return sorted(infos, key=lambda info: info.strategy_id)

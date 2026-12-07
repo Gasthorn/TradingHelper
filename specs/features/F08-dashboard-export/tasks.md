@@ -336,7 +336,7 @@
 
 ## Construction pure (`export/build.py`)
 
-- [ ] **T29** `return_30d` et `strategy_infos` — R16
+- [x] **T29** `return_30d` et `strategy_infos` — R16
   - Tests : `tests/export/test_build.py::test_return_30d[moins de 30 jours→null|30 jours exacts|t0 sur jour non coté|portefeuille vide→null]`,
     `::test_strategy_infos_kind_from_type`, `::test_strategy_infos_model_uses_champion` (`model_id`, `sharpe_oos` de la card,
     `random_percentile` de `promotion`), `::test_ml_without_champion_has_null_model`,

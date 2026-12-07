@@ -18,13 +18,13 @@ from typing import Final
 
 import numpy as np
 
-from tradinghelper.schemas import PercentileSummary
+from tradinghelper.schemas import MetricName, PercentileSummary
 
 #: Percentiles résumant la distribution (contrat §8, boîtes à moustaches de F09).
 PERCENTILES: Final = (5, 25, 50, 75, 95)
 
 #: Métrique de classement par défaut (F06 R5, F08 R16).
-DEFAULT_RANKING_METRIC: Final = "sharpe"
+DEFAULT_RANKING_METRIC: Final[MetricName] = "sharpe"
 
 #: Sens des métriques classables : `True` si une valeur plus haute est meilleure.
 HIGHER_IS_BETTER: Final[Mapping[str, bool]] = MappingProxyType(
