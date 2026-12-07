@@ -466,7 +466,7 @@
 
 ## Logique pure (`dashboard/src/lib/`, Vitest)
 
-- [ ] **T28** Routes M3, navigation et pages provisoires — R1, R5, R10, R23
+- [x] **T28** Routes M3, navigation et pages provisoires — R1, R5, R10, R23
   - Tests (d'abord) : `src/lib/routes.test.ts` : `#/portfolios`, `#/models`, `#/health` reconnues ;
     `#/portfolio/buy_hold` → `{page: "portfolio", id: "buy_hold"}`, id encodé décodé, casse conservée,
     `#/portfolio/` et `#/portfolio/a/b` → introuvable ; `portfolioHash` (aller-retour) ; `NAV_ITEMS` (4 entrées,
@@ -478,6 +478,9 @@
     l'id dans `manifest.strategies`), `src/style.css`.
   - Fini quand : qualité dashboard verte ; e2e vert, dont `disclaimer.spec.ts` inchangé passant aussi sur les nouvelles
     routes ajoutées à sa liste.
+  - Fait (2026-12-07) : `navPageOf(route)` ajouté (Portefeuilles marqué sur `#/portfolio/:id`, aucun lien sur une fiche
+    ticker) ; `#/portfolios/x`, `#/models/x`, `#/health/x` introuvables ; sous 600 px la navigation passe sur sa propre
+    ligne, défilante. Vitest 304 (routes 68) ; e2e 105 (routage M3 sur `m3`, bandeau P8 sur les 4 routes).
 
 - [ ] **T29** [P] Formats, signaux et leaderboard — R11, R13, R18, R23
   - Tests (d'abord) : `src/lib/format.test.ts` : `formatRatio` (`1,17`, `−0,42`, `null` → `—`), `formatCount`
