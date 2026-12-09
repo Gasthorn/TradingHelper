@@ -1,0 +1,318 @@
+{
+  "schema_version": 1,
+  "session_date": "2026-12-08",
+  "ingest": [
+    {
+      "started_at": "2026-12-09T06:58:50.755005Z",
+      "finished_at": "2026-12-09T06:58:54.241595Z",
+      "duration_s": 3.48659,
+      "args": {
+        "symbols": null,
+        "full": false,
+        "start": null
+      },
+      "exit_code": 0,
+      "tickers": [
+        {
+          "symbol": "AAPL",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 1,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "MSFT",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 1,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "NVDA",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 1,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "GOOGL",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 1,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "META",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 1,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "AMZN",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 1,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "HD",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "JPM",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "V",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "JNJ",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "UNH",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "LLY",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "XOM",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "CVX",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "PG",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "KO",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "WMT",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "CAT",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "NEE",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "LIN",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        },
+        {
+          "symbol": "SPY",
+          "status": "ok",
+          "mode": "incremental",
+          "bars_added": 1,
+          "bars_revised": 1,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": null
+        }
+      ],
+      "warnings": []
+    }
+  ],
+  "validate": [
+    {
+      "started_at": "2026-12-09T06:58:55.169023Z",
+      "finished_at": "2026-12-09T06:58:55.890664Z",
+      "duration_s": 0.721641,
+      "args": {
+        "symbols": null,
+        "all_history": false
+      },
+      "exit_code": 0,
+      "files_checked": 21,
+      "violations": [],
+      "warnings": []
+    }
+  ],
+  "paper": [
+    {
+      "started_at": "2026-12-09T06:58:56.780529Z",
+      "finished_at": "2026-12-09T06:58:57.814133Z",
+      "duration_s": 1.033604,
+      "exit_code": 0,
+      "signal_date": "2026-12-08",
+      "signals_written": true,
+      "strategies": [
+        {
+          "strategy_id": "buy_hold",
+          "status": "advanced",
+          "sessions": 1,
+          "as_of": "2026-12-08",
+          "model_id": null,
+          "error": null
+        },
+        {
+          "strategy_id": "buy_hold_spy",
+          "status": "advanced",
+          "sessions": 1,
+          "as_of": "2026-12-08",
+          "model_id": null,
+          "error": null
+        },
+        {
+          "strategy_id": "lgbm_dir5",
+          "status": "advanced",
+          "sessions": 1,
+          "as_of": "2026-12-08",
+          "model_id": null,
+          "error": null
+        },
+        {
+          "strategy_id": "random_s42",
+          "status": "advanced",
+          "sessions": 1,
+          "as_of": "2026-12-08",
+          "model_id": null,
+          "error": null
+        },
+        {
+          "strategy_id": "sma_cross",
+          "status": "advanced",
+          "sessions": 1,
+          "as_of": "2026-12-08",
+          "model_id": null,
+          "error": null
+        }
+      ]
+    }
+  ]
+}

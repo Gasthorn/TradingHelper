@@ -4,16 +4,22 @@
   "inception": "2026-12-04",
   "initial_capital": 10000.0,
   "seed": 42,
-  "as_of": "2026-12-07",
-  "cash": 10000.0,
-  "positions": [],
+  "as_of": "2026-12-08",
+  "cash": 176.45,
+  "positions": [
+    {"symbol": "AAPL", "qty": 28, "avg_cost": 350.8053, "last_close": 354.05}
+  ],
   "equity_curve": [
     ["2026-12-04", 10000.0, 10000.0],
-    ["2026-12-07", 10000.0, 10000.0]
+    ["2026-12-07", 10000.0, 10000.0],
+    ["2026-12-08", 10089.85, 176.45]
   ],
-  "trades": [],
+  "trades": [
+    {"date": "2026-12-08", "symbol": "AAPL", "side": "BUY", "qty": 28, "price": 350.8053, "fees": 1.0, "reason": "random", "realized_pnl": null}
+  ],
   "pending_orders": [
-    {"decided_on": "2026-12-07", "symbol": "AAPL", "side": "BUY", "qty": 28, "reason": "random"}
+    {"decided_on": "2026-12-08", "symbol": "AAPL", "side": "SELL", "qty": 14, "reason": "random"},
+    {"decided_on": "2026-12-08", "symbol": "UNH", "side": "BUY", "qty": 13, "reason": "random"}
   ],
   "events": []
 }
