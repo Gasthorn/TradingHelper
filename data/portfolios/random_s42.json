@@ -4,22 +4,27 @@
   "inception": "2026-12-04",
   "initial_capital": 10000.0,
   "seed": 42,
-  "as_of": "2026-12-08",
-  "cash": 176.45,
+  "as_of": "2026-12-09",
+  "cash": 455.73,
   "positions": [
-    {"symbol": "AAPL", "qty": 28, "avg_cost": 350.8053, "last_close": 354.05}
+    {"symbol": "AAPL", "qty": 14, "avg_cost": 350.8053, "last_close": 352.27},
+    {"symbol": "UNH", "qty": 13, "avg_cost": 358.9294, "last_close": 359.68}
   ],
   "equity_curve": [
     ["2026-12-04", 10000.0, 10000.0],
     ["2026-12-07", 10000.0, 10000.0],
-    ["2026-12-08", 10089.85, 176.45]
+    ["2026-12-08", 10089.85, 176.45],
+    ["2026-12-09", 10063.349999999999, 455.73]
   ],
   "trades": [
-    {"date": "2026-12-08", "symbol": "AAPL", "side": "BUY", "qty": 28, "price": 350.8053, "fees": 1.0, "reason": "random", "realized_pnl": null}
+    {"date": "2026-12-08", "symbol": "AAPL", "side": "BUY", "qty": 28, "price": 350.8053, "fees": 1.0, "reason": "random", "realized_pnl": null},
+    {"date": "2026-12-09", "symbol": "AAPL", "side": "SELL", "qty": 14, "price": 353.3832, "fees": 1.0, "reason": "random", "realized_pnl": 35.09},
+    {"date": "2026-12-09", "symbol": "UNH", "side": "BUY", "qty": 13, "price": 358.9294, "fees": 1.0, "reason": "random", "realized_pnl": null}
   ],
   "pending_orders": [
-    {"decided_on": "2026-12-08", "symbol": "AAPL", "side": "SELL", "qty": 14, "reason": "random"},
-    {"decided_on": "2026-12-08", "symbol": "UNH", "side": "BUY", "qty": 13, "reason": "random"}
+    {"decided_on": "2026-12-09", "symbol": "AAPL", "side": "SELL", "qty": 5, "reason": "random"},
+    {"decided_on": "2026-12-09", "symbol": "HD", "side": "BUY", "qty": 9, "reason": "random"},
+    {"decided_on": "2026-12-09", "symbol": "UNH", "side": "SELL", "qty": 4, "reason": "random"}
   ],
   "events": []
 }
