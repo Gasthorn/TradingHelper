@@ -4,13 +4,13 @@
   "inception": "2026-12-04",
   "initial_capital": 10000.0,
   "seed": 42,
-  "as_of": "2026-12-11",
+  "as_of": "2026-12-14",
   "cash": 509.34,
   "positions": [
-    {"symbol": "AAPL", "qty": 7, "avg_cost": 350.8053, "last_close": 338.65},
-    {"symbol": "HD", "qty": 7, "avg_cost": 349.4246, "last_close": 346.02},
-    {"symbol": "LIN", "qty": 4, "avg_cost": 508.9243, "last_close": 504.56},
-    {"symbol": "UNH", "qty": 7, "avg_cost": 358.9294, "last_close": 341.69}
+    {"symbol": "AAPL", "qty": 7, "avg_cost": 350.8053, "last_close": 332.67},
+    {"symbol": "HD", "qty": 7, "avg_cost": 349.4246, "last_close": 339.63},
+    {"symbol": "LIN", "qty": 4, "avg_cost": 508.9243, "last_close": 500.69},
+    {"symbol": "UNH", "qty": 7, "avg_cost": 358.9294, "last_close": 339.82}
   ],
   "equity_curve": [
     ["2026-12-04", 10000.0, 10000.0],
@@ -18,7 +18,8 @@
     ["2026-12-08", 10089.85, 176.45],
     ["2026-12-09", 10063.349999999999, 455.73],
     ["2026-12-10", 9773.92, 480.52],
-    ["2026-12-11", 9712.1, 509.34]
+    ["2026-12-11", 9712.1, 509.34],
+    ["2026-12-14", 9596.94, 509.34]
   ],
   "trades": [
     {"date": "2026-12-08", "symbol": "AAPL", "side": "BUY", "qty": 28, "price": 350.8053, "fees": 1.0, "reason": "random", "realized_pnl": null},
