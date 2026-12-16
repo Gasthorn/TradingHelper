@@ -1,0 +1,372 @@
+{
+  "schema_version": 1,
+  "session_date": "2026-12-15",
+  "ingest": [
+    {
+      "started_at": "2026-12-16T09:56:07.756815Z",
+      "finished_at": "2026-12-16T09:56:09.714247Z",
+      "duration_s": 1.957432,
+      "args": {
+        "symbols": null,
+        "full": false,
+        "start": null
+      },
+      "exit_code": 1,
+      "tickers": [
+        {
+          "symbol": "AAPL",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "MSFT",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "NVDA",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "GOOGL",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "META",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "AMZN",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "HD",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "JPM",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "V",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "JNJ",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "UNH",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "LLY",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "XOM",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "CVX",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "PG",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "KO",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "WMT",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "CAT",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "NEE",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "LIN",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        },
+        {
+          "symbol": "SPY",
+          "status": "failed",
+          "mode": "incremental",
+          "bars_added": 0,
+          "bars_revised": 0,
+          "history_rewritten": false,
+          "rewrite_reason": null,
+          "attempts": 1,
+          "error": "aucune barre pour des séances attendues après 2026-12-14"
+        }
+      ],
+      "warnings": [
+        {
+          "symbol": "AAPL",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "MSFT",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "NVDA",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "GOOGL",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "META",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "AMZN",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "HD",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "JPM",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "V",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "JNJ",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "UNH",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "LLY",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "XOM",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "CVX",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "PG",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "KO",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "WMT",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "CAT",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "NEE",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "LIN",
+          "date": "2026-12-15",
+          "rule": "nan"
+        },
+        {
+          "symbol": "SPY",
+          "date": "2026-12-15",
+          "rule": "nan"
+        }
+      ]
+    }
+  ],
+  "validate": [
+    {
+      "started_at": "2026-12-16T09:56:10.601525Z",
+      "finished_at": "2026-12-16T09:56:11.291891Z",
+      "duration_s": 0.690366,
+      "args": {
+        "symbols": null,
+        "all_history": false
+      },
+      "exit_code": 0,
+      "files_checked": 21,
+      "violations": [],
+      "warnings": []
+    }
+  ]
+}
