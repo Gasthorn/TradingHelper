@@ -4,23 +4,23 @@
   "inception": "2026-12-04",
   "initial_capital": 10000.0,
   "seed": null,
-  "as_of": "2026-12-16",
+  "as_of": "2026-12-17",
   "cash": 2812.93,
   "positions": [
-    {"symbol": "AAPL", "qty": 1, "avg_cost": 349.0144, "last_close": 326.57},
-    {"symbol": "AMZN", "qty": 2, "avg_cost": 255.9579, "last_close": 250.29},
-    {"symbol": "CVX", "qty": 3, "avg_cost": 213.7968, "last_close": 192.81},
-    {"symbol": "HD", "qty": 1, "avg_cost": 348.214, "last_close": 328.54},
-    {"symbol": "JNJ", "qty": 2, "avg_cost": 270.4852, "last_close": 253.5},
-    {"symbol": "JPM", "qty": 2, "avg_cost": 317.2185, "last_close": 292.01},
-    {"symbol": "KO", "qty": 6, "avg_cost": 96.7283, "last_close": 93.14},
-    {"symbol": "LIN", "qty": 1, "avg_cost": 531.8858, "last_close": 487.91},
-    {"symbol": "MSFT", "qty": 1, "avg_cost": 457.5286, "last_close": 422.29},
-    {"symbol": "PG", "qty": 3, "avg_cost": 177.9189, "last_close": 172.78},
-    {"symbol": "UNH", "qty": 1, "avg_cost": 362.6512, "last_close": 338.88},
-    {"symbol": "V", "qty": 1, "avg_cost": 435.2175, "last_close": 418.96},
-    {"symbol": "WMT", "qty": 5, "avg_cost": 128.2441, "last_close": 119.43},
-    {"symbol": "XOM", "qty": 4, "avg_cost": 163.2716, "last_close": 146.9}
+    {"symbol": "AAPL", "qty": 1, "avg_cost": 349.0144, "last_close": 328.73},
+    {"symbol": "AMZN", "qty": 2, "avg_cost": 255.9579, "last_close": 259.43},
+    {"symbol": "CVX", "qty": 3, "avg_cost": 213.7968, "last_close": 196.74},
+    {"symbol": "HD", "qty": 1, "avg_cost": 348.214, "last_close": 330.11},
+    {"symbol": "JNJ", "qty": 2, "avg_cost": 270.4852, "last_close": 252.92},
+    {"symbol": "JPM", "qty": 2, "avg_cost": 317.2185, "last_close": 300.9},
+    {"symbol": "KO", "qty": 6, "avg_cost": 96.7283, "last_close": 92.79},
+    {"symbol": "LIN", "qty": 1, "avg_cost": 531.8858, "last_close": 492.24},
+    {"symbol": "MSFT", "qty": 1, "avg_cost": 457.5286, "last_close": 439.2},
+    {"symbol": "PG", "qty": 3, "avg_cost": 177.9189, "last_close": 171.9},
+    {"symbol": "UNH", "qty": 1, "avg_cost": 362.6512, "last_close": 349.16},
+    {"symbol": "V", "qty": 1, "avg_cost": 435.2175, "last_close": 423.64},
+    {"symbol": "WMT", "qty": 5, "avg_cost": 128.2441, "last_close": 120.12},
+    {"symbol": "XOM", "qty": 4, "avg_cost": 163.2716, "last_close": 150.13}
   ],
   "equity_curve": [
     ["2026-12-04", 10000.0, 10000.0],
@@ -31,7 +31,8 @@
     ["2026-12-11", 9755.17, 2475.4],
     ["2026-12-14", 9683.74, 2812.93],
     ["2026-12-15", 9567.91, 2812.93],
-    ["2026-12-16", 9568.04, 2812.93]
+    ["2026-12-16", 9568.04, 2812.93],
+    ["2026-12-17", 9666.289999999999, 2812.93]
   ],
   "trades": [
     {"date": "2026-12-07", "symbol": "AAPL", "side": "BUY", "qty": 1, "price": 349.0144, "fees": 1.0, "reason": "sma50>sma200", "realized_pnl": null},
