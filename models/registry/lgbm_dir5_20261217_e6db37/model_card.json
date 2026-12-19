@@ -1,0 +1,492 @@
+{
+  "schema_version": 1,
+  "model_id": "lgbm_dir5_20261217_e6db37",
+  "family": "lgbm_dir5",
+  "created_at": "2026-12-19T16:47:58Z",
+  "session": "2026-12-17",
+  "git_sha": "596f23804cf1cfcc2b6f20643de0103466d33761",
+  "data_hash": "sha256:b6dc9aea53b2e60c46187f385d10c094d62b72bb1dc9318dbfaa30d8fc187e18",
+  "recipe_hash": "sha256:b985fe7b7550d99639671482a9c1cedc8470602c7918882cd6964fa7ea56a19c",
+  "feature_set_version": 1,
+  "features": [
+    "ret_1",
+    "ret_5",
+    "ret_20",
+    "logret_1",
+    "logret_5",
+    "logret_20",
+    "close_sma_10",
+    "close_sma_20",
+    "close_sma_50",
+    "close_sma_200",
+    "close_ema_10",
+    "close_ema_20",
+    "close_ema_50",
+    "close_ema_200",
+    "rsi_14",
+    "macd",
+    "macd_signal",
+    "macd_hist",
+    "bb_pctb_20",
+    "bb_width_20",
+    "atr_14",
+    "vol_20",
+    "volume_rel_20",
+    "drawdown_252",
+    "spy_ret_1",
+    "spy_ret_5",
+    "spy_ret_20",
+    "spy_vol_20"
+  ],
+  "seed": 42,
+  "params": {
+    "h": 5,
+    "threshold": 0.0,
+    "buy_threshold": 0.55,
+    "sell_threshold": 0.45,
+    "max_weight": 0.15,
+    "test_months": 3,
+    "val_months": 6,
+    "hyperparams": {
+      "num_leaves": 31,
+      "learning_rate": 0.05,
+      "min_data_in_leaf": 100,
+      "num_boost_round": 1000,
+      "early_stopping_rounds": 50,
+      "num_threads": 4
+    }
+  },
+  "backtest_config": {
+    "initial_capital": 10000.0,
+    "commission_fixed": 1.0,
+    "commission_pct": 0.0,
+    "slippage_bps": 5.0,
+    "min_rebalance": 0.02,
+    "risk_free_rate": 0.0,
+    "train_years": 5
+  },
+  "train_period": [
+    "2021-12-20",
+    "2026-12-17"
+  ],
+  "n_iter": 7,
+  "oos_period": [
+    "2015-01-05",
+    "2026-12-17"
+  ],
+  "segments": [
+    {
+      "train_start": "2010-01-05",
+      "train_end": "2015-01-02",
+      "test_start": "2015-01-05",
+      "test_end": "2015-04-02",
+      "n_iter": 18
+    },
+    {
+      "train_start": "2010-04-06",
+      "train_end": "2015-04-02",
+      "test_start": "2015-04-06",
+      "test_end": "2015-07-02",
+      "n_iter": 10
+    },
+    {
+      "train_start": "2010-07-06",
+      "train_end": "2015-07-02",
+      "test_start": "2015-07-06",
+      "test_end": "2015-10-02",
+      "n_iter": 9
+    },
+    {
+      "train_start": "2010-10-05",
+      "train_end": "2015-10-02",
+      "test_start": "2015-10-05",
+      "test_end": "2016-01-04",
+      "n_iter": 5
+    },
+    {
+      "train_start": "2011-01-05",
+      "train_end": "2016-01-04",
+      "test_start": "2016-01-05",
+      "test_end": "2016-04-04",
+      "n_iter": 17
+    },
+    {
+      "train_start": "2011-04-05",
+      "train_end": "2016-04-04",
+      "test_start": "2016-04-05",
+      "test_end": "2016-07-01",
+      "n_iter": 3
+    },
+    {
+      "train_start": "2011-07-05",
+      "train_end": "2016-07-01",
+      "test_start": "2016-07-05",
+      "test_end": "2016-10-04",
+      "n_iter": 7
+    },
+    {
+      "train_start": "2011-10-05",
+      "train_end": "2016-10-04",
+      "test_start": "2016-10-05",
+      "test_end": "2017-01-04",
+      "n_iter": 40
+    },
+    {
+      "train_start": "2012-01-05",
+      "train_end": "2017-01-04",
+      "test_start": "2017-01-05",
+      "test_end": "2017-04-04",
+      "n_iter": 12
+    },
+    {
+      "train_start": "2012-04-05",
+      "train_end": "2017-04-04",
+      "test_start": "2017-04-05",
+      "test_end": "2017-07-03",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2012-07-05",
+      "train_end": "2017-07-03",
+      "test_start": "2017-07-05",
+      "test_end": "2017-10-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2012-10-05",
+      "train_end": "2017-10-04",
+      "test_start": "2017-10-05",
+      "test_end": "2018-01-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2013-01-05",
+      "train_end": "2018-01-04",
+      "test_start": "2018-01-05",
+      "test_end": "2018-04-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2013-04-05",
+      "train_end": "2018-04-04",
+      "test_start": "2018-04-05",
+      "test_end": "2018-07-03",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2013-07-05",
+      "train_end": "2018-07-03",
+      "test_start": "2018-07-05",
+      "test_end": "2018-10-04",
+      "n_iter": 5
+    },
+    {
+      "train_start": "2013-10-05",
+      "train_end": "2018-10-04",
+      "test_start": "2018-10-05",
+      "test_end": "2019-01-04",
+      "n_iter": 5
+    },
+    {
+      "train_start": "2014-01-07",
+      "train_end": "2019-01-04",
+      "test_start": "2019-01-07",
+      "test_end": "2019-04-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2014-04-05",
+      "train_end": "2019-04-04",
+      "test_start": "2019-04-05",
+      "test_end": "2019-07-03",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2014-07-05",
+      "train_end": "2019-07-03",
+      "test_start": "2019-07-05",
+      "test_end": "2019-10-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2014-10-07",
+      "train_end": "2019-10-04",
+      "test_start": "2019-10-07",
+      "test_end": "2020-01-03",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2015-01-06",
+      "train_end": "2020-01-03",
+      "test_start": "2020-01-06",
+      "test_end": "2020-04-03",
+      "n_iter": 11
+    },
+    {
+      "train_start": "2015-04-06",
+      "train_end": "2020-04-03",
+      "test_start": "2020-04-06",
+      "test_end": "2020-07-02",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2015-07-06",
+      "train_end": "2020-07-02",
+      "test_start": "2020-07-06",
+      "test_end": "2020-10-02",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2015-10-05",
+      "train_end": "2020-10-02",
+      "test_start": "2020-10-05",
+      "test_end": "2021-01-04",
+      "n_iter": 2
+    },
+    {
+      "train_start": "2016-01-05",
+      "train_end": "2021-01-04",
+      "test_start": "2021-01-05",
+      "test_end": "2021-04-01",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2016-04-05",
+      "train_end": "2021-04-01",
+      "test_start": "2021-04-05",
+      "test_end": "2021-07-02",
+      "n_iter": 2
+    },
+    {
+      "train_start": "2016-07-06",
+      "train_end": "2021-07-02",
+      "test_start": "2021-07-06",
+      "test_end": "2021-10-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2016-10-05",
+      "train_end": "2021-10-04",
+      "test_start": "2021-10-05",
+      "test_end": "2022-01-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2017-01-05",
+      "train_end": "2022-01-04",
+      "test_start": "2022-01-05",
+      "test_end": "2022-04-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2017-04-05",
+      "train_end": "2022-04-04",
+      "test_start": "2022-04-05",
+      "test_end": "2022-07-01",
+      "n_iter": 45
+    },
+    {
+      "train_start": "2017-07-05",
+      "train_end": "2022-07-01",
+      "test_start": "2022-07-05",
+      "test_end": "2022-10-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2017-10-05",
+      "train_end": "2022-10-04",
+      "test_start": "2022-10-05",
+      "test_end": "2023-01-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2018-01-05",
+      "train_end": "2023-01-04",
+      "test_start": "2023-01-05",
+      "test_end": "2023-04-04",
+      "n_iter": 27
+    },
+    {
+      "train_start": "2018-04-05",
+      "train_end": "2023-04-04",
+      "test_start": "2023-04-05",
+      "test_end": "2023-07-03",
+      "n_iter": 2
+    },
+    {
+      "train_start": "2018-07-05",
+      "train_end": "2023-07-03",
+      "test_start": "2023-07-05",
+      "test_end": "2023-10-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2018-10-05",
+      "train_end": "2023-10-04",
+      "test_start": "2023-10-05",
+      "test_end": "2024-01-04",
+      "n_iter": 4
+    },
+    {
+      "train_start": "2019-01-05",
+      "train_end": "2024-01-04",
+      "test_start": "2024-01-05",
+      "test_end": "2024-04-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2019-04-05",
+      "train_end": "2024-04-04",
+      "test_start": "2024-04-05",
+      "test_end": "2024-07-03",
+      "n_iter": 10
+    },
+    {
+      "train_start": "2019-07-05",
+      "train_end": "2024-07-03",
+      "test_start": "2024-07-05",
+      "test_end": "2024-10-04",
+      "n_iter": 11
+    },
+    {
+      "train_start": "2019-10-07",
+      "train_end": "2024-10-04",
+      "test_start": "2024-10-07",
+      "test_end": "2025-01-03",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2020-01-06",
+      "train_end": "2025-01-03",
+      "test_start": "2025-01-06",
+      "test_end": "2025-04-04",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2020-04-07",
+      "train_end": "2025-04-04",
+      "test_start": "2025-04-07",
+      "test_end": "2025-07-03",
+      "n_iter": 4
+    },
+    {
+      "train_start": "2020-07-07",
+      "train_end": "2025-07-03",
+      "test_start": "2025-07-07",
+      "test_end": "2025-10-03",
+      "n_iter": 4
+    },
+    {
+      "train_start": "2020-10-06",
+      "train_end": "2025-10-03",
+      "test_start": "2025-10-06",
+      "test_end": "2026-01-02",
+      "n_iter": 4
+    },
+    {
+      "train_start": "2021-01-05",
+      "train_end": "2026-01-02",
+      "test_start": "2026-01-05",
+      "test_end": "2026-04-02",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2021-04-06",
+      "train_end": "2026-04-02",
+      "test_start": "2026-04-06",
+      "test_end": "2026-07-02",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2021-07-06",
+      "train_end": "2026-07-02",
+      "test_start": "2026-07-06",
+      "test_end": "2026-10-02",
+      "n_iter": 1
+    },
+    {
+      "train_start": "2021-10-05",
+      "train_end": "2026-10-02",
+      "test_start": "2026-10-05",
+      "test_end": "2026-12-17",
+      "n_iter": 14
+    }
+  ],
+  "metrics_oos": {
+    "financial": {
+      "total_return": 6.84035,
+      "cagr": 0.18843170492721129,
+      "volatility": 0.16354740658222078,
+      "sharpe": 1.1378427849752346,
+      "sortino": 1.6375393496309973,
+      "max_drawdown": -0.30696948527949064,
+      "max_drawdown_duration": 285,
+      "calmar": 0.6138450691789359,
+      "hit_rate": 0.6913265306122449,
+      "turnover": 1.146637150966926,
+      "exposure": 0.9445502192137613,
+      "beta": 0.8726354636427048,
+      "alpha": 0.06528730900048105,
+      "excess_vs_buy_hold": -0.09867285955423766
+    },
+    "ml": {
+      "auc": 0.5018458938345844,
+      "log_loss": 0.6891239699023433,
+      "accuracy": 0.5585971342885705,
+      "n_predictions": 60020,
+      "positive_rate": 0.5600299900033322
+    },
+    "calibration": [
+      {
+        "p_mean": 0.5025765176341931,
+        "observed": 0.5303232255914695,
+        "n": 6002
+      },
+      {
+        "p_mean": 0.5460253622436082,
+        "observed": 0.5478173942019327,
+        "n": 6002
+      },
+      {
+        "p_mean": 0.5523313602159684,
+        "observed": 0.5654781739420194,
+        "n": 6002
+      },
+      {
+        "p_mean": 0.5576527678894897,
+        "observed": 0.560646451182939,
+        "n": 6002
+      },
+      {
+        "p_mean": 0.5608460904859071,
+        "observed": 0.5826391202932356,
+        "n": 6002
+      },
+      {
+        "p_mean": 0.5646594894982371,
+        "observed": 0.5736421192935688,
+        "n": 6002
+      },
+      {
+        "p_mean": 0.5692932388999404,
+        "observed": 0.5901366211262913,
+        "n": 6002
+      },
+      {
+        "p_mean": 0.575748722235344,
+        "observed": 0.572642452515828,
+        "n": 6002
+      },
+      {
+        "p_mean": 0.5817530879405152,
+        "observed": 0.5461512829056981,
+        "n": 6002
+      },
+      {
+        "p_mean": 0.6296594047535785,
+        "observed": 0.5308230589803399,
+        "n": 6002
+      }
+    ]
+  }
+}
