@@ -4,10 +4,10 @@
   "inception": "2026-12-04",
   "initial_capital": 10000.0,
   "seed": null,
-  "as_of": "2026-12-17",
-  "cash": 571.11,
+  "as_of": "2026-12-21",
+  "cash": 601.49,
   "positions": [
-    {"symbol": "SPY", "qty": 13, "avg_cost": 725.2224, "last_close": 719.14}
+    {"symbol": "SPY", "qty": 13, "avg_cost": 725.2224, "last_close": 731.48}
   ],
   "equity_curve": [
     ["2026-12-04", 10000.0, 10000.0],
@@ -19,11 +19,15 @@
     ["2026-12-14", 9637.7, 571.11],
     ["2026-12-15", 9522.52, 571.11],
     ["2026-12-16", 9621.06, 571.11],
-    ["2026-12-17", 9919.93, 571.11]
+    ["2026-12-17", 9919.93, 571.11],
+    ["2026-12-18", 10057.56, 601.49],
+    ["2026-12-21", 10110.73, 601.49]
   ],
   "trades": [
     {"date": "2026-12-07", "symbol": "SPY", "side": "BUY", "qty": 13, "price": 725.2224, "fees": 1.0, "reason": "buy_hold", "realized_pnl": null}
   ],
   "pending_orders": [],
-  "events": []
+  "events": [
+    {"date": "2026-12-18", "type": "dividend", "symbol": "SPY", "value": 30.38, "from_model_id": null, "to_model_id": null}
+  ]
 }
