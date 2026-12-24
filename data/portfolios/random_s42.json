@@ -4,13 +4,13 @@
   "inception": "2026-12-04",
   "initial_capital": 10000.0,
   "seed": 42,
-  "as_of": "2026-12-21",
+  "as_of": "2026-12-23",
   "cash": 509.34,
   "positions": [
-    {"symbol": "AAPL", "qty": 7, "avg_cost": 350.8053, "last_close": 342.01},
-    {"symbol": "HD", "qty": 7, "avg_cost": 349.4246, "last_close": 327.56},
-    {"symbol": "LIN", "qty": 4, "avg_cost": 508.9243, "last_close": 500.5},
-    {"symbol": "UNH", "qty": 7, "avg_cost": 358.9294, "last_close": 348.73}
+    {"symbol": "AAPL", "qty": 7, "avg_cost": 350.8053, "last_close": 342.43},
+    {"symbol": "HD", "qty": 7, "avg_cost": 349.4246, "last_close": 331.41},
+    {"symbol": "LIN", "qty": 4, "avg_cost": 508.9243, "last_close": 504.7},
+    {"symbol": "UNH", "qty": 7, "avg_cost": 358.9294, "last_close": 346.31}
   ],
   "equity_curve": [
     ["2026-12-04", 10000.0, 10000.0],
@@ -24,7 +24,9 @@
     ["2026-12-16", 9418.91, 509.34],
     ["2026-12-17", 9534.300000000001, 509.34],
     ["2026-12-18", 9606.619999999999, 509.34],
-    ["2026-12-21", 9639.44, 509.34]
+    ["2026-12-21", 9639.44, 509.34],
+    ["2026-12-22", 9632.210000000001, 509.34],
+    ["2026-12-23", 9669.19, 509.34]
   ],
   "trades": [
     {"date": "2026-12-08", "symbol": "AAPL", "side": "BUY", "qty": 28, "price": 350.8053, "fees": 1.0, "reason": "random", "realized_pnl": null},
@@ -38,6 +40,11 @@
     {"date": "2026-12-11", "symbol": "UNH", "side": "SELL", "qty": 2, "price": 345.3272, "fees": 1.0, "reason": "random", "realized_pnl": -28.2},
     {"date": "2026-12-11", "symbol": "LIN", "side": "BUY", "qty": 4, "price": 508.9243, "fees": 1.0, "reason": "random", "realized_pnl": null}
   ],
-  "pending_orders": [],
+  "pending_orders": [
+    {"decided_on": "2026-12-23", "symbol": "AAPL", "side": "SELL", "qty": 2, "reason": "random"},
+    {"decided_on": "2026-12-23", "symbol": "HD", "side": "SELL", "qty": 2, "reason": "random"},
+    {"decided_on": "2026-12-23", "symbol": "NEE", "side": "BUY", "qty": 23, "reason": "random"},
+    {"decided_on": "2026-12-23", "symbol": "UNH", "side": "SELL", "qty": 2, "reason": "random"}
+  ],
   "events": []
 }

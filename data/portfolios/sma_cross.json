@@ -4,23 +4,22 @@
   "inception": "2026-12-04",
   "initial_capital": 10000.0,
   "seed": null,
-  "as_of": "2026-12-21",
-  "cash": 2812.93,
+  "as_of": "2026-12-23",
+  "cash": 3428.62,
   "positions": [
-    {"symbol": "AAPL", "qty": 1, "avg_cost": 349.0144, "last_close": 342.01},
-    {"symbol": "AMZN", "qty": 2, "avg_cost": 255.9579, "last_close": 269.62},
-    {"symbol": "CVX", "qty": 3, "avg_cost": 213.7968, "last_close": 204.29},
-    {"symbol": "HD", "qty": 1, "avg_cost": 348.214, "last_close": 327.56},
-    {"symbol": "JNJ", "qty": 2, "avg_cost": 270.4852, "last_close": 254.43},
-    {"symbol": "JPM", "qty": 2, "avg_cost": 317.2185, "last_close": 305.93},
-    {"symbol": "KO", "qty": 6, "avg_cost": 96.7283, "last_close": 92.78},
-    {"symbol": "LIN", "qty": 1, "avg_cost": 531.8858, "last_close": 500.5},
-    {"symbol": "MSFT", "qty": 1, "avg_cost": 457.5286, "last_close": 458.76},
-    {"symbol": "PG", "qty": 3, "avg_cost": 177.9189, "last_close": 173.06},
-    {"symbol": "UNH", "qty": 1, "avg_cost": 362.6512, "last_close": 348.73},
-    {"symbol": "V", "qty": 1, "avg_cost": 435.2175, "last_close": 432.7},
-    {"symbol": "WMT", "qty": 5, "avg_cost": 128.2441, "last_close": 121.66},
-    {"symbol": "XOM", "qty": 4, "avg_cost": 163.2716, "last_close": 155.9}
+    {"symbol": "AAPL", "qty": 1, "avg_cost": 349.0144, "last_close": 342.43},
+    {"symbol": "AMZN", "qty": 2, "avg_cost": 255.9579, "last_close": 273.24},
+    {"symbol": "CVX", "qty": 3, "avg_cost": 213.7968, "last_close": 208.5},
+    {"symbol": "HD", "qty": 1, "avg_cost": 348.214, "last_close": 331.41},
+    {"symbol": "JNJ", "qty": 2, "avg_cost": 270.4852, "last_close": 256.17},
+    {"symbol": "KO", "qty": 6, "avg_cost": 96.7283, "last_close": 93.59},
+    {"symbol": "LIN", "qty": 1, "avg_cost": 531.8858, "last_close": 504.7},
+    {"symbol": "MSFT", "qty": 1, "avg_cost": 457.5286, "last_close": 460.21},
+    {"symbol": "PG", "qty": 3, "avg_cost": 177.9189, "last_close": 175.13},
+    {"symbol": "UNH", "qty": 1, "avg_cost": 362.6512, "last_close": 346.31},
+    {"symbol": "V", "qty": 1, "avg_cost": 435.2175, "last_close": 440.76},
+    {"symbol": "WMT", "qty": 5, "avg_cost": 128.2441, "last_close": 123.35},
+    {"symbol": "XOM", "qty": 4, "avg_cost": 163.2716, "last_close": 159.18}
   ],
   "equity_curve": [
     ["2026-12-04", 10000.0, 10000.0],
@@ -34,7 +33,9 @@
     ["2026-12-16", 9568.04, 2812.93],
     ["2026-12-17", 9666.289999999999, 2812.93],
     ["2026-12-18", 9761.09, 2812.93],
-    ["2026-12-21", 9803.78, 2812.93]
+    ["2026-12-21", 9803.78, 2812.93],
+    ["2026-12-22", 9854.46, 2812.93],
+    ["2026-12-23", 9879.16, 3428.62]
   ],
   "trades": [
     {"date": "2026-12-07", "symbol": "AAPL", "side": "BUY", "qty": 1, "price": 349.0144, "fees": 1.0, "reason": "sma50>sma200", "realized_pnl": null},
@@ -52,9 +53,14 @@
     {"date": "2026-12-07", "symbol": "WMT", "side": "BUY", "qty": 5, "price": 128.2441, "fees": 1.0, "reason": "sma50>sma200", "realized_pnl": null},
     {"date": "2026-12-07", "symbol": "XOM", "side": "BUY", "qty": 4, "price": 163.2716, "fees": 1.0, "reason": "sma50>sma200", "realized_pnl": null},
     {"date": "2026-12-14", "symbol": "META", "side": "SELL", "qty": 1, "price": 687.2162, "fees": 1.0, "reason": "sma50>sma200", "realized_pnl": 47.84},
-    {"date": "2026-12-14", "symbol": "HD", "side": "BUY", "qty": 1, "price": 348.214, "fees": 1.0, "reason": "sma50>sma200", "realized_pnl": null}
+    {"date": "2026-12-14", "symbol": "HD", "side": "BUY", "qty": 1, "price": 348.214, "fees": 1.0, "reason": "sma50>sma200", "realized_pnl": null},
+    {"date": "2026-12-23", "symbol": "JPM", "side": "SELL", "qty": 2, "price": 308.3458, "fees": 1.0, "reason": "rebalance", "realized_pnl": -18.75}
   ],
-  "pending_orders": [],
+  "pending_orders": [
+    {"decided_on": "2026-12-23", "symbol": "AAPL", "side": "BUY", "qty": 1, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-23", "symbol": "HD", "side": "BUY", "qty": 1, "reason": "sma50>sma200"},
+    {"decided_on": "2026-12-23", "symbol": "UNH", "side": "BUY", "qty": 1, "reason": "sma50>sma200"}
+  ],
   "events": [
     {"date": "2026-12-11", "type": "dividend", "symbol": "WMT", "value": 1.24, "from_model_id": null, "to_model_id": null},
     {"date": "2026-12-14", "type": "dividend", "symbol": "META", "value": 0.52, "from_model_id": null, "to_model_id": null}
