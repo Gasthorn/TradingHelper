@@ -57,6 +57,24 @@
               "excess_vs_buy_hold"
             ]
           }
+        },
+        {
+          "model_id": "lgbm_dir5_20261224_788a39",
+          "session": "2026-12-24",
+          "status": "candidate",
+          "deleted": false,
+          "promotion": {
+            "evaluated_on": "2026-12-24",
+            "promoted": false,
+            "random_percentile": 0.99,
+            "common_period": null,
+            "sharpe_common": null,
+            "champion_sharpe_common": null,
+            "refresh": false,
+            "failed": [
+              "excess_vs_buy_hold"
+            ]
+          }
         }
       ]
     }
