@@ -4,15 +4,14 @@
   "inception": "2026-12-04",
   "initial_capital": 10000.0,
   "seed": 42,
-  "as_of": "2026-12-28",
-  "cash": 18.2,
+  "as_of": "2026-12-29",
+  "cash": 1126.8,
   "positions": [
-    {"symbol": "AAPL", "qty": 5, "avg_cost": 350.8053, "last_close": 343.76},
-    {"symbol": "GOOGL", "qty": 5, "avg_cost": 289.4446, "last_close": 290.16},
-    {"symbol": "HD", "qty": 5, "avg_cost": 349.4246, "last_close": 331.55},
-    {"symbol": "LIN", "qty": 3, "avg_cost": 508.9243, "last_close": 510.27},
-    {"symbol": "NEE", "qty": 19, "avg_cost": 83.8319, "last_close": 84.14},
-    {"symbol": "UNH", "qty": 5, "avg_cost": 358.9294, "last_close": 355.21}
+    {"symbol": "AAPL", "qty": 5, "avg_cost": 350.8053, "last_close": 343.4},
+    {"symbol": "HD", "qty": 5, "avg_cost": 349.4246, "last_close": 330.36},
+    {"symbol": "LIN", "qty": 3, "avg_cost": 508.9243, "last_close": 511.96},
+    {"symbol": "NEE", "qty": 23, "avg_cost": 83.84059565217392, "last_close": 84.15},
+    {"symbol": "UNH", "qty": 5, "avg_cost": 358.9294, "last_close": 353.85}
   ],
   "equity_curve": [
     ["2026-12-04", 10000.0, 10000.0],
@@ -30,7 +29,8 @@
     ["2026-12-22", 9632.210000000001, 509.34],
     ["2026-12-23", 9669.19, 509.34],
     ["2026-12-24", 9727.6, 621.65],
-    ["2026-12-28", 9751.070000000002, 18.2]
+    ["2026-12-28", 9751.070000000002, 18.2],
+    ["2026-12-29", 9736.18, 1126.8]
   ],
   "trades": [
     {"date": "2026-12-08", "symbol": "AAPL", "side": "BUY", "qty": 28, "price": 350.8053, "fees": 1.0, "reason": "random", "realized_pnl": null},
@@ -49,11 +49,13 @@
     {"date": "2026-12-24", "symbol": "NEE", "side": "BUY", "qty": 23, "price": 83.8319, "fees": 1.0, "reason": "random", "realized_pnl": null},
     {"date": "2026-12-28", "symbol": "LIN", "side": "SELL", "qty": 1, "price": 510.3847, "fees": 1.0, "reason": "random", "realized_pnl": 0.46},
     {"date": "2026-12-28", "symbol": "NEE", "side": "SELL", "qty": 4, "price": 84.0979, "fees": 1.0, "reason": "random", "realized_pnl": 0.06},
-    {"date": "2026-12-28", "symbol": "GOOGL", "side": "BUY", "qty": 5, "price": 289.4446, "fees": 1.0, "reason": "random", "realized_pnl": null}
+    {"date": "2026-12-28", "symbol": "GOOGL", "side": "BUY", "qty": 5, "price": 289.4446, "fees": 1.0, "reason": "random", "realized_pnl": null},
+    {"date": "2026-12-29", "symbol": "GOOGL", "side": "SELL", "qty": 5, "price": 289.2253, "fees": 1.0, "reason": "rebalance", "realized_pnl": -2.1},
+    {"date": "2026-12-29", "symbol": "NEE", "side": "BUY", "qty": 4, "price": 83.8819, "fees": 1.0, "reason": "random", "realized_pnl": null}
   ],
   "pending_orders": [
-    {"decided_on": "2026-12-28", "symbol": "GOOGL", "side": "SELL", "qty": 5, "reason": "rebalance"},
-    {"decided_on": "2026-12-28", "symbol": "NEE", "side": "BUY", "qty": 4, "reason": "random"}
+    {"decided_on": "2026-12-29", "symbol": "HD", "side": "SELL", "qty": 5, "reason": "rebalance"},
+    {"decided_on": "2026-12-29", "symbol": "META", "side": "BUY", "qty": 2, "reason": "random"}
   ],
   "events": []
 }
